@@ -1,0 +1,89 @@
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: rideflow-gateway
+  namespace: rideflow
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - "api.rideflow.com"
+    - "*.rideflow.com"
+    tls:
+      httpsRedirect: true
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    hosts:
+    - "api.rideflow.com"
+    - "*.rideflow.com"
+    tls:
+      mode: SIMPLE
+      credentialName: rideflow-tls-cert
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: api-gateway
+  namespace: rideflow
+spec:
+  hosts:
+  - "api.rideflow.com"
+  gateways:
+  - rideflow-gateway
+  http:
+  - match:
+    - uri:
+        prefix: /api/v1/auth
+    route:
+    - destination:
+        host: auth-service
+        port:
+          number: 3001
+    retries:
+      attempts: 3
+      perTryTimeout: 2s
+      retryOn: connect-failure,refused-stream,unavailable,cancelled,resource-exhausted
+  - match:
+    - uri:
+        prefix: /api/v1/users
+    route:
+    - destination:
+        host: user-service
+        port:
+          number: 3002
+  - match:
+    - uri:
+        prefix: /api/v1/drivers
+    route:
+    - destination:
+        host: driver-service
+        port:
+          number: 3003
+  - match:
+    - uri:
+        prefix: /api/v1/rides
+    route:
+    - destination:
+        host: ride-service
+        port:
+          number: 3010
+  - match:
+    - uri:
+        prefix: /api/v1/payments
+    route:
+    - destination:
+        host: payment-service
+        port:
+          number: 3004
+  - route:
+    - destination:
+        host: api-gateway
+        port:
+          number: 4000

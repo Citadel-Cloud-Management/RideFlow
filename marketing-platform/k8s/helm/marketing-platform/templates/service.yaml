@@ -1,0 +1,26 @@
+{{- range $serviceName, $service := .Values.services }}
+{{- if $service.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $service.name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "marketing-platform.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $service.name }}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "{{ $service.port }}"
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ $service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app: {{ $service.name }}
+    {{- include "marketing-platform.selectorLabels" $ | nindent 4 }}
+{{- end }}
+{{- end }}

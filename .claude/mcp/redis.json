@@ -1,0 +1,59 @@
+{
+  "name": "redis",
+  "enabled": true,
+  "reason": "Redis/ElastiCache access for cache inspection, session management debugging, rate limit monitoring, and real-time data queries.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-redis"],
+    "env": {
+      "REDIS_URL": "${REDIS_URL}"
+    }
+  },
+  "capabilities": {
+    "read": true,
+    "write": true,
+    "subscribe": true,
+    "monitor": true,
+    "info": true
+  },
+  "config": {
+    "host": "${ELASTICACHE_HOST}",
+    "port": 6379,
+    "tls": true,
+    "database": 0,
+    "keyPrefix": "rideflow:",
+    "connectionTimeout": 5000,
+    "maxRetries": 3,
+    "allowedCommands": [
+      "GET",
+      "SET",
+      "DEL",
+      "KEYS",
+      "SCAN",
+      "TTL",
+      "TYPE",
+      "INFO",
+      "DBSIZE",
+      "HGETALL",
+      "LRANGE",
+      "SMEMBERS",
+      "ZRANGE",
+      "GEORADIUS",
+      "SUBSCRIBE",
+      "PUBLISH",
+      "EXISTS",
+      "EXPIRE"
+    ],
+    "restrictedCommands": [
+      "FLUSHDB",
+      "FLUSHALL",
+      "CONFIG",
+      "SHUTDOWN",
+      "DEBUG",
+      "EVAL"
+    ],
+    "scanCount": 100,
+    "maxKeyResults": 1000
+  }
+}

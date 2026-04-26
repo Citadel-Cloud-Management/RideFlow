@@ -1,0 +1,432 @@
+global:
+  environment: dev
+  namespace: rideflow-dev
+  image:
+    tag: "dev-latest"
+    pullPolicy: Always
+
+# Dev: 1 replica, minimal resources, debug logging
+services:
+  api-gateway:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3000"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  auth-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3001"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  user-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3002"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  ride-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3003"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  driver-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3004"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  payment-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3005"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  notification-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3006"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  matching-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3007"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  pricing-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3008"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  analytics-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      PYTHON_ENV: development
+      PORT: "3009"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  subscription-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3010"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  loyalty-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3011"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  pooling-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3012"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  negotiation-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3013"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  driver-finance-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3014"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  fraud-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3015"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  admin-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3016"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  ai-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    env:
+      PYTHON_ENV: development
+      PORT: "3017"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  marketing-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3018"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  tenant-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3020"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  billing-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 250m
+        memory: 384Mi
+    env:
+      NODE_ENV: development
+      PORT: "3021"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  onboarding-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3022"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+  saas-admin-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    env:
+      NODE_ENV: development
+      PORT: "3023"
+      LOG_LEVEL: debug
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+
+ingress:
+  host: api.dev.rideflow.io
+
+config:
+  logLevel: debug
+  nodeEnv: development
+
+networkPolicies:
+  enabled: false

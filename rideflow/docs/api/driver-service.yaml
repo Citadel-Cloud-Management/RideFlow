@@ -1,0 +1,755 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Driver Service API
+  description: |
+    Driver management service for the RideFlow platform.
+    Handles driver profiles, vehicles, locations, status,
+    ratings, and earnings tracking.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3003/api/v1
+    description: Local development
+
+tags:
+  - name: Drivers
+    description: Driver management
+  - name: Vehicle
+    description: Vehicle management
+  - name: Location
+    description: Driver location tracking
+  - name: Status
+    description: Driver status management
+  - name: Stats
+    description: Driver statistics and earnings
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: driver-service
+
+  /drivers:
+    post:
+      tags:
+        - Drivers
+      summary: Create driver
+      description: Register a new driver
+      operationId: createDriver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDriverRequest'
+      responses:
+        '201':
+          description: Driver created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /drivers/bulk:
+    post:
+      tags:
+        - Drivers
+      summary: Bulk get drivers
+      description: Get multiple drivers by IDs
+      operationId: getDriversBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ids
+              properties:
+                ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Drivers retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drivers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Driver'
+
+  /drivers/{driverId}:
+    get:
+      tags:
+        - Drivers
+      summary: Get driver
+      description: Get driver by ID
+      operationId: getDriver
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Driver retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+    patch:
+      tags:
+        - Drivers
+      summary: Update driver
+      description: Update driver information
+      operationId: updateDriver
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDriverRequest'
+      responses:
+        '200':
+          description: Driver updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/user/{userId}:
+    get:
+      tags:
+        - Drivers
+      summary: Get driver by user ID
+      description: Get driver profile by associated user ID
+      operationId: getDriverByUserId
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Driver retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /drivers/{driverId}/vehicle:
+    put:
+      tags:
+        - Vehicle
+      summary: Set vehicle
+      description: Set or update driver's vehicle
+      operationId: setVehicle
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleRequest'
+      responses:
+        '200':
+          description: Vehicle set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+
+  /drivers/{driverId}/status:
+    patch:
+      tags:
+        - Status
+      summary: Update driver status
+      description: Update driver online/offline status
+      operationId: updateStatus
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [online, offline, busy]
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/{driverId}/location:
+    get:
+      tags:
+        - Location
+      summary: Get driver location
+      description: Get driver's current location
+      operationId: getLocation
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Location retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location:
+                    $ref: '#/components/schemas/Location'
+
+    post:
+      tags:
+        - Location
+      summary: Update driver location
+      description: Update driver's current location
+      operationId: updateLocation
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationUpdate'
+      responses:
+        '200':
+          description: Location updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /drivers/{driverId}/current-ride:
+    patch:
+      tags:
+        - Drivers
+      summary: Set current ride
+      description: Set driver's current active ride
+      operationId: setCurrentRide
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rideId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '200':
+          description: Current ride set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /drivers/{driverId}/stats:
+    get:
+      tags:
+        - Stats
+      summary: Get driver stats
+      description: Get driver statistics and performance metrics
+      operationId: getStats
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Stats retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverStats'
+
+  /drivers/{driverId}/ratings:
+    post:
+      tags:
+        - Stats
+      summary: Add rating
+      description: Add a rating for the driver
+      operationId: addRating
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+      responses:
+        '200':
+          description: Rating added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /drivers/{driverId}/earnings:
+    get:
+      tags:
+        - Stats
+      summary: Get driver earnings
+      description: Get driver earnings for a date range
+      operationId: getEarnings
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Earnings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Earnings'
+
+components:
+  schemas:
+    Driver:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [pending, approved, suspended, rejected]
+        onlineStatus:
+          type: string
+          enum: [online, offline, busy]
+        vehicle:
+          $ref: '#/components/schemas/Vehicle'
+        location:
+          $ref: '#/components/schemas/Location'
+        rating:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 5
+        totalRides:
+          type: integer
+        totalEarnings:
+          type: number
+          format: double
+        currentRideId:
+          type: string
+          format: uuid
+          nullable: true
+        documentsVerified:
+          type: boolean
+        backgroundCheckStatus:
+          type: string
+          enum: [pending, passed, failed]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateDriverRequest:
+      type: object
+      required:
+        - userId
+        - firstName
+        - lastName
+        - phone
+      properties:
+        userId:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        licenseNumber:
+          type: string
+        licenseExpiry:
+          type: string
+          format: date
+
+    UpdateDriverRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        licenseNumber:
+          type: string
+        licenseExpiry:
+          type: string
+          format: date
+
+    Vehicle:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [economy, comfort, premium, xl, bike, pool]
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        plateNumber:
+          type: string
+        capacity:
+          type: integer
+        features:
+          type: array
+          items:
+            type: string
+        insuranceExpiry:
+          type: string
+          format: date
+        inspectionExpiry:
+          type: string
+          format: date
+
+    VehicleRequest:
+      type: object
+      required:
+        - type
+        - make
+        - model
+        - year
+        - color
+        - plateNumber
+      properties:
+        type:
+          type: string
+          enum: [economy, comfort, premium, xl, bike, pool]
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        plateNumber:
+          type: string
+        capacity:
+          type: integer
+          default: 4
+        features:
+          type: array
+          items:
+            type: string
+        insuranceExpiry:
+          type: string
+          format: date
+        inspectionExpiry:
+          type: string
+          format: date
+
+    Location:
+      type: object
+      properties:
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+        heading:
+          type: number
+          description: Direction in degrees (0-360)
+        speed:
+          type: number
+          description: Speed in km/h
+        accuracy:
+          type: number
+          description: GPS accuracy in meters
+        timestamp:
+          type: string
+          format: date-time
+
+    LocationUpdate:
+      type: object
+      required:
+        - lat
+        - lng
+      properties:
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+        heading:
+          type: number
+        speed:
+          type: number
+        accuracy:
+          type: number
+
+    DriverStats:
+      type: object
+      properties:
+        totalRides:
+          type: integer
+        completedRides:
+          type: integer
+        cancelledRides:
+          type: integer
+        averageRating:
+          type: number
+          format: double
+        totalRatings:
+          type: integer
+        acceptanceRate:
+          type: number
+          format: double
+        completionRate:
+          type: number
+          format: double
+        onlineHoursThisWeek:
+          type: number
+        totalEarnings:
+          type: number
+          format: double
+        earningsThisWeek:
+          type: number
+          format: double
+        earningsToday:
+          type: number
+          format: double
+
+    RatingRequest:
+      type: object
+      required:
+        - rideId
+        - riderId
+        - rating
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 500
+
+    Earnings:
+      type: object
+      properties:
+        total:
+          type: number
+          format: double
+        rides:
+          type: number
+          format: double
+        tips:
+          type: number
+          format: double
+        bonuses:
+          type: number
+          format: double
+        deductions:
+          type: number
+          format: double
+        net:
+          type: number
+          format: double
+        rideCount:
+          type: integer
+        period:
+          type: object
+          properties:
+            start:
+              type: string
+              format: date
+            end:
+              type: string
+              format: date
+        breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              amount:
+                type: number
+                format: double
+              rides:
+                type: integer
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Driver not found
+
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Validation error

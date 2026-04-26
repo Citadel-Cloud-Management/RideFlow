@@ -1,0 +1,88 @@
+// Prisma Model Template: {{MODEL_NAME}}
+//
+// Usage:
+//   Replace {{MODEL_NAME}}, {{model_name}}, and relation placeholders with actual values.
+//   Add to: prisma/schema.prisma
+//
+// After adding, run:
+//   npx prisma migrate dev --name add_{{model_name}}
+//   npx prisma generate
+
+/// {{MODEL_NAME}} - Description of this model
+model {{MODEL_NAME}} {
+  // --- Primary Key ---
+  id        String   @id @default(uuid()) @db.Uuid
+
+  // --- Timestamps ---
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  // --- Core Fields ---
+  name        String   @db.VarChar(255)
+  description String?  @db.Text
+  status      {{MODEL_NAME}}Status @default(ACTIVE)
+
+  // --- Audit Fields ---
+  createdBy   String?  @map("created_by") @db.Uuid
+  updatedBy   String?  @map("updated_by") @db.Uuid
+  deletedBy   String?  @map("deleted_by") @db.Uuid
+
+  // --- Metadata ---
+  metadata    Json?    @default("{}")
+
+  // --- Relations ---
+  // Belongs to User (creator)
+  creator     User?    @relation("{{MODEL_NAME}}Creator", fields: [createdBy], references: [id])
+
+  // Has many child records
+  // children    ChildModel[] @relation("{{MODEL_NAME}}Children")
+
+  // --- Indexes ---
+  @@index([status])
+  @@index([createdAt])
+  @@index([createdBy])
+  @@index([name])
+  @@index([deletedAt])
+
+  // --- Unique Constraints ---
+  // @@unique([name, organizationId])
+
+  // --- Table Mapping ---
+  @@map("{{model_name}}s")
+}
+
+/// Status enum for {{MODEL_NAME}}
+enum {{MODEL_NAME}}Status {
+  ACTIVE
+  INACTIVE
+  PENDING
+  ARCHIVED
+  SUSPENDED
+}
+
+// --- Related Models (examples) ---
+
+// If this model has a many-to-many relationship:
+//
+// model {{MODEL_NAME}}Tag {
+//   id          String       @id @default(uuid()) @db.Uuid
+//   {{model_name}}Id String  @map("{{model_name}}_id") @db.Uuid
+//   tagId       String       @map("tag_id") @db.Uuid
+//   assignedAt  DateTime     @default(now()) @map("assigned_at")
+//
+//   {{model_name}} {{MODEL_NAME}} @relation(fields: [{{model_name}}Id], references: [id], onDelete: Cascade)
+//   tag          Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+//
+//   @@unique([{{model_name}}Id, tagId])
+//   @@map("{{model_name}}_tags")
+// }
+
+// --- Migration Checklist ---
+// After adding this model:
+// 1. Run: npx prisma format
+// 2. Run: npx prisma validate
+// 3. Run: npx prisma migrate dev --name add_{{model_name}}
+// 4. Run: npx prisma generate
+// 5. Verify migration SQL in prisma/migrations/
+// 6. Update seed file if needed: prisma/seed.ts

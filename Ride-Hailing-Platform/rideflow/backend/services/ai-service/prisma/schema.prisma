@@ -1,0 +1,967 @@
+// This is your Prisma schema file for the AI Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum PredictionType {
+  demand
+  eta
+  price
+  surge
+  driver_recommendation
+  route_optimization
+  cancellation_risk
+  fraud_detection
+}
+
+enum ModelStatus {
+  training
+  validating
+  active
+  deprecated
+  failed
+}
+
+enum FeatureDataType {
+  numeric
+  categorical
+  boolean
+  timestamp
+  array
+  embedding
+}
+
+enum PredictionStatus {
+  pending
+  completed
+  failed
+  expired
+}
+
+enum VehicleType {
+  economy
+  standard
+  comfort
+  premium
+  xl
+  luxury
+}
+
+// ===========================================
+// PREDICTION MODEL
+// Stores individual predictions made by ML models
+// ===========================================
+model Prediction {
+  id                  String          @id @default(uuid())
+
+  // Prediction type and model
+  prediction_type     PredictionType
+  model_id            String?
+  model_version       String?
+
+  // Input context
+  input_hash          String?         // Hash of input features for deduplication
+  input_features      Json            // Input features used for prediction
+
+  // Location context (if applicable)
+  latitude            Float?
+  longitude           Float?
+  area_id             String?
+  h3_index            String?         // H3 hexagon index
+
+  // Time context
+  prediction_time     DateTime        // When prediction was made
+  target_time         DateTime?       // Time the prediction is for (future)
+  time_window         String?         // e.g., "1h", "15m"
+
+  // Prediction output
+  predicted_value     Float?          // Main prediction value
+  predicted_class     String?         // For classification predictions
+  prediction_output   Json            // Full prediction output
+  confidence          Float           // Confidence score 0-1
+  uncertainty_lower   Float?          // Lower bound of uncertainty interval
+  uncertainty_upper   Float?          // Upper bound of uncertainty interval
+
+  // Breakdown/factors (for explainability)
+  factors             Json?           // Contributing factors
+
+  // Status
+  status              PredictionStatus @default(completed)
+  error_message       String?
+
+  // Validity
+  valid_until         DateTime?
+  is_stale            Boolean         @default(false)
+
+  // Feedback (for model improvement)
+  actual_value        Float?
+  actual_class        String?
+  feedback_received   Boolean         @default(false)
+  feedback_at         DateTime?
+  prediction_error    Float?          // |predicted - actual|
+
+  // Request context
+  request_id          String?
+  user_id             String?
+  driver_id           String?
+  ride_id             String?
+
+  // Performance metrics
+  latency_ms          Int?            // Prediction latency
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([prediction_type])
+  @@index([model_id])
+  @@index([input_hash])
+  @@index([area_id])
+  @@index([h3_index])
+  @@index([latitude, longitude])
+  @@index([prediction_time])
+  @@index([target_time])
+  @@index([status])
+  @@index([feedback_received])
+  @@index([user_id])
+  @@index([driver_id])
+  @@index([ride_id])
+  @@index([created_at])
+
+  @@map("predictions")
+}
+
+// ===========================================
+// MODEL METADATA
+// Stores metadata about ML models
+// ===========================================
+model ModelMetadata {
+  id                  String          @id @default(uuid())
+
+  // Model identification
+  name                String
+  version             String
+  prediction_type     PredictionType
+
+  // Model details
+  description         String?
+  algorithm           String          // e.g., "xgboost", "neural_network", "random_forest"
+  framework           String?         // e.g., "tensorflow", "pytorch", "sklearn"
+
+  // Model file location
+  model_path          String?         // S3/blob storage path
+  model_size_bytes    BigInt?
+
+  // Features
+  feature_names       String[]
+  feature_count       Int
+  target_variable     String
+
+  // Hyperparameters
+  hyperparameters     Json?
+
+  // Training info
+  training_data_start DateTime?
+  training_data_end   DateTime?
+  training_samples    BigInt?
+  training_duration_sec Int?
+  training_cost       Decimal?        @db.Decimal(10, 2)
+
+  // Validation metrics
+  validation_metrics  Json?           // accuracy, precision, recall, f1, rmse, mae, etc.
+  validation_samples  Int?
+
+  // A/B testing
+  traffic_percentage  Float           @default(0)     // % of traffic for this model
+  is_champion         Boolean         @default(false) // Current production model
+
+  // Status
+  status              ModelStatus     @default(training)
+  status_message      String?
+
+  // Deployment
+  deployed_at         DateTime?
+  deployed_by         String?
+  last_prediction_at  DateTime?
+
+  // Performance tracking
+  total_predictions   BigInt          @default(0)
+  avg_latency_ms      Float?
+  p95_latency_ms      Float?
+  p99_latency_ms      Float?
+  error_rate          Float?
+
+  // Drift detection
+  last_drift_check    DateTime?
+  drift_detected      Boolean         @default(false)
+  drift_score         Float?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@unique([name, version])
+  @@index([name])
+  @@index([prediction_type])
+  @@index([status])
+  @@index([is_champion])
+  @@index([deployed_at])
+
+  @@map("model_metadata")
+}
+
+// ===========================================
+// FEATURE STORE
+// Centralized store for ML features
+// ===========================================
+model FeatureStore {
+  id                  String          @id @default(uuid())
+
+  // Feature identification
+  feature_name        String
+  feature_group       String          // Logical grouping (e.g., "driver", "location", "temporal")
+  version             Int             @default(1)
+
+  // Entity (what this feature is about)
+  entity_type         String          // "driver", "user", "location", "ride"
+  entity_id           String
+
+  // Feature value
+  data_type           FeatureDataType
+  value_numeric       Float?
+  value_string        String?
+  value_boolean       Boolean?
+  value_timestamp     DateTime?
+  value_array         Json?
+  value_embedding     Float[]         // For vector embeddings
+
+  // Time context
+  event_time          DateTime        // When the feature value was observed
+  feature_timestamp   DateTime        // When this feature record was created
+  ttl                 Int?            // Time-to-live in seconds
+
+  // Aggregation info (for aggregated features)
+  aggregation_type    String?         // sum, avg, count, max, min, etc.
+  aggregation_window  String?         // 1h, 1d, 7d, 30d
+
+  // Data quality
+  is_null             Boolean         @default(false)
+  is_outlier          Boolean         @default(false)
+  quality_score       Float?          // 0-1
+
+  // Lineage
+  source_system       String?
+  transformation      String?
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@unique([feature_name, entity_type, entity_id, version, event_time])
+  @@index([feature_name])
+  @@index([feature_group])
+  @@index([entity_type, entity_id])
+  @@index([event_time])
+  @@index([feature_timestamp])
+
+  @@map("feature_store")
+}
+
+// ===========================================
+// FEATURE DEFINITION
+// Metadata about features in the feature store
+// ===========================================
+model FeatureDefinition {
+  id                  String          @id @default(uuid())
+
+  // Feature identification
+  feature_name        String          @unique
+  feature_group       String
+  display_name        String?
+  description         String?
+
+  // Data characteristics
+  data_type           FeatureDataType
+  entity_type         String
+
+  // Value constraints
+  min_value           Float?
+  max_value           Float?
+  allowed_values      String[]        // For categorical features
+  default_value       String?
+
+  // Computation
+  is_derived          Boolean         @default(false)
+  computation_logic   String?         // SQL or Python expression
+  dependencies        String[]        // Other features this depends on
+  aggregation_type    String?
+  aggregation_window  String?
+
+  // Update frequency
+  refresh_frequency   String?         // "realtime", "hourly", "daily"
+  last_computed_at    DateTime?
+
+  // Importance
+  importance_score    Float?          // Feature importance from models
+  used_by_models      String[]        // Model IDs that use this feature
+
+  // Monitoring
+  monitor_drift       Boolean         @default(true)
+  drift_threshold     Float?
+
+  // Status
+  is_active           Boolean         @default(true)
+  deprecated_at       DateTime?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([feature_group])
+  @@index([entity_type])
+  @@index([is_active])
+
+  @@map("feature_definitions")
+}
+
+// ===========================================
+// PREDICTION LOG
+// Detailed logging for predictions (for debugging/audit)
+// ===========================================
+model PredictionLog {
+  id                  String          @id @default(uuid())
+
+  // Request identification
+  request_id          String
+  prediction_id       String?
+
+  // Request details
+  prediction_type     PredictionType
+  model_id            String?
+  model_version       String?
+
+  // Input
+  raw_input           Json?           // Raw request input
+  processed_input     Json?           // After preprocessing
+
+  // Feature retrieval
+  features_retrieved  Json?           // Features from feature store
+  feature_latency_ms  Int?
+
+  // Model inference
+  model_output        Json?           // Raw model output
+  inference_latency_ms Int?
+
+  // Post-processing
+  final_output        Json?           // After post-processing
+  total_latency_ms    Int
+
+  // Status
+  success             Boolean
+  error_code          String?
+  error_message       String?
+  stack_trace         String?         @db.Text
+
+  // Context
+  user_id             String?
+  driver_id           String?
+  ride_id             String?
+  session_id          String?
+
+  // Client info
+  client_ip           String?
+  user_agent          String?
+  api_version         String?
+
+  // System info
+  server_id           String?
+  gpu_used            Boolean         @default(false)
+
+  // Audit
+  created_at          DateTime        @default(now())
+
+  @@index([request_id])
+  @@index([prediction_id])
+  @@index([prediction_type])
+  @@index([model_id])
+  @@index([success])
+  @@index([user_id])
+  @@index([driver_id])
+  @@index([ride_id])
+  @@index([created_at])
+
+  @@map("prediction_logs")
+}
+
+// ===========================================
+// DEMAND PREDICTION
+// Specialized table for demand predictions
+// ===========================================
+model DemandPrediction {
+  id                  String          @id @default(uuid())
+
+  // Location
+  area_id             String
+  h3_index            String
+  latitude            Float
+  longitude           Float
+  city                String?
+  region              String?
+
+  // Time context
+  prediction_time     DateTime
+  target_time         DateTime
+  time_window         String          // "15m", "1h", "4h"
+
+  // Prediction
+  predicted_demand    Float           // Expected number of ride requests
+  confidence          Float           // 0-1
+  demand_level        String          // "low", "medium", "high", "very_high"
+
+  // Factors
+  time_factor         Float?
+  day_factor          Float?
+  location_factor     Float?
+  weather_factor      Float?
+  event_factor        Float?
+  historical_factor   Float?
+  factors_detail      Json?
+
+  // Surge recommendation
+  recommended_surge   Float           @default(1.0)
+  surge_confidence    Float?
+
+  // Historical comparison
+  historical_avg      Float?
+  deviation_from_avg  Float?
+
+  // Model info
+  model_id            String?
+  model_version       String?
+
+  // Validity
+  valid_until         DateTime
+
+  // Actual outcome (for model training)
+  actual_demand       Float?
+  actual_recorded_at  DateTime?
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([area_id])
+  @@index([h3_index])
+  @@index([latitude, longitude])
+  @@index([prediction_time])
+  @@index([target_time])
+  @@index([demand_level])
+  @@index([city])
+
+  @@map("demand_predictions")
+}
+
+// ===========================================
+// ETA PREDICTION HISTORY
+// Historical ETA predictions for analysis
+// ===========================================
+model ETAPredictionHistory {
+  id                  String          @id @default(uuid())
+
+  // Locations
+  driver_lat          Float
+  driver_lng          Float
+  pickup_lat          Float
+  pickup_lng          Float
+  dropoff_lat         Float
+  dropoff_lng         Float
+
+  // Distances
+  pickup_distance_km  Float
+  ride_distance_km    Float
+  total_distance_km   Float
+
+  // Predictions
+  predicted_pickup_eta_sec    Int
+  predicted_ride_eta_sec      Int
+  predicted_total_eta_sec     Int
+  confidence                  Float
+
+  // Factors
+  traffic_factor      Float?
+  weather_factor      Float?
+  route_type          String?         // "highway", "city", "mixed"
+  factors_detail      Json?
+
+  // Context
+  prediction_time     DateTime
+  hour_of_day         Int
+  day_of_week         Int
+
+  // Model info
+  model_id            String?
+  model_version       String?
+
+  // Actual outcomes
+  actual_pickup_eta_sec   Int?
+  actual_ride_eta_sec     Int?
+  actual_total_eta_sec    Int?
+  pickup_error_sec        Int?
+  ride_error_sec          Int?
+  total_error_sec         Int?
+
+  // Request context
+  ride_id             String?
+  driver_id           String?
+  user_id             String?
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([prediction_time])
+  @@index([hour_of_day, day_of_week])
+  @@index([driver_lat, driver_lng])
+  @@index([pickup_lat, pickup_lng])
+  @@index([ride_id])
+  @@index([driver_id])
+  @@index([model_id])
+
+  @@map("eta_prediction_history")
+}
+
+// ===========================================
+// PRICE PREDICTION HISTORY
+// Historical price predictions
+// ===========================================
+model PricePredictionHistory {
+  id                  String          @id @default(uuid())
+
+  // Locations
+  pickup_lat          Float
+  pickup_lng          Float
+  dropoff_lat         Float
+  dropoff_lng         Float
+
+  // Vehicle type
+  vehicle_type        VehicleType
+
+  // Pricing breakdown
+  base_fare           Decimal         @db.Decimal(10, 2)
+  distance_fare       Decimal         @db.Decimal(10, 2)
+  time_fare           Decimal         @db.Decimal(10, 2)
+  surge_amount        Decimal         @db.Decimal(10, 2)
+  service_fee         Decimal         @db.Decimal(10, 2)
+  estimated_tax       Decimal         @db.Decimal(10, 2)
+  total_price         Decimal         @db.Decimal(10, 2)
+
+  // Surge
+  surge_factor        Decimal         @db.Decimal(4, 2)
+  demand_level        String?
+
+  // Confidence
+  confidence          Float
+
+  // Validity
+  valid_until         DateTime
+
+  // Context
+  prediction_time     DateTime
+  hour_of_day         Int
+  day_of_week         Int
+
+  // Factors
+  factors             Json?
+
+  // Model info
+  model_id            String?
+
+  // Actual outcome
+  actual_fare         Decimal?        @db.Decimal(10, 2)
+  price_accepted      Boolean?
+
+  // Request context
+  ride_id             String?
+  user_id             String?
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([prediction_time])
+  @@index([vehicle_type])
+  @@index([pickup_lat, pickup_lng])
+  @@index([surge_factor])
+  @@index([ride_id])
+  @@index([user_id])
+
+  @@map("price_prediction_history")
+}
+
+// ===========================================
+// DRIVER SCORE HISTORY
+// Historical driver recommendation scores
+// ===========================================
+model DriverScoreHistory {
+  id                  String          @id @default(uuid())
+
+  // Driver
+  driver_id           String
+
+  // Context
+  pickup_lat          Float
+  pickup_lng          Float
+  scoring_time        DateTime
+
+  // Overall score
+  overall_score       Float           // 0-100
+  recommendation      String          // "highly_recommended", "recommended", etc.
+  rank                Int?
+
+  // Component scores
+  proximity_score     Float
+  rating_score        Float
+  acceptance_score    Float
+  on_time_score       Float
+  experience_score    Float
+  reliability_score   Float
+
+  // Weights used
+  weights             Json
+
+  // Driver metrics at time of scoring
+  driver_rating       Float?
+  total_rides         Int?
+  acceptance_rate     Float?
+  cancellation_rate   Float?
+  on_time_rate        Float?
+  distance_km         Float?
+
+  // Request context
+  ride_id             String?
+  request_id          String?
+
+  // Outcome
+  was_selected        Boolean?
+  was_accepted        Boolean?
+
+  // Audit
+  created_at          DateTime        @default(now())
+
+  @@index([driver_id])
+  @@index([scoring_time])
+  @@index([overall_score])
+  @@index([ride_id])
+  @@index([pickup_lat, pickup_lng])
+
+  @@map("driver_score_history")
+}
+
+// ===========================================
+// MODEL EXPERIMENT
+// A/B testing and experimentation tracking
+// ===========================================
+model ModelExperiment {
+  id                  String          @id @default(uuid())
+
+  // Experiment identification
+  name                String
+  description         String?
+  hypothesis          String?
+
+  // Models being compared
+  control_model_id    String
+  treatment_model_ids String[]
+
+  // Traffic allocation
+  control_percentage  Float           @default(50)
+  treatment_percentages Json
+
+  // Target metrics
+  primary_metric      String          // e.g., "accuracy", "conversion", "latency"
+  secondary_metrics   String[]
+  minimum_effect_size Float?
+
+  // Experiment bounds
+  start_date          DateTime
+  end_date            DateTime?
+  min_samples         Int?
+
+  // Status
+  status              String          @default("draft") // draft, running, paused, completed, cancelled
+  winner_model_id     String?
+
+  // Results
+  results             Json?
+  statistical_significance Float?
+  p_value             Float?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([name])
+  @@index([status])
+  @@index([start_date])
+  @@index([control_model_id])
+
+  @@map("model_experiments")
+}
+
+// ===========================================
+// TRAINING DATA MODEL
+// Tracks training datasets used for ML models
+// ===========================================
+model TrainingData {
+  id                  String          @id @default(uuid())
+
+  // Model reference
+  model_id            String
+
+  // Data source
+  data_path           String          // S3/blob storage path
+  data_format         String?         // csv, parquet, json, tfrecord
+
+  // Dataset characteristics
+  record_count        BigInt
+  feature_count       Int?
+  file_size_bytes     BigInt?
+
+  // Time range covered
+  data_start_date     DateTime?
+  data_end_date       DateTime?
+
+  // Sampling
+  sampling_rate       Float?          // If data was sampled
+  sampling_method     String?         // random, stratified, etc.
+
+  // Data quality metrics
+  null_percentage     Float?
+  duplicate_count     Int?
+  outlier_count       Int?
+  quality_score       Float?          // 0-1
+
+  // Feature statistics (JSON summary)
+  feature_stats       Json?
+
+  // Labels (for supervised learning)
+  label_column        String?
+  label_distribution  Json?           // Class distribution
+
+  // Validation split
+  train_percentage    Float           @default(80)
+  validation_percentage Float         @default(10)
+  test_percentage     Float           @default(10)
+
+  // Processing
+  preprocessing_steps Json?           // Applied transformations
+
+  // Lineage
+  source_system       String?
+  extraction_query    String?         @db.Text
+
+  // Status
+  is_active           Boolean         @default(true)
+
+  // Audit
+  created_by          String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([model_id])
+  @@index([data_path])
+  @@index([data_start_date])
+  @@index([data_end_date])
+  @@index([is_active])
+  @@index([created_at])
+
+  @@map("training_data")
+}
+
+// ===========================================
+// FRAUD DETECTION MODEL
+// Tracks fraud detection predictions and reviews
+// ===========================================
+enum FraudDecision {
+  pending
+  approved
+  flagged
+  blocked
+  review_required
+  false_positive
+}
+
+enum FraudFlag {
+  velocity_anomaly
+  location_mismatch
+  payment_fraud
+  account_takeover
+  fake_ride
+  driver_collusion
+  promo_abuse
+  identity_fraud
+  device_fingerprint
+  behavioral_anomaly
+}
+
+model FraudDetection {
+  id                  String          @id @default(uuid())
+
+  // Entity references
+  user_id             String?
+  driver_id           String?
+  ride_id             String?
+  payment_id          String?
+
+  // Request/session context
+  request_id          String?
+  session_id          String?
+  device_id           String?
+  ip_address          String?
+
+  // Risk assessment
+  risk_score          Float           // 0-100
+  risk_level          String          // low, medium, high, critical
+  confidence          Float           // 0-1
+
+  // Flags (specific fraud indicators detected)
+  flags               FraudFlag[]
+  flag_details        Json?           // Detailed explanation for each flag
+
+  // Model info
+  model_id            String?
+  model_version       String?
+
+  // Decision
+  decision            FraudDecision   @default(pending)
+  auto_decision       Boolean         @default(true)  // Was decision automatic?
+  decision_reason     String?
+
+  // Review (for manual reviews)
+  reviewed_by         String?         // Admin/analyst user ID
+  reviewed_at         DateTime?
+  review_notes        String?         @db.Text
+  review_outcome      String?         // confirmed_fraud, false_positive, inconclusive
+
+  // Actions taken
+  actions_taken       String[]        // blocked_payment, suspended_account, etc.
+
+  // Historical context
+  user_risk_history   Json?           // Previous fraud signals for this user
+  similar_cases       String[]        // IDs of similar fraud cases
+
+  // Financial impact
+  amount_at_risk      Decimal?        @db.Decimal(12, 2)
+  amount_blocked      Decimal?        @db.Decimal(12, 2)
+  currency            String          @default("USD")
+
+  // Status
+  is_resolved         Boolean         @default(false)
+  resolution_date     DateTime?
+
+  // Audit
+  detected_at         DateTime        @default(now())
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([user_id])
+  @@index([driver_id])
+  @@index([ride_id])
+  @@index([payment_id])
+  @@index([risk_score])
+  @@index([risk_level])
+  @@index([decision])
+  @@index([reviewed_by])
+  @@index([is_resolved])
+  @@index([detected_at])
+  @@index([created_at])
+
+  @@map("fraud_detections")
+}
+
+// ===========================================
+// DEMAND FORECAST MODEL
+// Zone-level demand predictions for driver positioning
+// ===========================================
+model DemandForecast {
+  id                  String          @id @default(uuid())
+
+  // Location
+  zone_id             String          // Zone/area identifier
+  h3_index            String?         // H3 hexagon index
+  city                String?
+  region              String?
+
+  // Time context
+  timestamp           DateTime        // Forecast target time
+  time_window         String          @default("15m")  // Prediction window
+  hour_of_day         Int             // 0-23
+  day_of_week         Int             // 0=Sunday
+  is_holiday          Boolean         @default(false)
+
+  // Predictions
+  predicted_demand    Float           // Expected ride requests
+  predicted_supply    Float?          // Expected available drivers
+  supply_demand_ratio Float?          // Predicted balance
+
+  // Confidence
+  confidence          Float           // 0-1
+  prediction_interval_lower Float?    // Lower bound (e.g., 5th percentile)
+  prediction_interval_upper Float?    // Upper bound (e.g., 95th percentile)
+
+  // Factors contributing to prediction
+  weather_factor      Float?
+  event_factor        Float?
+  historical_factor   Float?
+  trend_factor        Float?
+  factors_detail      Json?
+
+  // Recommendations
+  recommended_surge   Float           @default(1.0)
+  driver_count_needed Int?
+
+  // Model info
+  model_version       String
+  model_id            String?
+
+  // Actual outcome (for model evaluation)
+  actual_demand       Float?
+  actual_supply       Float?
+  actual_recorded_at  DateTime?
+  prediction_error    Float?          // |predicted - actual|
+
+  // Evaluation metrics
+  was_accurate        Boolean?        // Within confidence interval
+  accuracy_score      Float?
+
+  // Audit
+  generated_at        DateTime        @default(now())
+  valid_until         DateTime
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([zone_id])
+  @@index([h3_index])
+  @@index([timestamp])
+  @@index([city])
+  @@index([hour_of_day, day_of_week])
+  @@index([model_version])
+  @@index([generated_at])
+  @@index([valid_until])
+
+  @@map("demand_forecasts")
+}

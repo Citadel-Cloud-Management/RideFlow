@@ -1,0 +1,358 @@
+{
+  "generatedAt": "2025-11-27",
+  "defaultPassword": "RideFlow@2024",
+  "notes": {
+    "password": "All accounts use the same default password for testing",
+    "hashing": "Passwords should be hashed with bcrypt (10 rounds) before database insertion",
+    "ids": "UUIDs shown are examples - generate fresh ones for actual use"
+  },
+  "accounts": {
+    "riders": [
+      {
+        "email": "rider1@test.rideflow.com",
+        "phone": "+2348030000001",
+        "firstName": "Chidi",
+        "lastName": "Okonkwo",
+        "role": "rider",
+        "preferredVehicle": "economy",
+        "subscription": "basic"
+      },
+      {
+        "email": "rider2@test.rideflow.com",
+        "phone": "+2348030000002",
+        "firstName": "Ngozi",
+        "lastName": "Adeyemi",
+        "role": "rider",
+        "preferredVehicle": "comfort",
+        "subscription": "plus"
+      },
+      {
+        "email": "rider3@test.rideflow.com",
+        "phone": "+2348030000003",
+        "firstName": "Emeka",
+        "lastName": "Nwachukwu",
+        "role": "rider",
+        "preferredVehicle": "premium",
+        "subscription": "premium"
+      },
+      {
+        "email": "rider4@test.rideflow.com",
+        "phone": "+2348030000004",
+        "firstName": "Adaeze",
+        "lastName": "Okafor",
+        "role": "rider",
+        "preferredVehicle": "pool",
+        "subscription": null
+      },
+      {
+        "email": "rider5@test.rideflow.com",
+        "phone": "+2348030000005",
+        "firstName": "Olumide",
+        "lastName": "Adesanya",
+        "role": "rider",
+        "preferredVehicle": "economy",
+        "subscription": null
+      },
+      {
+        "email": "rider6@test.rideflow.com",
+        "phone": "+2348030000006",
+        "firstName": "Funke",
+        "lastName": "Balogun",
+        "role": "rider",
+        "preferredVehicle": "xl",
+        "subscription": "basic"
+      },
+      {
+        "email": "rider7@test.rideflow.com",
+        "phone": "+2348030000007",
+        "firstName": "Tunde",
+        "lastName": "Eze",
+        "role": "rider",
+        "preferredVehicle": "comfort",
+        "subscription": null
+      },
+      {
+        "email": "rider8@test.rideflow.com",
+        "phone": "+2348030000008",
+        "firstName": "Yemi",
+        "lastName": "Ogundele",
+        "role": "rider",
+        "preferredVehicle": "economy",
+        "subscription": "plus"
+      },
+      {
+        "email": "rider9@test.rideflow.com",
+        "phone": "+2348030000009",
+        "firstName": "Chioma",
+        "lastName": "Nnamdi",
+        "role": "rider",
+        "preferredVehicle": "premium",
+        "subscription": "premium"
+      },
+      {
+        "email": "rider10@test.rideflow.com",
+        "phone": "+2348030000010",
+        "firstName": "Segun",
+        "lastName": "Akande",
+        "role": "rider",
+        "preferredVehicle": "economy",
+        "subscription": null
+      }
+    ],
+    "drivers": [
+      {
+        "email": "driver1@test.rideflow.com",
+        "phone": "+2348050000001",
+        "firstName": "Funke",
+        "lastName": "Balogun",
+        "role": "driver",
+        "tier": "bronze",
+        "vehicle": {
+          "make": "Toyota",
+          "model": "Camry",
+          "type": "economy",
+          "year": 2020,
+          "plate": "LAG-123ABC",
+          "isEV": false
+        },
+        "rating": 4.3,
+        "commissionRate": 0.12
+      },
+      {
+        "email": "driver2@test.rideflow.com",
+        "phone": "+2348050000002",
+        "firstName": "Tunde",
+        "lastName": "Eze",
+        "role": "driver",
+        "tier": "bronze",
+        "vehicle": {
+          "make": "Honda",
+          "model": "Accord",
+          "type": "comfort",
+          "year": 2021,
+          "plate": "LAG-234BCD",
+          "isEV": false
+        },
+        "rating": 4.2,
+        "commissionRate": 0.12
+      },
+      {
+        "email": "driver3@test.rideflow.com",
+        "phone": "+2348050000003",
+        "firstName": "Yemi",
+        "lastName": "Ogundele",
+        "role": "driver",
+        "tier": "silver",
+        "vehicle": {
+          "make": "Mercedes",
+          "model": "E-Class",
+          "type": "premium",
+          "year": 2022,
+          "plate": "LAG-345CDE",
+          "isEV": false
+        },
+        "rating": 4.5,
+        "commissionRate": 0.10
+      },
+      {
+        "email": "driver4@test.rideflow.com",
+        "phone": "+2348050000004",
+        "firstName": "Chioma",
+        "lastName": "Nnamdi",
+        "role": "driver",
+        "tier": "silver",
+        "vehicle": {
+          "make": "Toyota",
+          "model": "Sienna",
+          "type": "xl",
+          "year": 2021,
+          "plate": "LAG-456DEF",
+          "isEV": false
+        },
+        "rating": 4.4,
+        "commissionRate": 0.10
+      },
+      {
+        "email": "driver5@test.rideflow.com",
+        "phone": "+2348050000005",
+        "firstName": "Segun",
+        "lastName": "Akande",
+        "role": "driver",
+        "tier": "silver",
+        "vehicle": {
+          "make": "Tesla",
+          "model": "Model 3",
+          "type": "economy",
+          "year": 2023,
+          "plate": "LAG-567EFG",
+          "isEV": true
+        },
+        "rating": 4.6,
+        "commissionRate": 0.10
+      },
+      {
+        "email": "driver6@test.rideflow.com",
+        "phone": "+2348050000006",
+        "firstName": "Bola",
+        "lastName": "Yusuf",
+        "role": "driver",
+        "tier": "gold",
+        "vehicle": {
+          "make": "Toyota",
+          "model": "Corolla",
+          "type": "economy",
+          "year": 2019,
+          "plate": "LAG-678FGH",
+          "isEV": false
+        },
+        "rating": 4.7,
+        "commissionRate": 0.09
+      },
+      {
+        "email": "driver7@test.rideflow.com",
+        "phone": "+2348050000007",
+        "firstName": "Kemi",
+        "lastName": "Mohammed",
+        "role": "driver",
+        "tier": "gold",
+        "vehicle": {
+          "make": "Lexus",
+          "model": "ES350",
+          "type": "premium",
+          "year": 2022,
+          "plate": "LAG-789GHI",
+          "isEV": false
+        },
+        "rating": 4.7,
+        "commissionRate": 0.09
+      },
+      {
+        "email": "driver8@test.rideflow.com",
+        "phone": "+2348050000008",
+        "firstName": "Ahmed",
+        "lastName": "Okoro",
+        "role": "driver",
+        "tier": "gold",
+        "vehicle": {
+          "make": "Hyundai",
+          "model": "Sonata",
+          "type": "comfort",
+          "year": 2021,
+          "plate": "LAG-890HIJ",
+          "isEV": false
+        },
+        "rating": 4.6,
+        "commissionRate": 0.09
+      },
+      {
+        "email": "driver9@test.rideflow.com",
+        "phone": "+2348050000009",
+        "firstName": "Fatima",
+        "lastName": "Adeleke",
+        "role": "driver",
+        "tier": "platinum",
+        "vehicle": {
+          "make": "BMW",
+          "model": "5 Series",
+          "type": "premium",
+          "year": 2023,
+          "plate": "LAG-901IJK",
+          "isEV": false
+        },
+        "rating": 4.9,
+        "commissionRate": 0.08
+      },
+      {
+        "email": "driver10@test.rideflow.com",
+        "phone": "+2348050000010",
+        "firstName": "Ibrahim",
+        "lastName": "Umeh",
+        "role": "driver",
+        "tier": "platinum",
+        "vehicle": {
+          "make": "Nissan",
+          "model": "Leaf",
+          "type": "economy",
+          "year": 2022,
+          "plate": "LAG-012JKL",
+          "isEV": true
+        },
+        "rating": 4.8,
+        "commissionRate": 0.08
+      }
+    ],
+    "admins": [
+      {
+        "email": "superadmin@test.rideflow.com",
+        "phone": "+2348070000001",
+        "firstName": "Admin",
+        "lastName": "Super",
+        "role": "admin",
+        "adminRole": "super_admin",
+        "permissions": ["*"]
+      },
+      {
+        "email": "support@test.rideflow.com",
+        "phone": "+2348070000002",
+        "firstName": "Support",
+        "lastName": "Agent",
+        "role": "admin",
+        "adminRole": "support",
+        "permissions": ["view_users", "view_rides", "handle_disputes", "refund", "contact_users"]
+      },
+      {
+        "email": "operations@test.rideflow.com",
+        "phone": "+2348070000003",
+        "firstName": "Operations",
+        "lastName": "Manager",
+        "role": "admin",
+        "adminRole": "operations",
+        "permissions": ["view_users", "view_rides", "view_drivers", "manage_zones", "manage_surge", "view_analytics"]
+      },
+      {
+        "email": "finance@test.rideflow.com",
+        "phone": "+2348070000004",
+        "firstName": "Finance",
+        "lastName": "Manager",
+        "role": "admin",
+        "adminRole": "finance",
+        "permissions": ["view_transactions", "manage_payouts", "view_reports", "manage_pricing", "manage_promotions"]
+      },
+      {
+        "email": "marketing@test.rideflow.com",
+        "phone": "+2348070000005",
+        "firstName": "Marketing",
+        "lastName": "Manager",
+        "role": "admin",
+        "adminRole": "marketing",
+        "permissions": ["view_analytics", "manage_promotions", "manage_campaigns", "send_notifications"]
+      }
+    ]
+  },
+  "summary": {
+    "totalAccounts": 25,
+    "riders": {
+      "count": 10,
+      "subscriptions": {
+        "basic": 2,
+        "plus": 2,
+        "premium": 2,
+        "none": 4
+      }
+    },
+    "drivers": {
+      "count": 10,
+      "tiers": {
+        "bronze": 2,
+        "silver": 3,
+        "gold": 3,
+        "platinum": 2
+      },
+      "evDrivers": 2
+    },
+    "admins": {
+      "count": 5,
+      "roles": ["super_admin", "support", "operations", "finance", "marketing"]
+    }
+  }
+}

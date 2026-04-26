@@ -1,0 +1,138 @@
+# AWS CodeBuild Buildspec - Deploy to Staging
+# This buildspec is used for deploying to the Staging environment
+
+version: 0.2
+
+env:
+  variables:
+    ENVIRONMENT: "staging"
+    KUBECTL_VERSION: "1.28.0"
+    NAMESPACE: "rideflow-staging"
+    REPLICA_COUNT: "2"
+  parameter-store:
+    SLACK_WEBHOOK_URL: "/rideflow/slack/webhook-url"
+  exported-variables:
+    - DEPLOYMENT_STATUS
+    - STAGING_URL
+
+phases:
+  install:
+    commands:
+      - echo "Installing kubectl..."
+      - curl -LO "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      - chmod +x kubectl && mv kubectl /usr/local/bin/
+      - echo "Installing Helm..."
+      - curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      - echo "Installing envsubst and jq..."
+      - apt-get update && apt-get install -y gettext-base jq
+
+  pre_build:
+    commands:
+      - echo "=== Pre-Deploy Phase ==="
+      - echo "Configuring kubectl for EKS cluster..."
+      - aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION}
+      - kubectl cluster-info
+      - echo "Reading image details..."
+      - |
+        if [ -f "imageDetail.json" ]; then
+          IMAGE_TAG=$(cat imageDetail.json | jq -r '.ImageTag')
+          REPOSITORY_URI=$(cat imageDetail.json | jq -r '.ImageURI' | sed 's/:.*$//')
+        else
+          IMAGE_TAG=${IMAGE_TAG:-latest}
+          REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+        fi
+      - echo "Creating namespace if not exists..."
+      - kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+
+  build:
+    commands:
+      - echo "=== Deploy Phase ==="
+      - echo "Deploying ${SERVICE_NAME} to staging..."
+      - |
+        export SERVICE_NAME=${SERVICE_NAME}
+        export IMAGE_TAG=${IMAGE_TAG}
+        export REPOSITORY_URI=${REPOSITORY_URI}
+        export NAMESPACE=${NAMESPACE}
+        export REPLICA_COUNT=${REPLICA_COUNT}
+        export ENVIRONMENT=${ENVIRONMENT}
+      - |
+        if [ -d "services/${SERVICE_NAME}/helm" ]; then
+          echo "Deploying with Helm..."
+          helm upgrade --install ${SERVICE_NAME} \
+            services/${SERVICE_NAME}/helm \
+            --namespace ${NAMESPACE} \
+            --set image.repository=${REPOSITORY_URI} \
+            --set image.tag=${IMAGE_TAG} \
+            --set replicaCount=${REPLICA_COUNT} \
+            --set environment=${ENVIRONMENT} \
+            --values services/${SERVICE_NAME}/helm/values-staging.yaml \
+            --wait --timeout 10m
+        elif [ -d "services/${SERVICE_NAME}/k8s" ]; then
+          echo "Deploying with kubectl..."
+          for manifest in services/${SERVICE_NAME}/k8s/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        elif [ -d "k8s/${SERVICE_NAME}" ]; then
+          echo "Deploying from shared k8s directory..."
+          for manifest in k8s/${SERVICE_NAME}/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        fi
+      - echo "Waiting for rollout..."
+      - kubectl rollout status deployment/${SERVICE_NAME} -n ${NAMESPACE} --timeout=300s
+
+  post_build:
+    commands:
+      - echo "=== Post-Deploy Phase ==="
+      - |
+        # Health check
+        RETRIES=10
+        for i in $(seq 1 $RETRIES); do
+          READY=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+          DESIRED=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "1")
+          if [ "${READY}" = "${DESIRED}" ] && [ "${READY}" != "0" ]; then
+            DEPLOYMENT_STATUS="SUCCESS"
+            break
+          fi
+          sleep 10
+          if [ $i -eq $RETRIES ]; then
+            DEPLOYMENT_STATUS="FAILED"
+            kubectl logs -l app=${SERVICE_NAME} -n ${NAMESPACE} --tail=50 || true
+            exit 1
+          fi
+        done
+      - |
+        # Get service URL
+        STAGING_URL=$(kubectl get ingress -n ${NAMESPACE} -l app=${SERVICE_NAME} -o jsonpath='{.items[0].status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "")
+        if [ -z "${STAGING_URL}" ]; then
+          STAGING_URL=$(kubectl get svc ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "internal")
+        fi
+      - echo "Staging URL: ${STAGING_URL}"
+      - |
+        # Slack notification
+        if [ -n "${SLACK_WEBHOOK_URL}" ]; then
+          curl -X POST -H 'Content-type: application/json' \
+            --data "{\"text\": \"Staging Deployment: ${SERVICE_NAME} - ${DEPLOYMENT_STATUS}\", \"attachments\": [{\"color\": \"$([ \"${DEPLOYMENT_STATUS}\" = \"SUCCESS\" ] && echo \"good\" || echo \"danger\")\", \"fields\": [{\"title\": \"Service\", \"value\": \"${SERVICE_NAME}\", \"short\": true}, {\"title\": \"Environment\", \"value\": \"Staging\", \"short\": true}, {\"title\": \"Image\", \"value\": \"${IMAGE_TAG}\", \"short\": true}]}]}" \
+            ${SLACK_WEBHOOK_URL} || true
+        fi
+      - |
+        cat > staging-deployment-summary.json << EOF
+        {
+          "serviceName": "${SERVICE_NAME}",
+          "environment": "staging",
+          "namespace": "${NAMESPACE}",
+          "imageTag": "${IMAGE_TAG}",
+          "status": "${DEPLOYMENT_STATUS}",
+          "url": "${STAGING_URL}",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+
+artifacts:
+  files:
+    - staging-deployment-summary.json
+  discard-paths: yes

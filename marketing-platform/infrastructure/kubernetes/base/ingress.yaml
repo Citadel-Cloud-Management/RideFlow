@@ -1,0 +1,98 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: marketing-platform-ingress
+  namespace: marketing-platform
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: ${ACM_CERTIFICATE_ARN}
+    alb.ingress.kubernetes.io/wafv2-acl-arn: ${WAF_ACL_ARN}
+    alb.ingress.kubernetes.io/group.name: marketing-platform
+spec:
+  ingressClassName: alb
+  rules:
+    - host: api.${DOMAIN}
+      http:
+        paths:
+          - path: /api/v1/seo
+            pathType: Prefix
+            backend:
+              service:
+                name: seo-service
+                port:
+                  number: 80
+          - path: /api/v1/content
+            pathType: Prefix
+            backend:
+              service:
+                name: content-service
+                port:
+                  number: 80
+          - path: /api/v1/growth
+            pathType: Prefix
+            backend:
+              service:
+                name: growth-service
+                port:
+                  number: 80
+          - path: /api/v1/email
+            pathType: Prefix
+            backend:
+              service:
+                name: email-service
+                port:
+                  number: 80
+          - path: /api/v1/social
+            pathType: Prefix
+            backend:
+              service:
+                name: social-service
+                port:
+                  number: 80
+          - path: /api/v1/analytics
+            pathType: Prefix
+            backend:
+              service:
+                name: analytics-service
+                port:
+                  number: 80
+          - path: /api/v1/personalization
+            pathType: Prefix
+            backend:
+              service:
+                name: personalization-service
+                port:
+                  number: 80
+          - path: /api/v1/reputation
+            pathType: Prefix
+            backend:
+              service:
+                name: reputation-service
+                port:
+                  number: 80
+          - path: /api/v1/localization
+            pathType: Prefix
+            backend:
+              service:
+                name: localization-service
+                port:
+                  number: 80
+          - path: /api/v1/commerce
+            pathType: Prefix
+            backend:
+              service:
+                name: commerce-service
+                port:
+                  number: 80
+          - path: /api/v1/ai
+            pathType: Prefix
+            backend:
+              service:
+                name: ai-content-service
+                port:
+                  number: 80

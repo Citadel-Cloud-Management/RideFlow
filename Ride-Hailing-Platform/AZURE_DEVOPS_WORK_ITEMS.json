@@ -1,0 +1,500 @@
+{
+  "workItems": [
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-001",
+      "title": "User Authentication System",
+      "description": "Complete authentication and authorization system for all user types (Riders, Drivers, Admins) with multiple authentication methods including email/password, phone OTP, and OAuth integration.",
+      "priority": 1,
+      "estimatedEffort": 120,
+      "state": "New",
+      "tags": ["Authentication", "Security"],
+      "features": [
+        {
+          "id": "Feature-Email/Password-001",
+          "title": "Email/Password Authentication",
+          "description": "Implement email and password-based authentication for all user types with secure password hashing and validation.",
+          "priority": 1,
+          "estimatedEffort": 32,
+          "state": "New",
+          "tags": ["Authentication", "Backend", "Frontend"],
+          "userStories": [
+            {
+              "title": "As a rider I can register with email and password",
+              "description": "Implement registration endpoint and UI for riders to create account with email and password",
+              "acceptanceCriteria": [
+                "Registration form with email, password, confirm password fields",
+                "Password strength validation (min 8 chars, uppercase, lowercase, number)",
+                "Email format validation",
+                "Terms and conditions checkbox",
+                "Success redirect to email verification page",
+                "Error handling for duplicate email"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Rider", "Authentication", "Frontend"]
+            },
+            {
+              "title": "As a rider I can login with email and password",
+              "description": "Implement login functionality for riders using email and password credentials",
+              "acceptanceCriteria": [
+                "Login form with email and password fields",
+                "Remember me checkbox",
+                "JWT token generation on success",
+                "Token storage in localStorage",
+                "Redirect to home page on success",
+                "Clear error messages for invalid credentials",
+                "Rate limiting protection"
+              ],
+              "priority": 1,
+              "estimatedEffort": 5,
+              "state": "New",
+              "tags": ["Rider", "Authentication", "Frontend"]
+            },
+            {
+              "title": "As a driver I can register with email and password",
+              "description": "Implement registration endpoint and UI for drivers to create account",
+              "acceptanceCriteria": [
+                "Registration form with email, password, phone, vehicle info",
+                "Password strength validation",
+                "Email and phone format validation",
+                "Driver-specific fields (license, vehicle details)",
+                "Document upload capability",
+                "Success redirect to verification pending page"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Driver", "Authentication", "Frontend"]
+            },
+            {
+              "title": "As a driver I can login with email and password",
+              "description": "Implement login functionality for drivers",
+              "acceptanceCriteria": [
+                "Driver login form with email and password",
+                "Vehicle status check on login",
+                "JWT token with driver role",
+                "Redirect to driver dashboard",
+                "Account verification status check"
+              ],
+              "priority": 1,
+              "estimatedEffort": 5,
+              "state": "New",
+              "tags": ["Driver", "Authentication", "Frontend"]
+            },
+            {
+              "title": "As an admin I can login with email and password",
+              "description": "Implement admin login with additional security measures",
+              "acceptanceCriteria": [
+                "Admin login form with email and password",
+                "Admin role verification",
+                "Additional security checks",
+                "JWT token with admin permissions",
+                "Redirect to admin dashboard",
+                "Audit log entry for admin login"
+              ],
+              "priority": 1,
+              "estimatedEffort": 6,
+              "state": "New",
+              "tags": ["Admin", "Authentication", "Frontend"]
+            }
+          ]
+        },
+        {
+          "id": "Feature-Phone-OTP-001",
+          "title": "Phone OTP Authentication",
+          "description": "Implement phone number authentication with OTP verification for riders and drivers",
+          "priority": 1,
+          "estimatedEffort": 40,
+          "state": "New",
+          "tags": ["Authentication", "OTP", "Backend"],
+          "userStories": [
+            {
+              "title": "As a rider I can login with phone number OTP",
+              "description": "Implement phone OTP login flow for riders",
+              "acceptanceCriteria": [
+                "Phone number input with country code selector",
+                "OTP request button",
+                "6-digit OTP input screen",
+                "OTP verification with backend",
+                "Resend OTP functionality with 60s timer",
+                "OTP expiry handling (5 minutes)",
+                "Success login with JWT token"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Rider", "Authentication", "OTP"]
+            },
+            {
+              "title": "As a driver I can login with phone number OTP",
+              "description": "Implement phone OTP login flow for drivers",
+              "acceptanceCriteria": [
+                "Phone number input form",
+                "OTP request via SMS/WhatsApp",
+                "OTP verification screen",
+                "Resend OTP with timer",
+                "Driver-themed UI (green)",
+                "Session creation on success"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Driver", "Authentication", "OTP"]
+            },
+            {
+              "title": "As a user I can receive OTP via SMS",
+              "description": "Implement SMS OTP delivery using Twilio",
+              "acceptanceCriteria": [
+                "Integration with Twilio API",
+                "SMS template for OTP",
+                "Delivery confirmation",
+                "Rate limiting (max 3 attempts per hour)",
+                "OTP format: 6-digit numeric",
+                "Logging for debugging"
+              ],
+              "priority": 2,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Backend", "SMS", "Twilio"]
+            },
+            {
+              "title": "As a user I can receive OTP via WhatsApp",
+              "description": "Implement WhatsApp OTP delivery as alternative",
+              "acceptanceCriteria": [
+                "Integration with WhatsApp Business API",
+                "WhatsApp message template",
+                "Fallback to SMS if WhatsApp fails",
+                "Delivery status tracking"
+              ],
+              "priority": 2,
+              "estimatedEffort": 12,
+              "state": "New",
+              "tags": ["Backend", "WhatsApp"]
+            },
+            {
+              "title": "As a backend developer I can generate and validate OTPs",
+              "description": "Implement OTP generation and validation service",
+              "acceptanceCriteria": [
+                "Generate random 6-digit OTP",
+                "Store OTP in Redis with 5-minute TTL",
+                "Validate OTP against stored value",
+                "Rate limiting on verification attempts",
+                "Clear OTP after successful verification",
+                "Security logging"
+              ],
+              "priority": 1,
+              "estimatedEffort": 12,
+              "state": "New",
+              "tags": ["Backend", "Redis", "Security"]
+            }
+          ]
+        },
+        {
+          "id": "Feature-OAuth-001",
+          "title": "OAuth Integration (Google, Apple)",
+          "description": "Implement OAuth 2.0 authentication for Google and Apple Sign-In",
+          "priority": 2,
+          "estimatedEffort": 48,
+          "state": "New",
+          "tags": ["OAuth", "Authentication", "Social"],
+          "userStories": [
+            {
+              "title": "As a rider I can sign in with Google",
+              "description": "Implement Google OAuth integration for rider app",
+              "acceptanceCriteria": [
+                "Google Sign-In button with branding",
+                "OAuth 2.0 flow implementation",
+                "Token exchange with backend",
+                "Create or link user account",
+                "Profile data mapping (name, email, photo)",
+                "Error handling for cancelled/failed auth"
+              ],
+              "priority": 2,
+              "estimatedEffort": 12,
+              "state": "New",
+              "tags": ["Rider", "OAuth", "Google"]
+            },
+            {
+              "title": "As a rider I can sign in with Apple",
+              "description": "Implement Apple Sign-In for rider app",
+              "acceptanceCriteria": [
+                "Apple Sign-In button with branding",
+                "Apple OAuth flow",
+                "Token verification with Apple",
+                "Handle hide email feature",
+                "Create or link user account",
+                "iOS and web support"
+              ],
+              "priority": 2,
+              "estimatedEffort": 12,
+              "state": "New",
+              "tags": ["Rider", "OAuth", "Apple"]
+            },
+            {
+              "title": "As a backend developer I can verify OAuth tokens",
+              "description": "Implement OAuth token verification endpoints",
+              "acceptanceCriteria": [
+                "Google token verification endpoint",
+                "Apple token verification endpoint",
+                "Token validation with provider APIs",
+                "Extract user profile data",
+                "Create or update user record",
+                "Issue JWT tokens"
+              ],
+              "priority": 1,
+              "estimatedEffort": 16,
+              "state": "New",
+              "tags": ["Backend", "OAuth", "Security"]
+            },
+            {
+              "title": "As a new OAuth user I can complete my profile",
+              "description": "Implement profile completion flow for OAuth users",
+              "acceptanceCriteria": [
+                "Detect incomplete OAuth profiles",
+                "Profile completion form (phone, preferences)",
+                "Phone verification requirement",
+                "Save profile data",
+                "Redirect to home after completion"
+              ],
+              "priority": 2,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Frontend", "User Profile"]
+            }
+          ]
+        },
+        {
+          "id": "Feature-Password-Reset-001",
+          "title": "Password Reset Flow",
+          "description": "Implement secure password reset functionality with email verification",
+          "priority": 1,
+          "estimatedEffort": 24,
+          "state": "New",
+          "tags": ["Password", "Security", "Email"],
+          "userStories": [
+            {
+              "title": "As a user I can request a password reset",
+              "description": "Implement forgot password request flow",
+              "acceptanceCriteria": [
+                "Forgot password link on login page",
+                "Email input form",
+                "Send reset link via email",
+                "Generic success message (anti-enumeration)",
+                "Rate limiting on requests",
+                "Reset token generation (secure random)"
+              ],
+              "priority": 1,
+              "estimatedEffort": 6,
+              "state": "New",
+              "tags": ["Frontend", "Backend", "Email"]
+            },
+            {
+              "title": "As a user I can reset my password with token",
+              "description": "Implement password reset confirmation page",
+              "acceptanceCriteria": [
+                "Reset password page with token validation",
+                "Token expiry check (24 hours)",
+                "New password input with strength indicator",
+                "Confirm password field",
+                "Password requirements display",
+                "Success confirmation",
+                "Invalidate token after use"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Frontend", "Backend", "Security"]
+            },
+            {
+              "title": "As a backend developer I can send password reset emails",
+              "description": "Implement email service for password resets",
+              "acceptanceCriteria": [
+                "Generate secure reset token (JWT or UUID)",
+                "Store token in database with expiry",
+                "Email template with reset link",
+                "SendGrid integration",
+                "Email delivery confirmation",
+                "Retry logic for failures"
+              ],
+              "priority": 1,
+              "estimatedEffort": 10,
+              "state": "New",
+              "tags": ["Backend", "Email", "SendGrid"]
+            }
+          ]
+        },
+        {
+          "id": "Feature-Session-001",
+          "title": "Session Management",
+          "description": "Implement JWT token management, refresh tokens, and session control",
+          "priority": 1,
+          "estimatedEffort": 32,
+          "state": "New",
+          "tags": ["JWT", "Session", "Security"],
+          "userStories": [
+            {
+              "title": "As a logged-in user my session persists across page reloads",
+              "description": "Implement token persistence and auto-refresh",
+              "acceptanceCriteria": [
+                "Store JWT in localStorage/cookies",
+                "Load token on app initialization",
+                "Validate token on app start",
+                "Auto-refresh expired tokens",
+                "Clear invalid tokens",
+                "User state restoration"
+              ],
+              "priority": 1,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Frontend", "JWT"]
+            },
+            {
+              "title": "As a backend developer I can implement token refresh logic",
+              "description": "Implement JWT refresh token mechanism",
+              "acceptanceCriteria": [
+                "Issue refresh token with access token",
+                "Refresh token endpoint",
+                "Validate refresh token",
+                "Issue new access token",
+                "Refresh token rotation",
+                "Blacklist revoked tokens in Redis"
+              ],
+              "priority": 1,
+              "estimatedEffort": 12,
+              "state": "New",
+              "tags": ["Backend", "JWT", "Redis"]
+            },
+            {
+              "title": "As a user I can logout from current session",
+              "description": "Implement logout functionality",
+              "acceptanceCriteria": [
+                "Logout button in user menu",
+                "Clear JWT tokens from storage",
+                "Invalidate refresh token",
+                "Redirect to login page",
+                "Clear user state from store"
+              ],
+              "priority": 1,
+              "estimatedEffort": 4,
+              "state": "New",
+              "tags": ["Frontend", "Backend"]
+            },
+            {
+              "title": "As a user I can logout from all sessions",
+              "description": "Implement logout all devices feature",
+              "acceptanceCriteria": [
+                "Logout all button in settings",
+                "Revoke all refresh tokens for user",
+                "API endpoint to invalidate sessions",
+                "Confirmation dialog",
+                "Success notification"
+              ],
+              "priority": 2,
+              "estimatedEffort": 8,
+              "state": "New",
+              "tags": ["Frontend", "Backend", "Security"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-002",
+      "title": "Rider Mobile App",
+      "description": "Complete mobile application for riders to book rides, track drivers, and manage their accounts",
+      "priority": 1,
+      "estimatedEffort": 240,
+      "state": "New",
+      "tags": ["Rider", "Mobile", "Frontend"],
+      "note": "Contains 4 features: Ride Booking Interface, Real-time Ride Tracking, Ride History and Receipts, Rider Profile Management. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-003",
+      "title": "Driver Mobile App",
+      "description": "Complete mobile application for drivers to accept rides, navigate, and manage earnings",
+      "priority": 1,
+      "estimatedEffort": 240,
+      "state": "New",
+      "tags": ["Driver", "Mobile", "Frontend"],
+      "note": "Contains 4 features: Driver Online/Offline Mode, Ride Acceptance and Navigation, Driver Earnings Dashboard, Driver Profile and Vehicle Management. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-004",
+      "title": "Admin Dashboard",
+      "description": "Web-based administrative dashboard for platform management and monitoring",
+      "priority": 1,
+      "estimatedEffort": 200,
+      "state": "New",
+      "tags": ["Admin", "Dashboard", "Web"],
+      "note": "Contains 4 features: Admin User Management, Ride Monitoring and Management, Financial Management and Reporting, Platform Analytics Dashboard. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-005",
+      "title": "Payment Processing",
+      "description": "Complete payment system supporting multiple providers and methods",
+      "priority": 1,
+      "estimatedEffort": 160,
+      "state": "New",
+      "tags": ["Payment", "Finance", "Backend"],
+      "note": "Contains 4 features: Payment Method Management, Ride Payment Processing, Split Payment and Tipping, Driver Payouts. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-006",
+      "title": "Real-time Tracking",
+      "description": "Live location tracking and mapping services for rides",
+      "priority": 1,
+      "estimatedEffort": 120,
+      "state": "New",
+      "tags": ["Tracking", "Maps", "Realtime"],
+      "note": "Contains 3 features: Driver Location Broadcasting, Map Integration and Routing, Geofencing and Zone Management. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-007",
+      "title": "Notification System",
+      "description": "Multi-channel notification delivery for all user types",
+      "priority": 1,
+      "estimatedEffort": 96,
+      "state": "New",
+      "tags": ["Notifications", "Communication", "Backend"],
+      "note": "Contains 3 features: Push Notifications, SMS Notifications, Email Notifications. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-008",
+      "title": "Backend API Services",
+      "description": "Core microservices architecture and API infrastructure",
+      "priority": 1,
+      "estimatedEffort": 280,
+      "state": "New",
+      "tags": ["Backend", "Microservices", "API"],
+      "note": "Contains 6 features: API Gateway, User Service, Driver Service, Ride Service, Matching Service. See CSV for complete user story breakdown."
+    },
+    {
+      "workItemType": "Epic",
+      "id": "EPIC-009",
+      "title": "Infrastructure & DevOps",
+      "description": "Cloud infrastructure, CI/CD, monitoring, and deployment automation",
+      "priority": 2,
+      "estimatedEffort": 200,
+      "state": "New",
+      "tags": ["Infrastructure", "DevOps", "Cloud"],
+      "note": "Contains 4 features: Docker Containerization, Kubernetes Deployment, CI/CD Pipeline, Monitoring and Logging. See CSV for complete user story breakdown."
+    }
+  ],
+  "metadata": {
+    "projectName": "RideHailing - RideFlow Platform",
+    "azureDevOpsUrl": "https://dev.azure.com/citadelcloudmanagement/RideHailing/_workitems/",
+    "totalEpics": 9,
+    "totalEstimatedEffort": 1656,
+    "createdDate": "2025-12-02",
+    "description": "Complete work item structure for Azure DevOps Boards covering all aspects of the RideFlow ride-hailing platform including authentication, mobile apps, admin dashboard, payments, tracking, notifications, backend services, and infrastructure."
+  }
+}

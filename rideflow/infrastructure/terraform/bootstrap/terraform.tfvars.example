@@ -1,0 +1,18 @@
+# ===========================================
+# RideFlow Bootstrap Configuration (AWS)
+# ===========================================
+# Copy this file to terraform.tfvars and fill in your values
+# ===========================================
+
+# AWS Account ID (required)
+aws_account_id = "992382449461"
+
+# AWS region for resources
+aws_region = "us-east-1"
+
+# Project name for resource naming
+project_name = "rideflow"
+
+# GitHub organization and repository
+github_org  = "oks-citadel"
+github_repo = "Ride-Hailing-Platform"

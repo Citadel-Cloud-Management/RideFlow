@@ -1,0 +1,127 @@
+import { Socket } from 'socket.io';
+import jwt from 'jsonwebtoken';
+import { Redis } from 'ioredis';
+import { logger } from '../utils/logger';
+
+interface TokenPayload {
+  userId: string;
+  email: string;
+  role: 'rider' | 'driver' | 'admin';
+  sessionId?: string;
+  iat: number;
+  exp: number;
+}
+
+declare module 'socket.io' {
+  interface Socket {
+    data: {
+      user: {
+        userId: string;
+        email: string;
+        role: 'rider' | 'driver' | 'admin';
+        sessionId?: string;
+      };
+      connectedAt?: Date;
+    };
+  }
+}
+
+/**
+ * Connection manager to track and limit active connections per user
+ */
+export class ConnectionManager {
+  private connections: Map<string, Set<string>> = new Map(); // userId -> Set of socket IDs
+  private readonly maxConnectionsPerUser: number;
+
+  constructor(maxConnectionsPerUser: number = 5) {
+    this.maxConnectionsPerUser = maxConnectionsPerUser;
+  }
+
+  canConnect(userId: string): boolean {
+    const userConnections = this.connections.get(userId);
+    if (!userConnections) {
+      return true;
+    }
+    return userConnections.size < this.maxConnectionsPerUser;
+  }
+
+  addConnection(userId: string, socketId: string): void {
+    if (!this.connections.has(userId)) {
+      this.connections.set(userId, new Set());
+    }
+    this.connections.get(userId)!.add(socketId);
+    logger.debug();
+  }
+
+  removeConnection(userId: string, socketId: string): void {
+    const userConnections = this.connections.get(userId);
+    if (userConnections) {
+      userConnections.delete(socketId);
+      if (userConnections.size === 0) {
+        this.connections.delete(userId);
+      }
+      logger.debug();
+    }
+  }
+
+  getUserConnections(userId: string): string[] {
+    const userConnections = this.connections.get(userId);
+    return userConnections ? Array.from(userConnections) : [];
+  }
+
+  getConnectionCount(userId: string): number {
+    return this.connections.get(userId)?.size || 0;
+  }
+
+  isReconnection(userId: string): boolean {
+    return this.getConnectionCount(userId) > 0;
+  }
+
+  getTotalConnections(): number {
+    let total = 0;
+    for (const connections of this.connections.values()) {
+      total += connections.size;
+    }
+    return total;
+  }
+
+  getStats(): { totalUsers: number; totalConnections: number; maxConnectionsPerUser: number } {
+    return {
+      totalUsers: this.connections.size,
+      totalConnections: this.getTotalConnections(),
+      maxConnectionsPerUser: this.maxConnectionsPerUser,
+    };
+  }
+
+  disconnectUser(userId: string, io: any): void {
+    const socketIds = this.getUserConnections(userId);
+    socketIds.forEach(socketId => {
+      const socket = io.sockets.sockets.get(socketId);
+      if (socket) {
+        socket.emit('auth_error', {
+          code: 'FORCE_DISCONNECT',
+          message: 'User logged out from another session'
+        });
+        socket.disconnect(true);
+      }
+    });
+    this.connections.delete(userId);
+    logger.info();
+  }
+}
+
+const connectionManager = new ConnectionManager(5);
+
+const verifyToken = (token: string, jwtSecret: string): TokenPayload => {
+  try {
+    return jwt.verify(token, jwtSecret) as TokenPayload;
+  } catch (error) {
+    if (error instanceof jwt.TokenExpiredError) {
+      throw new Error('TOKEN_EXPIRED');
+    }
+    if (error instanceof jwt.JsonWebTokenError) {
+      throw new Error('INVALID_TOKEN');
+    }
+    throw new Error('AUTH_FAILED');
+  }
+};

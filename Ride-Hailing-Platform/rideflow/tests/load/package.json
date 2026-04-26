@@ -1,0 +1,44 @@
+{
+  "name": "@rideflow/load-tests",
+  "version": "1.0.0",
+  "description": "Load testing suite for RideFlow platform",
+  "scripts": {
+    "test:k6:auth": "k6 run k6/scenarios/auth-flow.js",
+    "test:k6:ride": "k6 run k6/scenarios/ride-booking.js",
+    "test:k6:driver": "k6 run k6/scenarios/driver-operations.js",
+    "test:k6:payment": "k6 run k6/scenarios/payment-flow.js",
+    "test:k6:surge": "k6 run k6/scenarios/surge-pricing.js",
+    "test:k6:realtime": "k6 run k6/scenarios/real-time-updates.js",
+    "test:k6:all": "npm run test:k6:auth && npm run test:k6:ride && npm run test:k6:driver && npm run test:k6:payment && npm run test:k6:surge && npm run test:k6:realtime",
+    "test:artillery:stress": "artillery run artillery/scenarios/api-stress.yml",
+    "test:artillery:ws": "artillery run artillery/scenarios/websocket-load.yml",
+    "test:artillery:spike": "artillery run artillery/scenarios/spike-test.yml",
+    "test:artillery:soak": "artillery run artillery/scenarios/soak-test.yml",
+    "test:artillery:all": "npm run test:artillery:stress && npm run test:artillery:ws && npm run test:artillery:spike",
+    "test:smoke": "TEST_ENV=local LOAD_PROFILE=smoke npm run test:k6:auth",
+    "test:load": "TEST_ENV=staging LOAD_PROFILE=load npm run test:k6:all",
+    "test:stress": "TEST_ENV=staging LOAD_PROFILE=stress npm run test:k6:all",
+    "test:spike": "TEST_ENV=staging LOAD_PROFILE=spike npm run test:artillery:spike",
+    "generate:data": "ts-node data/generators.ts",
+    "compare:baseline": "node baselines/compare-results.js",
+    "report:k6": "k6-reporter results/*.json",
+    "report:artillery": "artillery report results.json --output report.html"
+  },
+  "keywords": [
+    "load-testing",
+    "k6",
+    "artillery",
+    "performance",
+    "rideflow"
+  ],
+  "author": "RideFlow Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^18.0.0",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

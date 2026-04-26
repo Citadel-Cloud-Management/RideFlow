@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rideflow-platform.fullname" . }}-config
+  labels:
+    {{- include "rideflow-platform.labels" . | nindent 4 }}
+data:
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  NODE_ENV: {{ .Values.config.nodeEnv | quote }}
+  # Feature flags
+  {{- range $key, $value := .Values.config.featureFlags }}
+  FEATURE_{{ $key | upper }}: {{ $value | quote }}
+  {{- end }}
+  # Internal service URLs
+  API_GATEWAY_URL: {{ .Values.config.serviceUrls.apiGateway | quote }}
+  AUTH_SERVICE_URL: {{ .Values.config.serviceUrls.authService | quote }}
+  USER_SERVICE_URL: {{ .Values.config.serviceUrls.userService | quote }}
+  RIDE_SERVICE_URL: {{ .Values.config.serviceUrls.rideService | quote }}
+  DRIVER_SERVICE_URL: {{ .Values.config.serviceUrls.driverService | quote }}
+  PAYMENT_SERVICE_URL: {{ .Values.config.serviceUrls.paymentService | quote }}
+  NOTIFICATION_SERVICE_URL: {{ .Values.config.serviceUrls.notificationService | quote }}
+  MATCHING_SERVICE_URL: {{ .Values.config.serviceUrls.matchingService | quote }}
+  PRICING_SERVICE_URL: {{ .Values.config.serviceUrls.pricingService | quote }}
+  ANALYTICS_SERVICE_URL: {{ .Values.config.serviceUrls.analyticsService | quote }}
+  SUBSCRIPTION_SERVICE_URL: {{ .Values.config.serviceUrls.subscriptionService | quote }}
+  LOYALTY_SERVICE_URL: {{ .Values.config.serviceUrls.loyaltyService | quote }}
+  POOLING_SERVICE_URL: {{ .Values.config.serviceUrls.poolingService | quote }}
+  NEGOTIATION_SERVICE_URL: {{ .Values.config.serviceUrls.negotiationService | quote }}
+  DRIVER_FINANCE_SERVICE_URL: {{ .Values.config.serviceUrls.driverFinanceService | quote }}
+  FRAUD_SERVICE_URL: {{ .Values.config.serviceUrls.fraudService | quote }}
+  ADMIN_SERVICE_URL: {{ .Values.config.serviceUrls.adminService | quote }}
+  AI_SERVICE_URL: {{ .Values.config.serviceUrls.aiService | quote }}
+  MARKETING_SERVICE_URL: {{ .Values.config.serviceUrls.marketingService | quote }}
+  TENANT_SERVICE_URL: {{ .Values.config.serviceUrls.tenantService | quote }}
+  BILLING_SERVICE_URL: {{ .Values.config.serviceUrls.billingService | quote }}
+  ONBOARDING_SERVICE_URL: {{ .Values.config.serviceUrls.onboardingService | quote }}
+  SAAS_ADMIN_SERVICE_URL: {{ .Values.config.serviceUrls.saasAdminService | quote }}

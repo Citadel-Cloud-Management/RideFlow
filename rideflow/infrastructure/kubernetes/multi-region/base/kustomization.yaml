@@ -1,0 +1,24 @@
+# ===========================================
+# RideFlow Multi-Region Base Kustomization
+# Common resources across all regions
+# ===========================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+resources:
+  - namespace.yaml
+  - global-configmap.yaml
+  - cross-cluster-service-discovery.yaml
+  - regional-ingress.yaml
+  - health-check.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: rideflow
+  app.kubernetes.io/managed-by: kustomize
+  deployment.type: multi-region
+
+commonAnnotations:
+  multi-region.rideflow.io/enabled: "true"
+  disaster-recovery.rideflow.io/enabled: "true"

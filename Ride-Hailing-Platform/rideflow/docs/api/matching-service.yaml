@@ -1,0 +1,436 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Matching Service API
+  description: |
+    Driver matching service for the RideFlow platform.
+    Handles finding available drivers, matching algorithms,
+    and driver availability management.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3007/api/v1
+    description: Local development
+
+tags:
+  - name: Matching
+    description: Driver matching operations
+  - name: Drivers
+    description: Driver management for matching
+  - name: Stats
+    description: Area statistics
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /matching/find:
+    post:
+      tags:
+        - Matching
+      summary: Find drivers for a ride
+      description: Find available drivers near pickup location
+      operationId: findDrivers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindDriversRequest'
+      responses:
+        '200':
+          description: Drivers found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindDriversResponse'
+
+  /matching/best:
+    post:
+      tags:
+        - Matching
+      summary: Get best match
+      description: Get the best matching driver for a ride
+      operationId: getBestMatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BestMatchRequest'
+      responses:
+        '200':
+          description: Best match found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  driver:
+                    $ref: '#/components/schemas/MatchedDriver'
+
+  /matching/assigned:
+    post:
+      tags:
+        - Matching
+      summary: Notify ride assignment
+      description: Notify the service about a ride assignment
+      operationId: notifyAssignment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rideId
+                - driverId
+              properties:
+                rideId:
+                  type: string
+                  format: uuid
+                driverId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Assignment notified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /matching/cancelled:
+    post:
+      tags:
+        - Matching
+      summary: Notify ride cancellation
+      description: Notify the service about a ride cancellation
+      operationId: notifyCancellation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rideId
+              properties:
+                rideId:
+                  type: string
+                  format: uuid
+                driverId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Cancellation notified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /matching/stats:
+    get:
+      tags:
+        - Stats
+      summary: Get area statistics
+      description: Get driver availability statistics for an area
+      operationId: getAreaStats
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: radius
+          in: query
+          schema:
+            type: number
+            default: 5
+            description: Radius in km
+      responses:
+        '200':
+          description: Stats retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AreaStats'
+
+  /matching/driver/{driverId}/available:
+    get:
+      tags:
+        - Drivers
+      summary: Check driver availability
+      description: Check if a driver is available for rides
+      operationId: isDriverAvailable
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Availability status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available:
+                    type: boolean
+
+  /drivers/{driverId}/location:
+    post:
+      tags:
+        - Drivers
+      summary: Update driver location
+      description: Update driver location for matching (internal)
+      operationId: updateDriverLocation
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverLocationUpdate'
+      responses:
+        '200':
+          description: Location updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /drivers/{driverId}:
+    delete:
+      tags:
+        - Drivers
+      summary: Remove driver from pool
+      description: Remove driver from the matching pool
+      operationId: removeDriver
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Driver removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+components:
+  schemas:
+    Location:
+      type: object
+      required:
+        - lat
+        - lng
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        address:
+          type: string
+
+    FindDriversRequest:
+      type: object
+      required:
+        - rideId
+        - riderId
+        - pickup
+        - vehicleType
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, bike, pool]
+        maxDistance:
+          type: number
+          default: 5
+          description: Maximum distance in km
+        maxDrivers:
+          type: integer
+          default: 10
+        excludeDrivers:
+          type: array
+          items:
+            type: string
+            format: uuid
+        preferences:
+          type: object
+          properties:
+            minRating:
+              type: number
+            preferredGender:
+              type: string
+            quietRide:
+              type: boolean
+
+    FindDriversResponse:
+      type: object
+      properties:
+        drivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchedDriver'
+        count:
+          type: integer
+
+    BestMatchRequest:
+      type: object
+      required:
+        - rideId
+        - riderId
+        - pickup
+        - vehicleType
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+        preferences:
+          type: object
+
+    MatchedDriver:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        distance:
+          type: number
+          description: Distance from pickup in km
+        eta:
+          type: integer
+          description: ETA in minutes
+        rating:
+          type: number
+        totalRides:
+          type: integer
+        score:
+          type: number
+          description: Match score
+        location:
+          $ref: '#/components/schemas/Location'
+        vehicle:
+          type: object
+          properties:
+            type:
+              type: string
+            make:
+              type: string
+            model:
+              type: string
+            color:
+              type: string
+            plateNumber:
+              type: string
+
+    DriverLocationUpdate:
+      type: object
+      required:
+        - location
+        - status
+        - vehicleType
+      properties:
+        location:
+          $ref: '#/components/schemas/Location'
+        status:
+          type: string
+          enum: [online, offline, busy]
+        vehicleType:
+          type: string
+        heading:
+          type: number
+        speed:
+          type: number
+
+    AreaStats:
+      type: object
+      properties:
+        availableDrivers:
+          type: integer
+        byVehicleType:
+          type: object
+          additionalProperties:
+            type: integer
+        averageEta:
+          type: integer
+          description: Average ETA in minutes
+        surgeMultiplier:
+          type: number
+        demandLevel:
+          type: string
+          enum: [low, normal, high, very_high]

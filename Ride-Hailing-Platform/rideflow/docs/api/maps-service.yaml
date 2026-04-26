@@ -1,0 +1,572 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Maps Service API
+  description: |
+    Maps and routing service for the RideFlow platform.
+    Handles geocoding, routing, distance calculations, and ETA.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3009/api/v1
+    description: Local development
+
+tags:
+  - name: Geocoding
+    description: Address geocoding
+  - name: Routes
+    description: Route calculation
+  - name: Distance
+    description: Distance calculations
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+
+  /maps/geocode:
+    get:
+      tags:
+        - Geocoding
+      summary: Geocode address
+      description: Convert address to coordinates
+      operationId: geocode
+      parameters:
+        - name: address
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: country
+          in: query
+          schema:
+            type: string
+            default: NG
+      responses:
+        '200':
+          description: Geocoding result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeocodeResponse'
+
+  /maps/reverse-geocode:
+    get:
+      tags:
+        - Geocoding
+      summary: Reverse geocode
+      description: Convert coordinates to address
+      operationId: reverseGeocode
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Reverse geocoding result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReverseGeocodeResponse'
+
+  /maps/autocomplete:
+    get:
+      tags:
+        - Geocoding
+      summary: Autocomplete
+      description: Get address suggestions
+      operationId: autocomplete
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: lat
+          in: query
+          schema:
+            type: number
+          description: User's current latitude for biasing
+        - name: lng
+          in: query
+          schema:
+            type: number
+          description: User's current longitude for biasing
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+      responses:
+        '200':
+          description: Suggestions retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutocompleteResponse'
+
+  /maps/place/{placeId}:
+    get:
+      tags:
+        - Geocoding
+      summary: Get place details
+      description: Get details for a place by ID
+      operationId: getPlaceDetails
+      parameters:
+        - name: placeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Place details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceDetailsResponse'
+
+  /maps/route:
+    post:
+      tags:
+        - Routes
+      summary: Calculate route
+      description: Calculate route between points
+      operationId: calculateRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteRequest'
+      responses:
+        '200':
+          description: Route calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+
+  /maps/route/optimized:
+    post:
+      tags:
+        - Routes
+      summary: Optimize route
+      description: Calculate optimized route with multiple stops
+      operationId: optimizeRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptimizeRouteRequest'
+      responses:
+        '200':
+          description: Optimized route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptimizedRouteResponse'
+
+  /maps/distance:
+    post:
+      tags:
+        - Distance
+      summary: Calculate distance
+      description: Calculate distance and duration between points
+      operationId: calculateDistance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DistanceRequest'
+      responses:
+        '200':
+          description: Distance calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistanceResponse'
+
+  /maps/distance/matrix:
+    post:
+      tags:
+        - Distance
+      summary: Distance matrix
+      description: Calculate distance matrix between multiple points
+      operationId: calculateDistanceMatrix
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DistanceMatrixRequest'
+      responses:
+        '200':
+          description: Distance matrix calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistanceMatrixResponse'
+
+  /maps/eta:
+    get:
+      tags:
+        - Distance
+      summary: Get ETA
+      description: Get estimated time of arrival
+      operationId: getETA
+      parameters:
+        - name: originLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: originLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: departureTime
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: ETA calculated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eta:
+                    type: integer
+                    description: ETA in seconds
+                  etaText:
+                    type: string
+                  distance:
+                    type: number
+                    description: Distance in km
+                  distanceText:
+                    type: string
+                  trafficConditions:
+                    type: string
+                    enum: [light, moderate, heavy]
+
+components:
+  schemas:
+    Location:
+      type: object
+      required:
+        - lat
+        - lng
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+
+    GeocodeResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              formattedAddress:
+                type: string
+              location:
+                $ref: '#/components/schemas/Location'
+              placeId:
+                type: string
+              types:
+                type: array
+                items:
+                  type: string
+              components:
+                type: object
+                properties:
+                  streetNumber:
+                    type: string
+                  street:
+                    type: string
+                  city:
+                    type: string
+                  state:
+                    type: string
+                  country:
+                    type: string
+                  postalCode:
+                    type: string
+
+    ReverseGeocodeResponse:
+      type: object
+      properties:
+        formattedAddress:
+          type: string
+        placeId:
+          type: string
+        components:
+          type: object
+          properties:
+            streetNumber:
+              type: string
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            country:
+              type: string
+            postalCode:
+              type: string
+
+    AutocompleteResponse:
+      type: object
+      properties:
+        predictions:
+          type: array
+          items:
+            type: object
+            properties:
+              placeId:
+                type: string
+              description:
+                type: string
+              mainText:
+                type: string
+              secondaryText:
+                type: string
+              types:
+                type: array
+                items:
+                  type: string
+              distanceMeters:
+                type: number
+
+    PlaceDetailsResponse:
+      type: object
+      properties:
+        placeId:
+          type: string
+        name:
+          type: string
+        formattedAddress:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        types:
+          type: array
+          items:
+            type: string
+        openingHours:
+          type: object
+        phoneNumber:
+          type: string
+        website:
+          type: string
+        rating:
+          type: number
+
+    RouteRequest:
+      type: object
+      required:
+        - origin
+        - destination
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        waypoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        alternatives:
+          type: boolean
+          default: false
+        departureTime:
+          type: string
+          format: date-time
+        avoidTolls:
+          type: boolean
+          default: false
+        avoidHighways:
+          type: boolean
+          default: false
+
+    RouteResponse:
+      type: object
+      properties:
+        routes:
+          type: array
+          items:
+            type: object
+            properties:
+              distance:
+                type: number
+                description: Distance in meters
+              duration:
+                type: integer
+                description: Duration in seconds
+              durationInTraffic:
+                type: integer
+                description: Duration with traffic in seconds
+              polyline:
+                type: string
+              steps:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    instruction:
+                      type: string
+                    distance:
+                      type: number
+                    duration:
+                      type: integer
+                    startLocation:
+                      $ref: '#/components/schemas/Location'
+                    endLocation:
+                      $ref: '#/components/schemas/Location'
+              bounds:
+                type: object
+                properties:
+                  northeast:
+                    $ref: '#/components/schemas/Location'
+                  southwest:
+                    $ref: '#/components/schemas/Location'
+
+    OptimizeRouteRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - waypoints
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        waypoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+
+    OptimizedRouteResponse:
+      type: object
+      properties:
+        optimizedOrder:
+          type: array
+          items:
+            type: integer
+        totalDistance:
+          type: number
+        totalDuration:
+          type: integer
+        routes:
+          type: array
+          items:
+            type: object
+            properties:
+              fromIndex:
+                type: integer
+              toIndex:
+                type: integer
+              distance:
+                type: number
+              duration:
+                type: integer
+              polyline:
+                type: string
+
+    DistanceRequest:
+      type: object
+      required:
+        - origin
+        - destination
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+
+    DistanceResponse:
+      type: object
+      properties:
+        distance:
+          type: number
+          description: Distance in meters
+        distanceText:
+          type: string
+        duration:
+          type: integer
+          description: Duration in seconds
+        durationText:
+          type: string
+
+    DistanceMatrixRequest:
+      type: object
+      required:
+        - origins
+        - destinations
+      properties:
+        origins:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+
+    DistanceMatrixResponse:
+      type: object
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              elements:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    distance:
+                      type: number
+                    duration:
+                      type: integer
+                    status:
+                      type: string

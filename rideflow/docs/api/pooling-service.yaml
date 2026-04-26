@@ -1,0 +1,569 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Pooling Service API
+  description: |
+    Ride pooling service for the RideFlow platform.
+    Handles shared ride requests, matching passengers,
+    pool ride management, and route optimization.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3013/api/v1
+    description: Local development
+
+tags:
+  - name: Pool Requests
+    description: Pool ride request management
+  - name: Pool Rides
+    description: Active pool ride management
+  - name: Matching
+    description: Pool matching operations
+  - name: Passengers
+    description: Passenger management
+
+paths:
+  /pool/request:
+    post:
+      tags:
+        - Pool Requests
+      summary: Create pool request
+      description: Create a new pool ride request
+      operationId: createPoolRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePoolRequestBody'
+      responses:
+        '201':
+          description: Pool request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRequestResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /pool/estimate:
+    post:
+      tags:
+        - Pool Requests
+      summary: Get pool estimate
+      description: Get fare estimate for a pool ride
+      operationId: getPoolEstimate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PoolEstimateRequest'
+      responses:
+        '200':
+          description: Estimate retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolEstimateResponse'
+
+  /pool/ride/{id}:
+    get:
+      tags:
+        - Pool Rides
+      summary: Get pool ride
+      description: Get pool ride details by ID
+      operationId: getPoolRide
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pool ride retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /pool/ride/{id}/match:
+    post:
+      tags:
+        - Matching
+      summary: Find matches
+      description: Find compatible matches for a pool request
+      operationId: findMatches
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Matches found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchesResponse'
+
+  /pool/ride/{poolId}/join:
+    post:
+      tags:
+        - Pool Rides
+      summary: Join pool ride
+      description: Join an existing pool ride
+      operationId: joinPoolRide
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: poolId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - requestId
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Joined pool ride
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+
+  /pool/ride/{id}/confirm:
+    post:
+      tags:
+        - Pool Rides
+      summary: Confirm pool ride
+      description: Confirm the pool ride
+      operationId: confirmPoolRide
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pool ride confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+
+  /pool/ride/{id}/assign-driver:
+    post:
+      tags:
+        - Pool Rides
+      summary: Assign driver
+      description: Assign a driver to the pool ride
+      operationId: assignDriver
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - driverId
+              properties:
+                driverId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Driver assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+
+  /pool/ride/{poolId}/passenger/{passengerId}/pickup:
+    post:
+      tags:
+        - Passengers
+      summary: Mark passenger pickup
+      description: Mark a passenger as picked up
+      operationId: pickupPassenger
+      parameters:
+        - name: poolId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: passengerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Passenger picked up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+
+  /pool/ride/{poolId}/passenger/{passengerId}/dropoff:
+    post:
+      tags:
+        - Passengers
+      summary: Mark passenger dropoff
+      description: Mark a passenger as dropped off
+      operationId: dropoffPassenger
+      parameters:
+        - name: poolId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: passengerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Passenger dropped off
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolRideResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required:
+        - lat
+        - lng
+        - address
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        address:
+          type: string
+
+    PoolPreferences:
+      type: object
+      properties:
+        maxWaitTime:
+          type: integer
+          description: Maximum wait time in minutes
+        walkingTolerance:
+          type: number
+          description: Walking tolerance in meters
+        quietRide:
+          type: boolean
+        maxDetourPercentage:
+          type: number
+          description: Maximum acceptable detour percentage
+
+    CreatePoolRequestBody:
+      type: object
+      required:
+        - pickup
+        - dropoff
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        preferences:
+          $ref: '#/components/schemas/PoolPreferences'
+        requestedPickupTime:
+          type: string
+          format: date-time
+        maxAcceptableFare:
+          type: number
+
+    PoolEstimateRequest:
+      type: object
+      required:
+        - pickup
+        - dropoff
+      properties:
+        pickup:
+          type: object
+          required:
+            - lat
+            - lng
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+            address:
+              type: string
+        dropoff:
+          type: object
+          required:
+            - lat
+            - lng
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+            address:
+              type: string
+
+    PoolEstimateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            poolFare:
+              type: number
+            standardFare:
+              type: number
+            savings:
+              type: number
+            savingsPercent:
+              type: number
+            estimatedPickupTime:
+              type: integer
+              description: ETA in minutes
+            estimatedTripDuration:
+              type: integer
+              description: Trip duration in minutes
+            distance:
+              type: number
+              description: Distance in km
+
+    PoolRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        preferences:
+          $ref: '#/components/schemas/PoolPreferences'
+        status:
+          type: string
+          enum: [pending, matching, matched, confirmed, cancelled, expired]
+        requestedPickupTime:
+          type: string
+          format: date-time
+        maxAcceptableFare:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+
+    PoolRide:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [forming, confirmed, driver_assigned, in_progress, completed, cancelled]
+        driverId:
+          type: string
+          format: uuid
+        passengers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PoolPassenger'
+        route:
+          type: object
+          properties:
+            stops:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    enum: [pickup, dropoff]
+                  passengerId:
+                    type: string
+                    format: uuid
+                  location:
+                    $ref: '#/components/schemas/Location'
+                  order:
+                    type: integer
+                  eta:
+                    type: integer
+            totalDistance:
+              type: number
+            totalDuration:
+              type: integer
+            polyline:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    PoolPassenger:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        status:
+          type: string
+          enum: [pending, picked_up, dropped_off]
+        fare:
+          type: number
+        pickupEta:
+          type: integer
+        dropoffEta:
+          type: integer
+        pickedUpAt:
+          type: string
+          format: date-time
+        droppedOffAt:
+          type: string
+          format: date-time
+
+    PoolMatch:
+      type: object
+      properties:
+        poolId:
+          type: string
+          format: uuid
+        compatibilityScore:
+          type: number
+        detourPercent:
+          type: number
+        estimatedFare:
+          type: number
+        estimatedPickupTime:
+          type: integer
+        existingPassengers:
+          type: integer
+
+    PoolRequestResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/PoolRequest'
+
+    PoolRideResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/PoolRide'
+
+    MatchesResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            requestId:
+              type: string
+              format: uuid
+            matches:
+              type: array
+              items:
+                $ref: '#/components/schemas/PoolMatch'
+            matchCount:
+              type: integer
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

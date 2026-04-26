@@ -1,0 +1,1115 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Analytics Service API
+  description: |
+    Analytics and reporting service for the RideFlow platform.
+    Handles event tracking, metrics, dashboards, reports,
+    predictions, and cohort analysis.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/analytics
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/analytics
+    description: Staging server
+  - url: http://localhost:3011/api/analytics
+    description: Local development
+
+tags:
+  - name: Dashboard
+    description: Dashboard metrics
+  - name: Analytics
+    description: Analytics endpoints
+  - name: Events
+    description: Event tracking
+  - name: Metrics
+    description: Metric queries
+  - name: Reports
+    description: Report generation
+  - name: Predictions
+    description: Predictive analytics
+  - name: Cohorts
+    description: Cohort analysis
+
+paths:
+  /dashboard:
+    get:
+      tags:
+        - Dashboard
+      summary: Get dashboard metrics
+      description: Get overview dashboard metrics
+      operationId: getDashboard
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Dashboard metrics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardResponse'
+
+  /realtime:
+    get:
+      tags:
+        - Dashboard
+      summary: Get real-time metrics
+      description: Get real-time metrics for the current hour
+      operationId: getRealtime
+      responses:
+        '200':
+          description: Real-time metrics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RealtimeMetrics'
+
+  /rides:
+    get:
+      tags:
+        - Analytics
+      summary: Get ride analytics
+      description: Get ride analytics with time series data
+      operationId: getRideAnalytics
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+      responses:
+        '200':
+          description: Ride analytics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RideAnalytics'
+
+  /revenue:
+    get:
+      tags:
+        - Analytics
+      summary: Get revenue analytics
+      description: Get revenue analytics
+      operationId: getRevenueAnalytics
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Revenue analytics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevenueAnalytics'
+
+  /drivers:
+    get:
+      tags:
+        - Analytics
+      summary: Get driver analytics
+      description: Get driver performance analytics
+      operationId: getDriverAnalytics
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Driver analytics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverAnalytics'
+
+  /users:
+    get:
+      tags:
+        - Analytics
+      summary: Get user analytics
+      description: Get user analytics
+      operationId: getUserAnalytics
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: User analytics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAnalytics'
+
+  /geographic:
+    get:
+      tags:
+        - Analytics
+      summary: Get geographic analytics
+      description: Get geographic breakdown of rides
+      operationId: getGeographicAnalytics
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Geographic analytics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicAnalytics'
+
+  /events:
+    post:
+      tags:
+        - Events
+      summary: Track event
+      description: Track an analytics event
+      operationId: trackEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackEventRequest'
+      responses:
+        '200':
+          description: Event tracked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      event_id:
+                        type: string
+                      status:
+                        type: string
+
+    get:
+      tags:
+        - Events
+      summary: Query events
+      description: Query analytics events with filters
+      operationId: queryEvents
+      parameters:
+        - name: event_type
+          in: query
+          schema:
+            type: string
+        - name: event_source
+          in: query
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Events retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventsResponse'
+
+  /metrics/{name}:
+    get:
+      tags:
+        - Metrics
+      summary: Get metric
+      description: Get a specific metric by name
+      operationId: getMetric
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+        - name: dimensions
+          in: query
+          schema:
+            type: string
+            description: Comma-separated dimension names
+      responses:
+        '200':
+          description: Metric retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricResponse'
+
+  /dashboards:
+    get:
+      tags:
+        - Dashboard
+      summary: List dashboards
+      description: List all available dashboards
+      operationId: listDashboards
+      responses:
+        '200':
+          description: Dashboards listed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardListResponse'
+
+  /dashboards/{id}:
+    get:
+      tags:
+        - Dashboard
+      summary: Get dashboard
+      description: Get dashboard data by ID
+      operationId: getDashboardById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Dashboard data retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardDetailResponse'
+
+  /reports/generate:
+    post:
+      tags:
+        - Reports
+      summary: Generate report
+      description: Generate an analytics report
+      operationId: generateReport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateReportRequest'
+      responses:
+        '200':
+          description: Report generation started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStatusResponse'
+
+  /reports/{id}:
+    get:
+      tags:
+        - Reports
+      summary: Get report
+      description: Get report by ID
+      operationId: getReport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Report retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+
+  /aggregations:
+    get:
+      tags:
+        - Metrics
+      summary: Get aggregations
+      description: Get aggregated metrics
+      operationId: getAggregations
+      parameters:
+        - name: metrics
+          in: query
+          schema:
+            type: string
+            description: Comma-separated metric names
+        - name: dimensions
+          in: query
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+      responses:
+        '200':
+          description: Aggregations retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AggregationsResponse'
+
+  /predictions/demand:
+    get:
+      tags:
+        - Predictions
+      summary: Predict demand
+      description: Predict ride demand for a location
+      operationId: predictDemand
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: target_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: horizon_hours
+          in: query
+          schema:
+            type: integer
+            default: 24
+            minimum: 1
+            maximum: 168
+      responses:
+        '200':
+          description: Demand prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemandPrediction'
+
+  /predictions/surge:
+    get:
+      tags:
+        - Predictions
+      summary: Predict surge
+      description: Predict surge multiplier for a location
+      operationId: predictSurge
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: target_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Surge prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurgePrediction'
+
+  /predictions/revenue:
+    get:
+      tags:
+        - Predictions
+      summary: Predict revenue
+      description: Predict revenue for a date range
+      operationId: predictRevenue
+      parameters:
+        - name: start_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Revenue prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevenuePrediction'
+
+  /predictions/eta:
+    get:
+      tags:
+        - Predictions
+      summary: Predict ETA
+      description: Predict ETA for a ride
+      operationId: predictETA
+      parameters:
+        - name: pickup_lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: pickup_lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: dropoff_lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: dropoff_lng
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        '200':
+          description: ETA prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ETAPrediction'
+
+  /cohorts/retention:
+    get:
+      tags:
+        - Cohorts
+      summary: Get retention
+      description: Get user retention by cohort
+      operationId: getRetention
+      parameters:
+        - name: cohort_type
+          in: query
+          schema:
+            type: string
+            enum: [daily, weekly, monthly]
+            default: weekly
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: periods
+          in: query
+          schema:
+            type: integer
+            default: 12
+            minimum: 1
+            maximum: 52
+      responses:
+        '200':
+          description: Retention data retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionResponse'
+
+  /cohorts/ltv:
+    get:
+      tags:
+        - Cohorts
+      summary: Get LTV
+      description: Get lifetime value by cohort
+      operationId: getLTV
+      parameters:
+        - name: cohort_type
+          in: query
+          schema:
+            type: string
+            enum: [weekly, monthly]
+            default: monthly
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: months_to_analyze
+          in: query
+          schema:
+            type: integer
+            default: 12
+      responses:
+        '200':
+          description: LTV data retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LTVResponse'
+
+  /cohorts/churn:
+    get:
+      tags:
+        - Cohorts
+      summary: Get churn
+      description: Get churn analysis
+      operationId: getChurn
+      parameters:
+        - name: inactive_days
+          in: query
+          schema:
+            type: integer
+            default: 30
+            minimum: 7
+            maximum: 90
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Churn data retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChurnResponse'
+
+components:
+  schemas:
+    DashboardResponse:
+      type: object
+      properties:
+        totalRides:
+          type: integer
+        totalRevenue:
+          type: number
+        activeDrivers:
+          type: integer
+        activeRiders:
+          type: integer
+        averageRating:
+          type: number
+        completionRate:
+          type: number
+        period:
+          type: object
+          properties:
+            start:
+              type: string
+              format: date-time
+            end:
+              type: string
+              format: date-time
+
+    RealtimeMetrics:
+      type: object
+      properties:
+        activeRides:
+          type: integer
+        onlineDrivers:
+          type: integer
+        pendingRequests:
+          type: integer
+        ridesThisHour:
+          type: integer
+        revenueThisHour:
+          type: number
+        averageWaitTime:
+          type: integer
+
+    RideAnalytics:
+      type: object
+      properties:
+        totalRides:
+          type: integer
+        completedRides:
+          type: integer
+        cancelledRides:
+          type: integer
+        averageDistance:
+          type: number
+        averageDuration:
+          type: integer
+        timeSeries:
+          type: array
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+              rides:
+                type: integer
+              completed:
+                type: integer
+              cancelled:
+                type: integer
+
+    RevenueAnalytics:
+      type: object
+      properties:
+        totalRevenue:
+          type: number
+        averageFare:
+          type: number
+        totalTips:
+          type: number
+        platformFees:
+          type: number
+        driverEarnings:
+          type: number
+        timeSeries:
+          type: array
+          items:
+            type: object
+
+    DriverAnalytics:
+      type: object
+      properties:
+        totalDrivers:
+          type: integer
+        activeDrivers:
+          type: integer
+        newDrivers:
+          type: integer
+        averageRating:
+          type: number
+        averageEarnings:
+          type: number
+        topPerformers:
+          type: array
+          items:
+            type: object
+
+    UserAnalytics:
+      type: object
+      properties:
+        totalUsers:
+          type: integer
+        activeUsers:
+          type: integer
+        newUsers:
+          type: integer
+        retentionRate:
+          type: number
+        averageRidesPerUser:
+          type: number
+
+    GeographicAnalytics:
+      type: object
+      properties:
+        hotspots:
+          type: array
+          items:
+            type: object
+            properties:
+              lat:
+                type: number
+              lng:
+                type: number
+              rides:
+                type: integer
+              revenue:
+                type: number
+        regions:
+          type: array
+          items:
+            type: object
+
+    TrackEventRequest:
+      type: object
+      required:
+        - event_type
+        - event_source
+      properties:
+        event_type:
+          type: string
+        event_source:
+          type: string
+        user_id:
+          type: string
+        driver_id:
+          type: string
+        ride_id:
+          type: string
+        properties:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+
+    EventsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            events:
+              type: array
+              items:
+                type: object
+            total:
+              type: integer
+            limit:
+              type: integer
+            offset:
+              type: integer
+
+    MetricResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            name:
+              type: string
+            current_value:
+              type: number
+            previous_value:
+              type: number
+            change_percent:
+              type: number
+            time_series:
+              type: array
+              items:
+                type: object
+
+    DashboardListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            dashboards:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  description:
+                    type: string
+
+    DashboardDetailResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            widgets:
+              type: array
+              items:
+                type: object
+            metrics:
+              type: object
+
+    GenerateReportRequest:
+      type: object
+      required:
+        - report_type
+        - start_date
+        - end_date
+      properties:
+        report_type:
+          type: string
+        start_date:
+          type: string
+          format: date-time
+        end_date:
+          type: string
+          format: date-time
+        filters:
+          type: object
+        format:
+          type: string
+          enum: [json, csv, pdf]
+          default: json
+
+    ReportStatusResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            report_id:
+              type: string
+            status:
+              type: string
+            estimated_completion:
+              type: string
+              format: date-time
+
+    ReportResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            report_id:
+              type: string
+            status:
+              type: string
+            download_url:
+              type: string
+            data:
+              type: object
+
+    AggregationsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            metrics:
+              type: array
+              items:
+                type: string
+            aggregations:
+              type: object
+
+    DemandPrediction:
+      type: object
+      properties:
+        location:
+          type: object
+        predictions:
+          type: array
+          items:
+            type: object
+            properties:
+              time:
+                type: string
+                format: date-time
+              demand_level:
+                type: string
+              expected_requests:
+                type: integer
+
+    SurgePrediction:
+      type: object
+      properties:
+        current_multiplier:
+          type: number
+        predicted_multiplier:
+          type: number
+        confidence:
+          type: number
+
+    RevenuePrediction:
+      type: object
+      properties:
+        predicted_revenue:
+          type: number
+        confidence_interval:
+          type: object
+          properties:
+            low:
+              type: number
+            high:
+              type: number
+
+    ETAPrediction:
+      type: object
+      properties:
+        eta_seconds:
+          type: integer
+        eta_range:
+          type: object
+          properties:
+            min:
+              type: integer
+            max:
+              type: integer
+        traffic_factor:
+          type: number
+
+    RetentionResponse:
+      type: object
+      properties:
+        cohorts:
+          type: array
+          items:
+            type: object
+            properties:
+              cohort_date:
+                type: string
+              size:
+                type: integer
+              retention:
+                type: array
+                items:
+                  type: number
+
+    LTVResponse:
+      type: object
+      properties:
+        cohorts:
+          type: array
+          items:
+            type: object
+            properties:
+              cohort_date:
+                type: string
+              average_ltv:
+                type: number
+              cumulative_revenue:
+                type: array
+                items:
+                  type: number
+
+    ChurnResponse:
+      type: object
+      properties:
+        churn_rate:
+          type: number
+        at_risk_users:
+          type: integer
+        churned_users:
+          type: integer
+        reactivated_users:
+          type: integer

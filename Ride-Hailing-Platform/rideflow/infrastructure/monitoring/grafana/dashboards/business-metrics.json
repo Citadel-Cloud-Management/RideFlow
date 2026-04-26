@@ -1,0 +1,578 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "business-metrics-monitoring",
+    "title": "Business Metrics Dashboard",
+    "tags": ["rideflow", "business", "kpi"],
+    "timezone": "browser",
+    "schemaVersion": 38,
+    "version": 1,
+    "refresh": "1m",
+    "editable": true,
+    "panels": [
+      {
+        "id": 1,
+        "type": "stat",
+        "title": "Total Active Users",
+        "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(active_users_total{namespace=\"$namespace\",user_type=\"rider\"}) + sum(active_users_total{namespace=\"$namespace\",user_type=\"driver\"})",
+            "legendFormat": "Active Users",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "decimals": 0,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "blue" },
+                { "value": 1000, "color": "green" },
+                { "value": 10000, "color": "yellow" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "type": "stat",
+        "title": "Active Riders",
+        "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(active_users_total{namespace=\"$namespace\",user_type=\"rider\"})",
+            "legendFormat": "Riders",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        }
+      },
+      {
+        "id": 3,
+        "type": "stat",
+        "title": "Active Drivers",
+        "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(active_users_total{namespace=\"$namespace\",user_type=\"driver\"})",
+            "legendFormat": "Drivers",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        }
+      },
+      {
+        "id": 4,
+        "type": "stat",
+        "title": "Daily Rides Completed",
+        "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(increase(ride_completed_total{namespace=\"$namespace\"}[24h]))",
+            "legendFormat": "Rides/day",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "decimals": 0,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "blue" },
+                { "value": 500, "color": "green" },
+                { "value": 2000, "color": "yellow" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 5,
+        "type": "stat",
+        "title": "Gross Revenue (24h)",
+        "gridPos": { "x": 0, "y": 4, "w": 8, "h": 6 },
+        "targets": [
+          {
+            "expr": "sum(increase(payment_amount_total{namespace=\"$namespace\",status=\"success\"}[24h]))",
+            "legendFormat": "Gross Revenue",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "currencyUSD",
+            "decimals": 2,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "blue" },
+                { "value": 10000, "color": "green" },
+                { "value": 50000, "color": "yellow" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 6,
+        "type": "stat",
+        "title": "Net Revenue (24h)",
+        "gridPos": { "x": 8, "y": 4, "w": 8, "h": 6 },
+        "targets": [
+          {
+            "expr": "sum(increase(payment_amount_total{namespace=\"$namespace\",status=\"success\"}[24h])) - sum(increase(payment_refunds_amount_total{namespace=\"$namespace\"}[24h])) - sum(increase(driver_payouts_total{namespace=\"$namespace\"}[24h]))",
+            "legendFormat": "Net Revenue",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "currencyUSD",
+            "decimals": 2,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "red" },
+                { "value": 5000, "color": "yellow" },
+                { "value": 10000, "color": "green" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 7,
+        "type": "stat",
+        "title": "Average Wait Time",
+        "gridPos": { "x": 16, "y": 4, "w": 8, "h": 6 },
+        "targets": [
+          {
+            "expr": "avg(matching_duration_seconds{namespace=\"$namespace\"})",
+            "legendFormat": "Avg Wait Time",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "decimals": 0,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "green" },
+                { "value": 30, "color": "yellow" },
+                { "value": 60, "color": "red" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 8,
+        "type": "graph",
+        "title": "Revenue Trend (7 days)",
+        "gridPos": { "x": 0, "y": 10, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum(increase(payment_amount_total{namespace=\"$namespace\",status=\"success\"}[1d]))",
+            "legendFormat": "Daily Gross Revenue",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(increase(payment_amount_total{namespace=\"$namespace\",status=\"success\"}[1d])) - sum(increase(payment_refunds_amount_total{namespace=\"$namespace\"}[1d])) - sum(increase(driver_payouts_total{namespace=\"$namespace\"}[1d]))",
+            "legendFormat": "Daily Net Revenue",
+            "refId": "B"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "currencyUSD",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        }
+      },
+      {
+        "id": 9,
+        "type": "graph",
+        "title": "Daily Rides Trend",
+        "gridPos": { "x": 12, "y": 10, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum(increase(ride_created_total{namespace=\"$namespace\"}[1d]))",
+            "legendFormat": "Rides Created",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(increase(ride_completed_total{namespace=\"$namespace\"}[1d]))",
+            "legendFormat": "Rides Completed",
+            "refId": "B"
+          },
+          {
+            "expr": "sum(increase(ride_cancelled_total{namespace=\"$namespace\"}[1d]))",
+            "legendFormat": "Rides Cancelled",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        }
+      },
+      {
+        "id": 10,
+        "type": "stat",
+        "title": "Driver Utilization Rate",
+        "gridPos": { "x": 0, "y": 18, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(driver_on_ride_total{namespace=\"$namespace\"}) / sum(active_users_total{namespace=\"$namespace\",user_type=\"driver\"}) * 100",
+            "legendFormat": "Utilization %",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "decimals": 1,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "red" },
+                { "value": 40, "color": "yellow" },
+                { "value": 60, "color": "green" },
+                { "value": 90, "color": "orange" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 11,
+        "type": "stat",
+        "title": "Customer Satisfaction (Avg Rating)",
+        "gridPos": { "x": 6, "y": 18, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "avg(ride_rating{namespace=\"$namespace\"})",
+            "legendFormat": "Avg Rating",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "decimals": 2,
+            "min": 1,
+            "max": 5,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "red" },
+                { "value": 3.5, "color": "yellow" },
+                { "value": 4.0, "color": "green" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 12,
+        "type": "stat",
+        "title": "New User Signups (24h)",
+        "gridPos": { "x": 12, "y": 18, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "sum(increase(auth_registrations_total{namespace=\"$namespace\"}[24h]))",
+            "legendFormat": "New Users",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "decimals": 0,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "blue" },
+                { "value": 50, "color": "green" },
+                { "value": 200, "color": "yellow" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 13,
+        "type": "stat",
+        "title": "User Churn Rate (7d)",
+        "gridPos": { "x": 18, "y": 18, "w": 6, "h": 4 },
+        "targets": [
+          {
+            "expr": "(sum(inactive_users_total{namespace=\"$namespace\"}[7d]) / sum(active_users_total{namespace=\"$namespace\"})) * 100",
+            "legendFormat": "Churn Rate %",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"]
+          }
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "decimals": 2,
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "value": 0, "color": "green" },
+                { "value": 5, "color": "yellow" },
+                { "value": 10, "color": "red" }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 14,
+        "type": "piechart",
+        "title": "Rating Distribution",
+        "gridPos": { "x": 0, "y": 22, "w": 8, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum(ride_rating_count{namespace=\"$namespace\"}) by (rating)",
+            "legendFormat": "{{rating}} stars",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "legend": {
+            "displayMode": "table",
+            "placement": "right",
+            "values": ["value", "percent"]
+          },
+          "pieType": "pie",
+          "displayLabels": ["name", "percent"]
+        },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          }
+        }
+      },
+      {
+        "id": 15,
+        "type": "graph",
+        "title": "User Growth (30 days)",
+        "gridPos": { "x": 8, "y": 22, "w": 16, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum(increase(auth_registrations_total{namespace=\"$namespace\",user_type=\"rider\"}[1d]))",
+            "legendFormat": "New Riders/day",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(increase(auth_registrations_total{namespace=\"$namespace\",user_type=\"driver\"}[1d]))",
+            "legendFormat": "New Drivers/day",
+            "refId": "B"
+          },
+          {
+            "expr": "sum(active_users_total{namespace=\"$namespace\",user_type=\"rider\"})",
+            "legendFormat": "Total Active Riders",
+            "refId": "C"
+          },
+          {
+            "expr": "sum(active_users_total{namespace=\"$namespace\",user_type=\"driver\"})",
+            "legendFormat": "Total Active Drivers",
+            "refId": "D"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        }
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "namespace",
+          "type": "query",
+          "query": "label_values(active_users_total, namespace)",
+          "current": {
+            "text": "production",
+            "value": "production"
+          },
+          "hide": 0,
+          "includeAll": false,
+          "multi": false,
+          "options": [],
+          "refresh": 1,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 0,
+          "type": "query"
+        }
+      ]
+    },
+    "time": {
+      "from": "now-7d",
+      "to": "now"
+    },
+    "timepicker": {
+      "refresh_intervals": ["1m", "5m", "15m", "30m", "1h", "6h", "12h", "24h"]
+    }
+  }
+}

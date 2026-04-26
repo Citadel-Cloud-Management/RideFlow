@@ -1,0 +1,704 @@
+# ================================================================
+# AWS Release Pipeline for RideFlow Platform
+# ================================================================
+# This pipeline deploys services to Dev, Staging, and Production
+# Includes approval gates and progressive rollout
+# Migrated from Azure to AWS (EKS/ECR)
+# ================================================================
+
+trigger: none  # Manual trigger or triggered by build pipeline
+
+resources:
+  pipelines:
+    - pipeline: buildPipeline
+      source: 'RideFlow-Build-Pipeline'
+      trigger:
+        branches:
+          include:
+            - main
+            - dev
+
+variables:
+  # Variable Groups (ensure these are created)
+  - group: RideHailing-Shared
+  - group: RideHailing-Dev
+
+  # AWS Configuration
+  - name: awsRegion
+    value: '$(AWS_REGION)'
+  - name: awsAccountId
+    value: '$(AWS_ACCOUNT_ID)'
+
+  # Container Registry (ECR)
+  - name: ecrRegistry
+    value: '$(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com/rideflow'
+  - name: awsServiceConnection
+    value: 'rideflow-aws-connection'
+
+  # Helm
+  - name: helmVersion
+    value: '3.13.0'
+
+stages:
+  # ================================================================
+  # STAGE 1: DEPLOY TO DEV ENVIRONMENT
+  # ================================================================
+  - stage: DeployDev
+    displayName: 'Deploy to Development'
+    condition: eq(variables['Build.SourceBranch'], 'refs/heads/dev')
+    variables:
+      - group: 'rideflow-dev-variables'
+      - name: environment
+        value: 'dev'
+      - name: eksClusterName
+        value: 'rideflow-eks-dev'
+      - name: namespace
+        value: 'rideflow-dev'
+      - name: ingressHost
+        value: 'dev.rideflow.io'
+    jobs:
+      # ----------------------------------------------------------
+      # Deploy Backend Services
+      # ----------------------------------------------------------
+      - deployment: DeployBackendServices
+        displayName: 'Deploy Backend Services to Dev'
+        environment: 'rideflow-dev'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: buildPipeline
+                  artifact: kubernetes-manifests
+                  displayName: 'Download K8s Manifests'
+
+                - script: |
+                    aws eks update-kubeconfig --region $(awsRegion) --name $(eksClusterName)
+                  displayName: 'Configure kubectl for EKS'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+                - script: |
+                    kubectl create namespace $(namespace) --dry-run=client -o yaml | kubectl apply -f -
+                  displayName: 'Create Namespace'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+                - script: |
+                    kubectl create secret generic rideflow-secrets -n $(namespace) \
+                      --from-literal=POSTGRES_PASSWORD=$(POSTGRES_PASSWORD) \
+                      --from-literal=MONGODB_PASSWORD=$(MONGODB_PASSWORD) \
+                      --from-literal=REDIS_PASSWORD=$(REDIS_PASSWORD) \
+                      --from-literal=JWT_ACCESS_SECRET=$(JWT_ACCESS_SECRET) \
+                      --from-literal=JWT_REFRESH_SECRET=$(JWT_REFRESH_SECRET) \
+                      --from-literal=STRIPE_SECRET_KEY=$(STRIPE_SECRET_KEY) \
+                      --from-literal=STRIPE_WEBHOOK_SECRET=$(STRIPE_WEBHOOK_SECRET) \
+                      --from-literal=GOOGLE_MAPS_API_KEY=$(GOOGLE_MAPS_API_KEY) \
+                      --from-literal=TWILIO_AUTH_TOKEN=$(TWILIO_AUTH_TOKEN) \
+                      --from-literal=SENDGRID_API_KEY=$(SENDGRID_API_KEY) \
+                      --dry-run=client -o yaml | kubectl apply -f -
+                  displayName: 'Create Secrets from AWS Secrets Manager'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Auth Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/auth-service'
+                    releaseName: 'auth-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/auth-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      ingress.host=$(ingressHost)
+                      env.NODE_ENV=development
+                      env.LOG_LEVEL=debug
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy User Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/user-service'
+                    releaseName: 'user-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/user-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Driver Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/driver-service'
+                    releaseName: 'driver-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/driver-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Trip Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/trip-service'
+                    releaseName: 'trip-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/trip-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Dispatch Engine'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/dispatch-engine'
+                    releaseName: 'dispatch-engine'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/dispatch-engine
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Pricing Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/pricing-service'
+                    releaseName: 'pricing-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/pricing-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Payment Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/payment-service'
+                    releaseName: 'payment-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/payment-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Notification Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/notification-service'
+                    releaseName: 'notification-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/notification-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Location Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/location-service'
+                    releaseName: 'location-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/location-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Analytics Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/analytics-service'
+                    releaseName: 'analytics-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/analytics-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy AI/ML Service'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/ai-ml-service'
+                    releaseName: 'ai-ml-service'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/ai-ml-service
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy Admin Portal'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-dev-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/admin-portal'
+                    releaseName: 'admin-portal'
+                    overrideValues: |
+                      image.repository=$(ecrRegistry)/admin-portal
+                      image.tag=$(resources.pipeline.buildPipeline.runID)
+                      replicaCount=1
+
+                - script: |
+                    echo "Waiting for deployments to be ready..."
+                    sleep 60
+                    kubectl get pods -n $(namespace)
+                    kubectl get services -n $(namespace)
+                  displayName: 'Verify Deployment'
+
+      # ----------------------------------------------------------
+      # Run Smoke Tests
+      # ----------------------------------------------------------
+      - job: SmokeTestsDev
+        displayName: 'Run Smoke Tests - Dev'
+        dependsOn: DeployBackendServices
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              echo "Running smoke tests against Dev environment..."
+
+              # Health check endpoints
+              services=("auth" "user" "driver" "trip" "dispatch" "pricing" "payment" "notification" "location" "analytics" "ai-ml")
+
+              for service in "${services[@]}"; do
+                echo "Testing $service-service..."
+                response=$(curl -s -o /dev/null -w "%{http_code}" https://dev.rideflow.io/api/$service/health || echo "000")
+                if [ "$response" -eq 200 ]; then
+                  echo "✓ $service-service is healthy"
+                else
+                  echo "✗ $service-service returned $response"
+                  exit 1
+                fi
+              done
+            displayName: 'Health Check All Services'
+
+          - script: |
+              # Basic API tests
+              curl -X POST https://dev.rideflow.io/api/auth/health || exit 1
+            displayName: 'API Smoke Tests'
+
+  # ================================================================
+  # STAGE 2: DEPLOY TO STAGING ENVIRONMENT
+  # ================================================================
+  - stage: DeployStaging
+    displayName: 'Deploy to Staging'
+    dependsOn: DeployDev
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      - group: 'rideflow-staging-variables'
+      - name: environment
+        value: 'staging'
+      - name: eksClusterName
+        value: 'rideflow-eks-staging'
+      - name: namespace
+        value: 'rideflow-staging'
+      - name: ingressHost
+        value: 'staging.rideflow.io'
+    jobs:
+      # ----------------------------------------------------------
+      # Deploy with Canary Strategy
+      # ----------------------------------------------------------
+      - deployment: DeployStagingServices
+        displayName: 'Deploy to Staging (Canary)'
+        environment: 'rideflow-staging'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          canary:
+            increments: [25, 50, 100]
+            preDeploy:
+              steps:
+                - download: buildPipeline
+                  artifact: helm-charts
+
+                - script: |
+                    echo "Pre-deployment checks..."
+                    echo "Canary increment: $(strategy.canary.increment)%"
+                  displayName: 'Pre-Deploy Checks'
+
+            deploy:
+              steps:
+                - task: KubernetesManifest@0
+                  displayName: 'Create Namespace'
+                  inputs:
+                    action: 'deploy'
+                    kubernetesServiceConnection: 'rideflow-eks-staging-connection'
+                    namespace: '$(namespace)'
+                    manifests: |
+                      apiVersion: v1
+                      kind: Namespace
+                      metadata:
+                        name: $(namespace)
+
+                - task: KubernetesManifest@0
+                  displayName: 'Create Secrets'
+                  inputs:
+                    action: 'createSecret'
+                    kubernetesServiceConnection: 'rideflow-eks-staging-connection'
+                    namespace: '$(namespace)'
+                    secretType: 'generic'
+                    secretName: 'rideflow-secrets'
+                    secretArguments: |
+                      --from-literal=POSTGRES_PASSWORD=$(POSTGRES_PASSWORD)
+                      --from-literal=MONGODB_PASSWORD=$(MONGODB_PASSWORD)
+                      --from-literal=REDIS_PASSWORD=$(REDIS_PASSWORD)
+                      --from-literal=JWT_ACCESS_SECRET=$(JWT_ACCESS_SECRET)
+                      --from-literal=JWT_REFRESH_SECRET=$(JWT_REFRESH_SECRET)
+                      --from-literal=STRIPE_SECRET_KEY=$(STRIPE_SECRET_KEY)
+                      --from-literal=GOOGLE_MAPS_API_KEY=$(GOOGLE_MAPS_API_KEY)
+
+                - task: HelmDeploy@0
+                  displayName: 'Deploy All Services'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-staging-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/rideflow'
+                    releaseName: 'rideflow-staging'
+                    overrideValues: |
+                      global.imageTag=$(resources.pipeline.buildPipeline.runID)
+                      global.environment=staging
+                      global.ingress.host=$(ingressHost)
+                      global.replicaCount=2
+                      canary.enabled=true
+                      canary.weight=$(strategy.canary.increment)
+
+            routeTraffic:
+              steps:
+                - script: |
+                    echo "Routing $(strategy.canary.increment)% traffic to new version"
+                    kubectl set image deployment/auth-service auth-service=$(acrName).azurecr.io/rideflow/auth-service:$(resources.pipeline.buildPipeline.runID) -n $(namespace)
+                  displayName: 'Route Traffic'
+
+            postRouteTraffic:
+              steps:
+                - script: |
+                    echo "Monitoring canary deployment..."
+                    sleep 120
+
+                    # Check error rates
+                    error_rate=$(kubectl logs -n $(namespace) -l app=auth-service --tail=100 | grep -c ERROR || echo 0)
+                    if [ $error_rate -gt 10 ]; then
+                      echo "High error rate detected: $error_rate errors"
+                      exit 1
+                    fi
+                  displayName: 'Monitor Canary'
+
+      # ----------------------------------------------------------
+      # Run Integration Tests on Staging
+      # ----------------------------------------------------------
+      - job: IntegrationTestsStaging
+        displayName: 'Run Integration Tests - Staging'
+        dependsOn: DeployStagingServices
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+
+          - script: |
+              cd tests/integration
+              npm ci
+              API_BASE_URL=https://staging.rideflow.io/api npm test
+            displayName: 'Run Integration Tests'
+
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'tests/integration/junit.xml'
+
+  # ================================================================
+  # STAGE 3: DEPLOY TO PRODUCTION
+  # ================================================================
+  - stage: DeployProduction
+    displayName: 'Deploy to Production'
+    dependsOn: DeployStaging
+    condition: succeeded()
+    variables:
+      - group: 'rideflow-prod-variables'
+      - name: environment
+        value: 'production'
+      - name: eksClusterName
+        value: 'rideflow-eks-prod'
+      - name: namespace
+        value: 'rideflow-prod'
+      - name: ingressHost
+        value: 'api.rideflow.io'
+    jobs:
+      # ----------------------------------------------------------
+      # Manual Approval Gate
+      # ----------------------------------------------------------
+      - deployment: ProductionApproval
+        displayName: 'Production Deployment Approval'
+        environment: 'rideflow-production'
+        pool: server
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: ManualValidation@0
+                  displayName: 'Approve Production Deployment'
+                  inputs:
+                    notifyUsers: 'devops-team@rideflow.io'
+                    instructions: |
+                      Please review the staging deployment and approve production release.
+
+                      Build ID: $(resources.pipeline.buildPipeline.runID)
+                      Commit: $(Build.SourceVersion)
+
+                      Staging URL: https://staging.rideflow.io
+                    onTimeout: 'reject'
+
+      # ----------------------------------------------------------
+      # Blue-Green Deployment to Production
+      # ----------------------------------------------------------
+      - deployment: DeployProductionServices
+        displayName: 'Deploy to Production (Blue-Green)'
+        dependsOn: ProductionApproval
+        environment: 'rideflow-production'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: buildPipeline
+                  artifact: helm-charts
+
+                - task: KubernetesManifest@0
+                  displayName: 'Create Namespace'
+                  inputs:
+                    action: 'deploy'
+                    kubernetesServiceConnection: 'rideflow-eks-prod-connection'
+                    namespace: '$(namespace)'
+                    manifests: |
+                      apiVersion: v1
+                      kind: Namespace
+                      metadata:
+                        name: $(namespace)
+
+                - task: KubernetesManifest@0
+                  displayName: 'Create Production Secrets'
+                  inputs:
+                    action: 'createSecret'
+                    kubernetesServiceConnection: 'rideflow-eks-prod-connection'
+                    namespace: '$(namespace)'
+                    secretType: 'generic'
+                    secretName: 'rideflow-secrets'
+                    secretArguments: |
+                      --from-literal=POSTGRES_PASSWORD=$(POSTGRES_PASSWORD)
+                      --from-literal=MONGODB_PASSWORD=$(MONGODB_PASSWORD)
+                      --from-literal=REDIS_PASSWORD=$(REDIS_PASSWORD)
+                      --from-literal=JWT_ACCESS_SECRET=$(JWT_ACCESS_SECRET)
+                      --from-literal=JWT_REFRESH_SECRET=$(JWT_REFRESH_SECRET)
+                      --from-literal=STRIPE_SECRET_KEY=$(STRIPE_SECRET_KEY)
+                      --from-literal=GOOGLE_MAPS_API_KEY=$(GOOGLE_MAPS_API_KEY)
+
+                # Deploy to Green environment (inactive)
+                - task: HelmDeploy@0
+                  displayName: 'Deploy to Green Environment'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-prod-connection'
+                    namespace: '$(namespace)'
+                    command: 'upgrade'
+                    chartType: 'FilePath'
+                    chartPath: '$(Pipeline.Workspace)/buildPipeline/helm-charts/rideflow'
+                    releaseName: 'rideflow-green'
+                    overrideValues: |
+                      global.imageTag=$(resources.pipeline.buildPipeline.runID)
+                      global.environment=production
+                      global.ingress.host=$(ingressHost)
+                      global.replicaCount=3
+                      global.deployment.color=green
+                      global.service.active=false
+                      resources.requests.cpu=500m
+                      resources.requests.memory=512Mi
+                      resources.limits.cpu=2000m
+                      resources.limits.memory=2Gi
+                      autoscaling.enabled=true
+                      autoscaling.minReplicas=3
+                      autoscaling.maxReplicas=10
+
+                # Smoke test green environment
+                - script: |
+                    echo "Testing green environment..."
+                    sleep 60
+
+                    # Get green service endpoint
+                    GREEN_IP=$(kubectl get svc rideflow-green -n $(namespace) -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+
+                    # Health checks
+                    curl -f http://$GREEN_IP/api/auth/health || exit 1
+                    curl -f http://$GREEN_IP/api/user/health || exit 1
+                    curl -f http://$GREEN_IP/api/trip/health || exit 1
+
+                    echo "Green environment is healthy"
+                  displayName: 'Test Green Environment'
+
+                # Switch traffic from Blue to Green
+                - task: Kubernetes@1
+                  displayName: 'Switch Traffic to Green'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-prod-connection'
+                    namespace: '$(namespace)'
+                    command: 'patch'
+                    arguments: 'service rideflow -p {"spec":{"selector":{"deployment":"green"}}}'
+
+                # Wait and monitor
+                - script: |
+                    echo "Monitoring production traffic..."
+                    sleep 300  # 5 minutes monitoring
+
+                    # Check error rates
+                    error_count=$(kubectl logs -n $(namespace) -l deployment=green --tail=1000 | grep -c ERROR || echo 0)
+                    if [ $error_count -gt 50 ]; then
+                      echo "High error rate detected: $error_count errors"
+                      echo "Rolling back to blue..."
+                      kubectl patch service rideflow -n $(namespace) -p '{"spec":{"selector":{"deployment":"blue"}}}'
+                      exit 1
+                    fi
+
+                    echo "Production deployment successful"
+                  displayName: 'Monitor Production'
+
+                # Cleanup old Blue deployment
+                - task: HelmDeploy@0
+                  displayName: 'Cleanup Old Blue Deployment'
+                  inputs:
+                    connectionType: 'Kubernetes Service Connection'
+                    kubernetesServiceConnection: 'rideflow-eks-prod-connection'
+                    namespace: '$(namespace)'
+                    command: 'delete'
+                    arguments: 'rideflow-blue'
+                  condition: succeeded()
+
+                # Rename Green to Blue for next deployment
+                - script: |
+                    helm upgrade rideflow-blue rideflow-green -n $(namespace) --reuse-values
+                    helm delete rideflow-green -n $(namespace)
+                  displayName: 'Rename Green to Blue'
+                  condition: succeeded()
+
+      # ----------------------------------------------------------
+      # Post-Deployment Validation
+      # ----------------------------------------------------------
+      - job: ProductionValidation
+        displayName: 'Production Validation'
+        dependsOn: DeployProductionServices
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              echo "Running production validation..."
+
+              # Health checks
+              curl -f https://api.rideflow.io/health || exit 1
+
+              # Performance checks
+              response_time=$(curl -o /dev/null -s -w '%{time_total}' https://api.rideflow.io/health)
+              echo "Response time: $response_time seconds"
+
+              # Check monitoring dashboards
+              echo "Verify Grafana dashboards: https://monitoring.rideflow.io"
+
+            displayName: 'Validate Production Deployment'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Deployment Report'
+            inputs:
+              pathToPublish: '$(Pipeline.Workspace)/deployment-report.json'
+              artifactName: 'deployment-report'
+
+  # ================================================================
+  # STAGE 4: POST-DEPLOYMENT NOTIFICATIONS
+  # ================================================================
+  - stage: Notifications
+    displayName: 'Send Notifications'
+    dependsOn: DeployProduction
+    condition: always()
+    jobs:
+      - job: SendNotifications
+        displayName: 'Send Deployment Notifications'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              # Send Slack notification
+              curl -X POST -H 'Content-type: application/json' \
+              --data '{
+                "text": "RideFlow Production Deployment",
+                "blocks": [
+                  {
+                    "type": "section",
+                    "text": {
+                      "type": "mrkdwn",
+                      "text": "*Production Deployment Completed*\n\nBuild: $(Build.BuildId)\nCommit: $(Build.SourceVersion)\nStatus: Success"
+                    }
+                  }
+                ]
+              }' \
+              $(SLACK_WEBHOOK_URL)
+            displayName: 'Send Slack Notification'
+            condition: succeeded()
+
+          - script: |
+              # Send email notification
+              echo "Deployment completed successfully" | mail -s "RideFlow Production Deployment" devops@rideflow.io
+            displayName: 'Send Email Notification'
+            condition: succeeded()

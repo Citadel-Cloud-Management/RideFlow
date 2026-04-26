@@ -1,0 +1,639 @@
+# ===========================================
+# DR Drill Scheduler & Reminder Workflow
+# ===========================================
+# SRE-002: Automated DR drill scheduling and reminders
+#
+# This workflow:
+# - Sends reminders before scheduled DR drills
+# - Creates calendar events for upcoming drills
+# - Tracks drill completion and sends reports
+# - Alerts when drills are overdue
+# ===========================================
+
+name: DR Drill Scheduler
+
+on:
+  schedule:
+    # Check for upcoming drills daily at 9 AM UTC
+    - cron: '0 9 * * *'
+    # Weekly check for overdue drills on Monday
+    - cron: '0 10 * * 1'
+
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'check-schedule'
+        type: choice
+        options:
+          - check-schedule
+          - send-reminder
+          - mark-complete
+          - generate-report
+      drill_type:
+        description: 'Drill type (for mark-complete)'
+        required: false
+        type: choice
+        options:
+          - tabletop
+          - component-database
+          - component-cache
+          - component-queue
+          - full-dr
+      drill_result:
+        description: 'Drill result (for mark-complete)'
+        required: false
+        type: choice
+        options:
+          - pass
+          - fail
+      drill_notes:
+        description: 'Additional notes'
+        required: false
+        type: string
+
+env:
+  AWS_REGION: us-east-1
+  DR_METRICS_NAMESPACE: RideFlow/DR
+  DRILL_TRACKING_BUCKET: rideflow-dr-drill-tracking
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+jobs:
+  # ===========================================
+  # CHECK DRILL SCHEDULE
+  # ===========================================
+  check-schedule:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || inputs.action == 'check-schedule'
+    outputs:
+      upcoming_drill: ${{ steps.check.outputs.upcoming_drill }}
+      drill_type: ${{ steps.check.outputs.drill_type }}
+      drill_date: ${{ steps.check.outputs.drill_date }}
+      days_until: ${{ steps.check.outputs.days_until }}
+      is_overdue: ${{ steps.check.outputs.is_overdue }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Calculate drill schedule
+        id: check
+        run: |
+          # Get current month and determine scheduled drill
+          CURRENT_MONTH=$(date +%m)
+          CURRENT_DAY=$(date +%d)
+          CURRENT_YEAR=$(date +%Y)
+
+          # Define drill schedule (second week = days 8-14)
+          # Month -> Drill Type mapping
+          declare -A DRILL_SCHEDULE
+          DRILL_SCHEDULE[01]="tabletop"
+          DRILL_SCHEDULE[02]="component-database"
+          DRILL_SCHEDULE[03]="tabletop"
+          DRILL_SCHEDULE[04]="component-cache"
+          DRILL_SCHEDULE[05]="tabletop"
+          DRILL_SCHEDULE[06]="full-dr"
+          DRILL_SCHEDULE[07]="tabletop"
+          DRILL_SCHEDULE[08]="component-database"
+          DRILL_SCHEDULE[09]="tabletop"
+          DRILL_SCHEDULE[10]="component-queue"
+          DRILL_SCHEDULE[11]="tabletop"
+          DRILL_SCHEDULE[12]="full-dr"
+
+          # Get drill type for current month
+          DRILL_TYPE="${DRILL_SCHEDULE[$CURRENT_MONTH]}"
+
+          # Calculate drill date (second Tuesday of month)
+          # Find first day of month
+          FIRST_DAY=$(date -d "$CURRENT_YEAR-$CURRENT_MONTH-01" +%u)
+          # Calculate second Tuesday
+          if [ $FIRST_DAY -le 2 ]; then
+            DRILL_DAY=$((9 - FIRST_DAY + 2))
+          else
+            DRILL_DAY=$((16 - FIRST_DAY + 2))
+          fi
+
+          DRILL_DATE="$CURRENT_YEAR-$CURRENT_MONTH-$(printf '%02d' $DRILL_DAY)"
+
+          # Calculate days until drill
+          TODAY_EPOCH=$(date +%s)
+          DRILL_EPOCH=$(date -d "$DRILL_DATE" +%s)
+          DAYS_UNTIL=$(( (DRILL_EPOCH - TODAY_EPOCH) / 86400 ))
+
+          echo "drill_type=$DRILL_TYPE" >> $GITHUB_OUTPUT
+          echo "drill_date=$DRILL_DATE" >> $GITHUB_OUTPUT
+          echo "days_until=$DAYS_UNTIL" >> $GITHUB_OUTPUT
+
+          # Check if drill is upcoming (within 7 days)
+          if [ $DAYS_UNTIL -ge 0 ] && [ $DAYS_UNTIL -le 7 ]; then
+            echo "upcoming_drill=true" >> $GITHUB_OUTPUT
+          else
+            echo "upcoming_drill=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Check if overdue (past drill date)
+          if [ $DAYS_UNTIL -lt 0 ]; then
+            echo "is_overdue=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_overdue=false" >> $GITHUB_OUTPUT
+          fi
+
+          echo "Drill Type: $DRILL_TYPE"
+          echo "Drill Date: $DRILL_DATE"
+          echo "Days Until: $DAYS_UNTIL"
+
+      - name: Check last drill completion
+        id: last-drill
+        run: |
+          # For demonstration, check a tracking file
+          # In production, this would query a database or S3
+
+          # Calculate days since last drill
+          LAST_DRILL_FILE="last-drill.json"
+          if [ -f "$LAST_DRILL_FILE" ]; then
+            LAST_DRILL_DATE=$(jq -r '.date' "$LAST_DRILL_FILE")
+            LAST_EPOCH=$(date -d "$LAST_DRILL_DATE" +%s)
+            TODAY_EPOCH=$(date +%s)
+            DAYS_SINCE=$(( (TODAY_EPOCH - LAST_EPOCH) / 86400 ))
+            echo "days_since_last_drill=$DAYS_SINCE" >> $GITHUB_OUTPUT
+          else
+            echo "days_since_last_drill=999" >> $GITHUB_OUTPUT
+          fi
+
+  # ===========================================
+  # SEND DRILL REMINDERS
+  # ===========================================
+  send-reminders:
+    needs: check-schedule
+    if: |
+      needs.check-schedule.outputs.upcoming_drill == 'true' ||
+      needs.check-schedule.outputs.is_overdue == 'true' ||
+      inputs.action == 'send-reminder'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare reminder content
+        id: content
+        run: |
+          DRILL_TYPE="${{ needs.check-schedule.outputs.drill_type }}"
+          DRILL_DATE="${{ needs.check-schedule.outputs.drill_date }}"
+          DAYS_UNTIL="${{ needs.check-schedule.outputs.days_until }}"
+          IS_OVERDUE="${{ needs.check-schedule.outputs.is_overdue }}"
+
+          # Set drill details based on type
+          case "$DRILL_TYPE" in
+            tabletop)
+              DURATION="2 hours"
+              PARTICIPANTS="DR team + stakeholders"
+              FOCUS="Discussion-based walkthrough"
+              ;;
+            component-database)
+              DURATION="4 hours"
+              PARTICIPANTS="DBA team + Platform team"
+              FOCUS="Database failover and recovery"
+              ;;
+            component-cache)
+              DURATION="4 hours"
+              PARTICIPANTS="Platform team"
+              FOCUS="Redis cache failover"
+              ;;
+            component-queue)
+              DURATION="4 hours"
+              PARTICIPANTS="Platform team"
+              FOCUS="Message queue failover"
+              ;;
+            full-dr)
+              DURATION="8 hours"
+              PARTICIPANTS="All teams"
+              FOCUS="Complete region failover"
+              ;;
+          esac
+
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "participants=$PARTICIPANTS" >> $GITHUB_OUTPUT
+          echo "focus=$FOCUS" >> $GITHUB_OUTPUT
+
+          if [ "$IS_OVERDUE" == "true" ]; then
+            echo "urgency=OVERDUE" >> $GITHUB_OUTPUT
+            echo "urgency_color=danger" >> $GITHUB_OUTPUT
+          elif [ "$DAYS_UNTIL" -le 1 ]; then
+            echo "urgency=TOMORROW" >> $GITHUB_OUTPUT
+            echo "urgency_color=warning" >> $GITHUB_OUTPUT
+          else
+            echo "urgency=UPCOMING" >> $GITHUB_OUTPUT
+            echo "urgency_color=good" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Send Slack reminder
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "DR Drill Reminder: ${{ steps.content.outputs.urgency }}",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "DR Drill Reminder - ${{ steps.content.outputs.urgency }}"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Drill Type:*\n${{ needs.check-schedule.outputs.drill_type }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Scheduled Date:*\n${{ needs.check-schedule.outputs.drill_date }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Duration:*\n${{ steps.content.outputs.duration }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Participants:*\n${{ steps.content.outputs.participants }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Focus:* ${{ steps.content.outputs.focus }}"
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Preparation Checklist:*\n- [ ] Review DR runbook\n- [ ] Confirm participant availability\n- [ ] Verify DR infrastructure health\n- [ ] Prepare drill documentation\n- [ ] Notify stakeholders"
+                  }
+                },
+                {
+                  "type": "actions",
+                  "elements": [
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "View DR Checklist"
+                      },
+                      "url": "${{ github.server_url }}/${{ github.repository }}/blob/main/rideflow/docs/runbooks/dr-drill-checklist.md"
+                    },
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "View DR Runbook"
+                      },
+                      "url": "${{ github.server_url }}/${{ github.repository }}/blob/main/rideflow/docs/runbooks/disaster-recovery.md"
+                    }
+                  ]
+                }
+              ],
+              "attachments": [
+                {
+                  "color": "${{ steps.content.outputs.urgency_color }}"
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DR_WEBHOOK_URL }}
+        continue-on-error: true
+
+      - name: Send email reminder
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: 587
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "DR Drill Reminder: ${{ needs.check-schedule.outputs.drill_type }} - ${{ needs.check-schedule.outputs.drill_date }}"
+          to: dr-team@rideflow.io,platform-team@rideflow.io
+          from: dr-scheduler@rideflow.io
+          body: |
+            DR Drill Reminder
+            =================
+
+            Status: ${{ steps.content.outputs.urgency }}
+
+            Drill Details:
+            - Type: ${{ needs.check-schedule.outputs.drill_type }}
+            - Date: ${{ needs.check-schedule.outputs.drill_date }}
+            - Duration: ${{ steps.content.outputs.duration }}
+            - Participants: ${{ steps.content.outputs.participants }}
+            - Focus: ${{ steps.content.outputs.focus }}
+
+            Preparation Checklist:
+            [ ] Review DR runbook
+            [ ] Confirm participant availability
+            [ ] Verify DR infrastructure health
+            [ ] Prepare drill documentation
+            [ ] Notify stakeholders
+
+            Resources:
+            - DR Checklist: ${{ github.server_url }}/${{ github.repository }}/blob/main/rideflow/docs/runbooks/dr-drill-checklist.md
+            - DR Runbook: ${{ github.server_url }}/${{ github.repository }}/blob/main/rideflow/docs/runbooks/disaster-recovery.md
+
+            This is an automated reminder from the DR Drill Scheduler.
+        continue-on-error: true
+
+      - name: Create calendar event (Google Calendar API)
+        if: needs.check-schedule.outputs.days_until == '7'
+        run: |
+          # This would integrate with Google Calendar API
+          # For now, output event details for manual creation
+          cat << EOF
+          Calendar Event Details:
+          =======================
+          Title: DR Drill - ${{ needs.check-schedule.outputs.drill_type }}
+          Date: ${{ needs.check-schedule.outputs.drill_date }}
+          Duration: ${{ steps.content.outputs.duration }}
+          Attendees: ${{ steps.content.outputs.participants }}
+          Description: ${{ steps.content.outputs.focus }}
+
+          Add to calendar:
+          - Google Calendar
+          - Outlook
+          - iCal
+          EOF
+
+  # ===========================================
+  # MARK DRILL COMPLETE
+  # ===========================================
+  mark-complete:
+    if: inputs.action == 'mark-complete'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DR_METRICS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Record drill completion
+        run: |
+          DRILL_DATE=$(date +%Y-%m-%d)
+          DRILL_TYPE="${{ inputs.drill_type }}"
+          DRILL_RESULT="${{ inputs.drill_result }}"
+          DRILL_NOTES="${{ inputs.drill_notes }}"
+
+          # Create drill record
+          cat > drill-record.json << EOF
+          {
+            "date": "$DRILL_DATE",
+            "type": "$DRILL_TYPE",
+            "result": "$DRILL_RESULT",
+            "notes": "$DRILL_NOTES",
+            "recorded_by": "${{ github.actor }}",
+            "workflow_run": "${{ github.run_id }}"
+          }
+          EOF
+
+          # Upload to S3
+          aws s3 cp drill-record.json \
+            "s3://${{ env.DRILL_TRACKING_BUCKET }}/drills/${DRILL_DATE}-${DRILL_TYPE}.json"
+
+          # Update last drill file
+          aws s3 cp drill-record.json \
+            "s3://${{ env.DRILL_TRACKING_BUCKET }}/last-drill.json"
+
+      - name: Publish CloudWatch metrics
+        run: |
+          DRILL_TYPE="${{ inputs.drill_type }}"
+          DRILL_RESULT="${{ inputs.drill_result }}"
+
+          # Publish drill completion metric
+          aws cloudwatch put-metric-data \
+            --namespace "${{ env.DR_METRICS_NAMESPACE }}" \
+            --metric-name "DrillCompleted" \
+            --dimensions DrillType="$DRILL_TYPE" \
+            --value 1 \
+            --unit Count
+
+          # Publish pass/fail metric
+          if [ "$DRILL_RESULT" == "pass" ]; then
+            aws cloudwatch put-metric-data \
+              --namespace "${{ env.DR_METRICS_NAMESPACE }}" \
+              --metric-name "DrillPassed" \
+              --value 1 \
+              --unit Count
+          else
+            aws cloudwatch put-metric-data \
+              --namespace "${{ env.DR_METRICS_NAMESPACE }}" \
+              --metric-name "DrillFailed" \
+              --value 1 \
+              --unit Count
+          fi
+
+          # Reset days since last drill
+          aws cloudwatch put-metric-data \
+            --namespace "${{ env.DR_METRICS_NAMESPACE }}" \
+            --metric-name "DaysSinceLastDrill" \
+            --value 0 \
+            --unit Count
+
+      - name: Send completion notification
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "DR Drill Completed: ${{ inputs.drill_type }}",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "DR Drill Completed"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Type:*\n${{ inputs.drill_type }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Result:*\n${{ inputs.drill_result == 'pass' && ':white_check_mark: PASS' || ':x: FAIL' }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Notes:*\n${{ inputs.drill_notes || 'No notes provided' }}"
+                  }
+                },
+                {
+                  "type": "context",
+                  "elements": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "Recorded by: ${{ github.actor }}"
+                    }
+                  ]
+                }
+              ],
+              "attachments": [
+                {
+                  "color": "${{ inputs.drill_result == 'pass' && 'good' || 'danger' }}"
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DR_WEBHOOK_URL }}
+        continue-on-error: true
+
+  # ===========================================
+  # GENERATE MONTHLY REPORT
+  # ===========================================
+  generate-report:
+    if: inputs.action == 'generate-report' || (github.event.schedule == '0 10 * * 1' && github.run_number % 4 == 0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DR_METRICS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Generate monthly report
+        run: |
+          REPORT_MONTH=$(date +%Y-%m)
+          REPORT_FILE="dr-report-${REPORT_MONTH}.md"
+
+          # Get drill data from S3
+          aws s3 sync "s3://${{ env.DRILL_TRACKING_BUCKET }}/drills/" ./drills/
+
+          # Count drills
+          TOTAL_DRILLS=$(ls -1 drills/${REPORT_MONTH}* 2>/dev/null | wc -l || echo 0)
+          PASSED_DRILLS=$(grep -l '"result": "pass"' drills/${REPORT_MONTH}* 2>/dev/null | wc -l || echo 0)
+          FAILED_DRILLS=$(grep -l '"result": "fail"' drills/${REPORT_MONTH}* 2>/dev/null | wc -l || echo 0)
+
+          # Generate report
+          cat > "$REPORT_FILE" << EOF
+          # DR Drill Monthly Report
+
+          ## Report Period: ${REPORT_MONTH}
+
+          ## Summary
+
+          | Metric | Value |
+          |--------|-------|
+          | Total Drills | $TOTAL_DRILLS |
+          | Passed | $PASSED_DRILLS |
+          | Failed | $FAILED_DRILLS |
+          | Success Rate | $([ $TOTAL_DRILLS -gt 0 ] && echo "scale=1; $PASSED_DRILLS * 100 / $TOTAL_DRILLS" | bc || echo 0)% |
+
+          ## Drill Details
+
+          EOF
+
+          # Add drill details
+          for drill_file in drills/${REPORT_MONTH}*; do
+            if [ -f "$drill_file" ]; then
+              DATE=$(jq -r '.date' "$drill_file")
+              TYPE=$(jq -r '.type' "$drill_file")
+              RESULT=$(jq -r '.result' "$drill_file")
+              NOTES=$(jq -r '.notes' "$drill_file")
+
+              echo "### $DATE - $TYPE" >> "$REPORT_FILE"
+              echo "" >> "$REPORT_FILE"
+              echo "- **Result**: $RESULT" >> "$REPORT_FILE"
+              echo "- **Notes**: $NOTES" >> "$REPORT_FILE"
+              echo "" >> "$REPORT_FILE"
+            fi
+          done
+
+          # Add recommendations
+          cat >> "$REPORT_FILE" << EOF
+
+          ## Recommendations
+
+          Based on this month's drills:
+
+          1. Continue monthly drill schedule as per SRE-002
+          2. Address any failed drill root causes
+          3. Update runbooks based on lessons learned
+          4. Review and update contact information
+
+          ## Next Month's Schedule
+
+          Refer to the DR Drill Calendar in the runbook.
+
+          ---
+
+          *Generated automatically by DR Drill Scheduler*
+          EOF
+
+          echo "Report generated: $REPORT_FILE"
+          cat "$REPORT_FILE"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dr-monthly-report
+          path: dr-report-*.md
+          retention-days: 365
+
+  # ===========================================
+  # UPDATE OVERDUE METRICS
+  # ===========================================
+  update-overdue-metrics:
+    if: github.event.schedule == '0 9 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DR_METRICS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update days since last drill metric
+        run: |
+          # Get last drill date from S3
+          LAST_DRILL=$(aws s3 cp "s3://${{ env.DRILL_TRACKING_BUCKET }}/last-drill.json" - 2>/dev/null || echo '{"date":"1970-01-01"}')
+          LAST_DRILL_DATE=$(echo "$LAST_DRILL" | jq -r '.date')
+
+          # Calculate days since
+          if [ "$LAST_DRILL_DATE" != "null" ] && [ "$LAST_DRILL_DATE" != "1970-01-01" ]; then
+            LAST_EPOCH=$(date -d "$LAST_DRILL_DATE" +%s)
+            TODAY_EPOCH=$(date +%s)
+            DAYS_SINCE=$(( (TODAY_EPOCH - LAST_EPOCH) / 86400 ))
+          else
+            DAYS_SINCE=999
+          fi
+
+          # Publish metric
+          aws cloudwatch put-metric-data \
+            --namespace "${{ env.DR_METRICS_NAMESPACE }}" \
+            --metric-name "DaysSinceLastDrill" \
+            --value "$DAYS_SINCE" \
+            --unit Count
+
+          echo "Days since last drill: $DAYS_SINCE"
+
+          # Alert if overdue
+          if [ $DAYS_SINCE -gt 45 ]; then
+            echo "::warning::DR drill is overdue by $(($DAYS_SINCE - 30)) days!"
+          fi

@@ -1,0 +1,670 @@
+openapi: 3.1.0
+info:
+  title: RideFlow Onboarding Service API
+  version: 1.0.0
+  description: |
+    Manages the signup-to-first-ride onboarding flow including user registration,
+    email verification, tenant creation, trial activation, workspace setup, and
+    completion tracking.
+
+servers:
+  - url: http://localhost:3012/api/v1
+    description: Local development
+  - url: https://api-staging.rideflow.io/api/v1
+    description: Staging
+  - url: https://api.rideflow.io/api/v1
+    description: Production
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Signup
+    description: User registration and email verification
+  - name: Tenant Setup
+    description: Tenant creation and trial activation
+  - name: Configuration
+    description: Workspace setup wizard
+  - name: Progress
+    description: Onboarding progress tracking
+
+paths:
+  /onboarding/signup:
+    post:
+      operationId: startSignup
+      summary: Start the signup flow
+      description: Registers a new user via auth-service and initializes onboarding state.
+      tags: [Signup]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupRequest"
+            example:
+              email: jane@acme.com
+              password: SecureP@ss123
+              name: Jane Smith
+      responses:
+        "201":
+          description: Signup initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignupResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/verify-email:
+    post:
+      operationId: verifyEmail
+      summary: Verify user email address
+      tags: [Signup]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+            example:
+              userId: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+              token: eyJhbGciOiJIUzI1NiJ9...
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/create-tenant:
+    post:
+      operationId: createTenantForUser
+      summary: Create a tenant workspace
+      description: Creates a new tenant for the user. Requires email to be verified first.
+      tags: [Tenant Setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTenantRequest"
+            example:
+              userId: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+              tenantName: Acme Rides
+              slug: acme-rides
+              plan: growth
+      responses:
+        "201":
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantCreatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/start-trial:
+    post:
+      operationId: startTrial
+      summary: Start a trial subscription
+      description: Initiates a Stripe trial subscription for the tenant.
+      tags: [Tenant Setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTrialRequest"
+            example:
+              tenantId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+              userId: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+      responses:
+        "200":
+          description: Trial started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/progress:
+    get:
+      operationId: getOnboardingProgress
+      summary: Get onboarding progress
+      description: Returns the current onboarding progress for the specified user.
+      tags: [Progress]
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+      responses:
+        "200":
+          description: Onboarding progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/setup:
+    post:
+      operationId: setupWizard
+      summary: Configure tenant workspace
+      description: |
+        Applies brand, payment gateway, and initial driver settings.
+        Automatically marks the corresponding onboarding steps as complete
+        when userId is provided alongside the relevant fields.
+      tags: [Configuration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupWizardRequest"
+            example:
+              tenantId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+              userId: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+              brandName: Acme Rides
+              brandColor: "#3B82F6"
+              logoUrl: https://cdn.acme.com/logo.png
+              paymentGateway: stripe
+              firstDriverEmail: driver1@acme.com
+      responses:
+        "200":
+          description: Setup completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                success: true
+                data:
+                  message: Setup completed
+                error: null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /onboarding/complete:
+    post:
+      operationId: completeOnboarding
+      summary: Mark onboarding as complete
+      description: Marks the FIRST_RIDE step as complete, finalizing the onboarding flow.
+      tags: [Progress]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteOnboardingRequest"
+            example:
+              userId: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+      responses:
+        "200":
+          description: Onboarding completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Tenant API key
+
+  schemas:
+    OnboardingStep:
+      type: string
+      enum:
+        - EMAIL_VERIFY
+        - CREATE_TENANT
+        - START_TRIAL
+        - CONFIGURE_BRAND
+        - ADD_PAYMENT
+        - INVITE_DRIVER
+        - FIRST_RIDE
+
+    SignupRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+          example: jane@acme.com
+        password:
+          type: string
+          minLength: 8
+          format: password
+          example: SecureP@ss123
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Jane Smith
+
+    VerifyEmailRequest:
+      type: object
+      required: [userId, token]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        token:
+          type: string
+          minLength: 1
+          description: Email verification token
+          example: eyJhbGciOiJIUzI1NiJ9...
+
+    CreateTenantRequest:
+      type: object
+      required: [userId, tenantName, slug, plan]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        tenantName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Acme Rides
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: acme-rides
+        plan:
+          type: string
+          enum: [starter, growth, enterprise]
+          example: growth
+
+    StartTrialRequest:
+      type: object
+      required: [tenantId, userId]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+
+    SetupWizardRequest:
+      type: object
+      required: [tenantId]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        userId:
+          type: string
+          format: uuid
+          description: Required to auto-mark onboarding steps as complete
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        brandName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Acme Rides
+        brandColor:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          example: "#3B82F6"
+        logoUrl:
+          type: string
+          format: uri
+          example: https://cdn.acme.com/logo.png
+        paymentGateway:
+          type: string
+          enum: [stripe, paypal, paystack, flutterwave]
+          example: stripe
+        firstDriverEmail:
+          type: string
+          format: email
+          example: driver1@acme.com
+
+    CompleteOnboardingRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+
+    OnboardingProgress:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        tenantId:
+          type: string
+          format: uuid
+          nullable: true
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        currentStep:
+          $ref: "#/components/schemas/OnboardingStep"
+        completedSteps:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnboardingStep"
+          example: [EMAIL_VERIFY, CREATE_TENANT, START_TRIAL]
+        totalSteps:
+          type: integer
+          example: 7
+        percentComplete:
+          type: number
+          format: float
+          example: 42.86
+        isComplete:
+          type: boolean
+          example: false
+
+    SignupResult:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        email:
+          type: string
+          format: email
+          example: jane@acme.com
+        verificationEmailSent:
+          type: boolean
+          example: true
+
+    TenantCreatedResult:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        tenantName:
+          type: string
+          example: Acme Rides
+        slug:
+          type: string
+          example: acme-rides
+        plan:
+          type: string
+          example: growth
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          example: Invalid input
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: email
+              message:
+                type: string
+                example: Valid email required
+
+    SignupResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/SignupResult"
+        error:
+          nullable: true
+          example: null
+
+    ProgressResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/OnboardingProgress"
+        error:
+          nullable: true
+          example: null
+
+    TenantCreatedResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/TenantCreatedResult"
+        error:
+          nullable: true
+          example: null
+
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+              example: Setup completed
+        error:
+          nullable: true
+          example: null
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          nullable: true
+          example: null
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: VALIDATION_FAILED
+              message: Invalid input
+              details:
+                - field: email
+                  message: Valid email required
+
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: USER_NOT_FOUND
+              message: User not found
+
+    Conflict:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: CONFLICT
+              message: User with this email already exists
+
+    UnprocessableEntity:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: EMAIL_NOT_VERIFIED
+              message: Email must be verified before creating a tenant
+
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: RATE_LIMITED
+              message: Too many requests
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred

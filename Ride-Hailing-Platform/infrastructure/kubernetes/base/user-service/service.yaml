@@ -1,0 +1,22 @@
+# ===========================================
+# User Service - ClusterIP Service
+# ===========================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: rideflow
+  labels:
+    app: user-service
+    app.kubernetes.io/name: user-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3002
+      targetPort: 3002
+      protocol: TCP
+      name: http
+  selector:
+    app: user-service

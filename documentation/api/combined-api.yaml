@@ -1,0 +1,1073 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Platform API
+  description: |
+    # RideFlow Ride-Hailing Platform API
+
+    Complete API documentation for the RideFlow ride-hailing platform.
+
+    ## Overview
+
+    RideFlow is a comprehensive ride-hailing platform with 19 microservices powering
+    various aspects of the platform including authentication, ride management,
+    payments, driver operations, and more.
+
+    ## Architecture
+
+    The platform follows a microservices architecture with the following services:
+
+    ### Core Services
+    - **Auth Service** - Authentication and authorization
+    - **User Service** - User profile and preferences management
+    - **Driver Service** - Driver management and operations
+    - **Ride Service** - Ride lifecycle management
+
+    ### Operations Services
+    - **Matching Service** - Driver-rider matching algorithms
+    - **Pricing Service** - Fare calculation and surge pricing
+    - **Payment Service** - Payment processing and wallets
+    - **Notification Service** - Push, SMS, and email notifications
+
+    ### Platform Services
+    - **Safety Service** - Emergency SOS and safety features
+    - **Admin Service** - Administrative operations
+    - **Loyalty Service** - Rewards and loyalty program
+    - **Subscription Service** - Driver subscription plans
+    - **Analytics Service** - Business intelligence and reporting
+
+    ### Advanced Services
+    - **AI Service** - ML-powered predictions and recommendations
+    - **Maps Service** - Multi-provider mapping and routing
+    - **Pooling Service** - Ride pooling and shared rides
+    - **Negotiation Service** - Fare negotiation system
+    - **Sustainability Service** - Green initiatives and EV support
+    - **Driver Finance Service** - Driver financial management
+
+    ## Authentication
+
+    All API endpoints (except health checks and public endpoints) require authentication
+    using JWT Bearer tokens.
+
+    ```
+    Authorization: Bearer <your-jwt-token>
+    ```
+
+    Tokens are obtained via the Auth Service login endpoints.
+
+    ## Base URLs
+
+    | Environment | Base URL |
+    |-------------|----------|
+    | Production | https://api.rideflow.io |
+    | Staging | https://staging-api.rideflow.io |
+    | Development | http://localhost:{port} |
+
+    ## Rate Limiting
+
+    API requests are rate limited to prevent abuse:
+    - Standard endpoints: 100 requests/minute
+    - Authentication endpoints: 10 requests/minute
+    - Search endpoints: 30 requests/minute
+
+    ## Error Handling
+
+    All services return errors in a consistent format:
+
+    ```json
+    {
+      "success": false,
+      "error": "Error message",
+      "details": [...]
+    }
+    ```
+
+    ## Versioning
+
+    All APIs are versioned via URL path (e.g., `/api/v1/...`).
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+  license:
+    name: Proprietary
+    url: https://rideflow.io/terms
+
+servers:
+  - url: https://api.rideflow.io
+    description: Production server
+  - url: https://staging-api.rideflow.io
+    description: Staging server
+
+tags:
+  - name: Auth
+    description: |
+      Authentication and authorization endpoints.
+      [Full Spec](./auth-service.yaml)
+    externalDocs:
+      description: Auth Service API
+      url: ./auth-service.yaml
+
+  - name: Users
+    description: |
+      User profile and preferences management.
+      [Full Spec](./user-service.yaml)
+    externalDocs:
+      description: User Service API
+      url: ./user-service.yaml
+
+  - name: Drivers
+    description: |
+      Driver management and operations.
+      [Full Spec](./driver-service.yaml)
+    externalDocs:
+      description: Driver Service API
+      url: ./driver-service.yaml
+
+  - name: Rides
+    description: |
+      Ride lifecycle management.
+      [Full Spec](./ride-service.yaml)
+    externalDocs:
+      description: Ride Service API
+      url: ./ride-service.yaml
+
+  - name: Matching
+    description: |
+      Driver-rider matching algorithms.
+      [Full Spec](./matching-service.yaml)
+    externalDocs:
+      description: Matching Service API
+      url: ./matching-service.yaml
+
+  - name: Pricing
+    description: |
+      Fare calculation and surge pricing.
+      [Full Spec](./pricing-service.yaml)
+    externalDocs:
+      description: Pricing Service API
+      url: ./pricing-service.yaml
+
+  - name: Payments
+    description: |
+      Payment processing and wallets.
+      [Full Spec](./payment-service.yaml)
+    externalDocs:
+      description: Payment Service API
+      url: ./payment-service.yaml
+
+  - name: Notifications
+    description: |
+      Push, SMS, and email notifications.
+      [Full Spec](./notification-service.yaml)
+    externalDocs:
+      description: Notification Service API
+      url: ./notification-service.yaml
+
+  - name: Safety
+    description: |
+      Emergency SOS and safety features.
+      [Full Spec](./safety-service.yaml)
+    externalDocs:
+      description: Safety Service API
+      url: ./safety-service.yaml
+
+  - name: Admin
+    description: |
+      Administrative operations.
+      [Full Spec](./admin-service.yaml)
+    externalDocs:
+      description: Admin Service API
+      url: ./admin-service.yaml
+
+  - name: Loyalty
+    description: |
+      Rewards and loyalty program.
+      [Full Spec](./loyalty-service.yaml)
+    externalDocs:
+      description: Loyalty Service API
+      url: ./loyalty-service.yaml
+
+  - name: Subscriptions
+    description: |
+      Driver subscription plans.
+      [Full Spec](./subscription-service.yaml)
+    externalDocs:
+      description: Subscription Service API
+      url: ./subscription-service.yaml
+
+  - name: Analytics
+    description: |
+      Business intelligence and reporting.
+      [Full Spec](./analytics-service.yaml)
+    externalDocs:
+      description: Analytics Service API
+      url: ./analytics-service.yaml
+
+  - name: AI
+    description: |
+      ML-powered predictions and recommendations.
+      [Full Spec](./ai-service.yaml)
+    externalDocs:
+      description: AI Service API
+      url: ./ai-service.yaml
+
+  - name: Maps
+    description: |
+      Multi-provider mapping and routing.
+      [Full Spec](./maps-service.yaml)
+    externalDocs:
+      description: Maps Service API
+      url: ./maps-service.yaml
+
+  - name: Pooling
+    description: |
+      Ride pooling and shared rides.
+      [Full Spec](./pooling-service.yaml)
+    externalDocs:
+      description: Pooling Service API
+      url: ./pooling-service.yaml
+
+  - name: Negotiation
+    description: |
+      Fare negotiation system.
+      [Full Spec](./negotiation-service.yaml)
+    externalDocs:
+      description: Negotiation Service API
+      url: ./negotiation-service.yaml
+
+  - name: Sustainability
+    description: |
+      Green initiatives and EV support.
+      [Full Spec](./sustainability-service.yaml)
+    externalDocs:
+      description: Sustainability Service API
+      url: ./sustainability-service.yaml
+
+  - name: Driver Finance
+    description: |
+      Driver financial management.
+      [Full Spec](./driver-finance-service.yaml)
+    externalDocs:
+      description: Driver Finance Service API
+      url: ./driver-finance-service.yaml
+
+paths:
+  # ============================================
+  # AUTH SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register new user
+      operationId: register
+      externalDocs:
+        url: ./auth-service.yaml#/paths/~1register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with credentials
+      operationId: login
+      externalDocs:
+        url: ./auth-service.yaml#/paths/~1login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================
+  # USER SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/users/profile:
+    get:
+      tags: [Users]
+      summary: Get user profile
+      operationId: getUserProfile
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./user-service.yaml#/paths/~1profile
+      responses:
+        '200':
+          description: User profile
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================
+  # DRIVER SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/drivers/profile:
+    get:
+      tags: [Drivers]
+      summary: Get driver profile
+      operationId: getDriverProfile
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./driver-service.yaml#/paths/~1profile
+      responses:
+        '200':
+          description: Driver profile
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/drivers/location:
+    put:
+      tags: [Drivers]
+      summary: Update driver location
+      operationId: updateDriverLocation
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./driver-service.yaml#/paths/~1location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationUpdate'
+      responses:
+        '200':
+          description: Location updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================
+  # RIDE SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/rides:
+    post:
+      tags: [Rides]
+      summary: Create ride request
+      operationId: createRide
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./ride-service.yaml#/paths/~1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRideRequest'
+      responses:
+        '201':
+          description: Ride created
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/rides/{rideId}:
+    get:
+      tags: [Rides]
+      summary: Get ride details
+      operationId: getRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: rideId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      externalDocs:
+        url: ./ride-service.yaml#/paths/~1{rideId}
+      responses:
+        '200':
+          description: Ride details
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================
+  # MATCHING SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/matching/find:
+    post:
+      tags: [Matching]
+      summary: Find nearby drivers
+      operationId: findDrivers
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./matching-service.yaml#/paths/~1find
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindDriversRequest'
+      responses:
+        '200':
+          description: Available drivers
+
+  # ============================================
+  # PRICING SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/pricing/estimate:
+    post:
+      tags: [Pricing]
+      summary: Get fare estimate
+      operationId: getFareEstimate
+      externalDocs:
+        url: ./pricing-service.yaml#/paths/~1estimate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareEstimateRequest'
+      responses:
+        '200':
+          description: Fare estimate
+
+  # ============================================
+  # PAYMENT SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/payments/methods:
+    get:
+      tags: [Payments]
+      summary: Get payment methods
+      operationId: getPaymentMethods
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./payment-service.yaml#/paths/~1methods
+      responses:
+        '200':
+          description: Payment methods list
+
+  /api/v1/payments/process:
+    post:
+      tags: [Payments]
+      summary: Process payment
+      operationId: processPayment
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./payment-service.yaml#/paths/~1process
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessPaymentRequest'
+      responses:
+        '200':
+          description: Payment processed
+
+  # ============================================
+  # NOTIFICATION SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Get user notifications
+      operationId: getNotifications
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./notification-service.yaml#/paths/~1
+      responses:
+        '200':
+          description: Notifications list
+
+  # ============================================
+  # SAFETY SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/safety/sos:
+    post:
+      tags: [Safety]
+      summary: Trigger emergency SOS
+      operationId: triggerSOS
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./safety-service.yaml#/paths/~1sos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SOSRequest'
+      responses:
+        '201':
+          description: SOS alert created
+
+  # ============================================
+  # ADMIN SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/admin/dashboard:
+    get:
+      tags: [Admin]
+      summary: Get admin dashboard
+      operationId: getAdminDashboard
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./admin-service.yaml#/paths/~1dashboard
+      responses:
+        '200':
+          description: Dashboard data
+
+  # ============================================
+  # LOYALTY SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/loyalty/balance:
+    get:
+      tags: [Loyalty]
+      summary: Get loyalty points balance
+      operationId: getLoyaltyBalance
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./loyalty-service.yaml#/paths/~1balance
+      responses:
+        '200':
+          description: Points balance
+
+  # ============================================
+  # SUBSCRIPTION SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/subscriptions/plans:
+    get:
+      tags: [Subscriptions]
+      summary: Get available subscription plans
+      operationId: getSubscriptionPlans
+      externalDocs:
+        url: ./subscription-service.yaml#/paths/~1plans
+      responses:
+        '200':
+          description: Subscription plans
+
+  # ============================================
+  # ANALYTICS SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/analytics/dashboard:
+    get:
+      tags: [Analytics]
+      summary: Get analytics dashboard
+      operationId: getAnalyticsDashboard
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./analytics-service.yaml#/paths/~1dashboard
+      responses:
+        '200':
+          description: Analytics dashboard
+
+  # ============================================
+  # AI SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/ai/predictions/demand:
+    get:
+      tags: [AI]
+      summary: Get demand prediction
+      operationId: getDemandPrediction
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+      externalDocs:
+        url: ./ai-service.yaml#/paths/~1predictions~1demand
+      responses:
+        '200':
+          description: Demand prediction
+
+  /api/v1/ai/predictions/eta:
+    get:
+      tags: [AI]
+      summary: Get ETA prediction
+      operationId: getETAPrediction
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./ai-service.yaml#/paths/~1predictions~1eta
+      responses:
+        '200':
+          description: ETA prediction
+
+  # ============================================
+  # MAPS SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/maps/route:
+    post:
+      tags: [Maps]
+      summary: Get route directions
+      operationId: getRoute
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./maps-service.yaml#/paths/~1route
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteRequest'
+      responses:
+        '200':
+          description: Route directions
+
+  /api/v1/maps/geocode:
+    post:
+      tags: [Maps]
+      summary: Geocode address
+      operationId: geocode
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./maps-service.yaml#/paths/~1geocode
+      responses:
+        '200':
+          description: Geocoding results
+
+  # ============================================
+  # POOLING SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/pool/request:
+    post:
+      tags: [Pooling]
+      summary: Create pool ride request
+      operationId: createPoolRequest
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./pooling-service.yaml#/paths/~1request
+      responses:
+        '201':
+          description: Pool request created
+
+  /api/v1/pool/estimate:
+    post:
+      tags: [Pooling]
+      summary: Get pool fare estimate
+      operationId: getPoolEstimate
+      externalDocs:
+        url: ./pooling-service.yaml#/paths/~1estimate
+      responses:
+        '200':
+          description: Pool fare estimate
+
+  # ============================================
+  # NEGOTIATION SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/negotiations:
+    post:
+      tags: [Negotiation]
+      summary: Create negotiation
+      operationId: createNegotiation
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./negotiation-service.yaml#/paths/~1
+      responses:
+        '201':
+          description: Negotiation created
+
+  /api/v1/negotiations/fare-suggestion:
+    post:
+      tags: [Negotiation]
+      summary: Get fare suggestion
+      operationId: getFareSuggestion
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./negotiation-service.yaml#/paths/~1fare-suggestion
+      responses:
+        '200':
+          description: Fare suggestion
+
+  # ============================================
+  # SUSTAINABILITY SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/sustainability/carbon/footprint:
+    get:
+      tags: [Sustainability]
+      summary: Get carbon footprint
+      operationId: getCarbonFootprint
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./sustainability-service.yaml#/paths/~1carbon~1footprint
+      responses:
+        '200':
+          description: Carbon footprint data
+
+  /api/v1/sustainability/charging-stations:
+    get:
+      tags: [Sustainability]
+      summary: Find charging stations
+      operationId: findChargingStations
+      externalDocs:
+        url: ./sustainability-service.yaml#/paths/~1charging-stations
+      responses:
+        '200':
+          description: Charging stations list
+
+  # ============================================
+  # DRIVER FINANCE SERVICE ENDPOINTS
+  # ============================================
+  /api/v1/finance/wallet:
+    get:
+      tags: [Driver Finance]
+      summary: Get wallet balance
+      operationId: getWalletBalance
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./driver-finance-service.yaml#/paths/~1wallet
+      responses:
+        '200':
+          description: Wallet balance
+
+  /api/v1/finance/dashboard:
+    get:
+      tags: [Driver Finance]
+      summary: Get earnings dashboard
+      operationId: getEarningsDashboard
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./driver-finance-service.yaml#/paths/~1dashboard
+      responses:
+        '200':
+          description: Earnings dashboard
+
+  /api/v1/finance/instant-pay:
+    post:
+      tags: [Driver Finance]
+      summary: Request instant cashout
+      operationId: requestInstantPay
+      security:
+        - BearerAuth: []
+      externalDocs:
+        url: ./driver-finance-service.yaml#/paths/~1instant-pay
+      responses:
+        '200':
+          description: Instant pay processed
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from Auth Service
+
+  schemas:
+    # Common schemas used across services
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        address:
+          type: string
+
+    RegisterRequest:
+      type: object
+      required: [email, password, phone]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        phone:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    LocationUpdate:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        heading:
+          type: number
+        speed:
+          type: number
+
+    CreateRideRequest:
+      type: object
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl]
+        scheduledTime:
+          type: string
+          format: date-time
+
+    FindDriversRequest:
+      type: object
+      required: [pickup]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+        radius:
+          type: number
+
+    FareEstimateRequest:
+      type: object
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+
+    ProcessPaymentRequest:
+      type: object
+      required: [rideId, amount, paymentMethodId]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        paymentMethodId:
+          type: string
+        tip:
+          type: number
+
+    SOSRequest:
+      type: object
+      required: [location]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        location:
+          $ref: '#/components/schemas/Location'
+        message:
+          type: string
+
+    RouteRequest:
+      type: object
+      required: [origin, destination]
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        waypoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Access denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+# Service Index
+x-service-index:
+  - name: Auth Service
+    port: 3001
+    spec: ./auth-service.yaml
+    basePath: /api/v1/auth
+    description: Authentication and authorization
+
+  - name: User Service
+    port: 3002
+    spec: ./user-service.yaml
+    basePath: /api/v1/users
+    description: User profile and preferences
+
+  - name: Driver Service
+    port: 3003
+    spec: ./driver-service.yaml
+    basePath: /api/v1/drivers
+    description: Driver management
+
+  - name: Ride Service
+    port: 3004
+    spec: ./ride-service.yaml
+    basePath: /api/v1/rides
+    description: Ride lifecycle
+
+  - name: Matching Service
+    port: 3005
+    spec: ./matching-service.yaml
+    basePath: /api/v1/matching
+    description: Driver-rider matching
+
+  - name: Pricing Service
+    port: 3006
+    spec: ./pricing-service.yaml
+    basePath: /api/v1/pricing
+    description: Fare calculation
+
+  - name: Payment Service
+    port: 3007
+    spec: ./payment-service.yaml
+    basePath: /api/v1/payments
+    description: Payment processing
+
+  - name: Notification Service
+    port: 3008
+    spec: ./notification-service.yaml
+    basePath: /api/v1/notifications
+    description: Notifications
+
+  - name: Safety Service
+    port: 3010
+    spec: ./safety-service.yaml
+    basePath: /api/v1/safety
+    description: Safety and SOS
+
+  - name: Admin Service
+    port: 3011
+    spec: ./admin-service.yaml
+    basePath: /api/v1/admin
+    description: Administration
+
+  - name: Loyalty Service
+    port: 3012
+    spec: ./loyalty-service.yaml
+    basePath: /api/v1/loyalty
+    description: Loyalty program
+
+  - name: Subscription Service
+    port: 3013
+    spec: ./subscription-service.yaml
+    basePath: /api/v1/subscriptions
+    description: Subscriptions
+
+  - name: Analytics Service
+    port: 3009
+    spec: ./analytics-service.yaml
+    basePath: /api/v1/analytics
+    description: Analytics
+
+  - name: AI Service
+    port: 3014
+    spec: ./ai-service.yaml
+    basePath: /api/v1/ai
+    description: AI predictions
+
+  - name: Maps Service
+    port: 3015
+    spec: ./maps-service.yaml
+    basePath: /api/v1/maps
+    description: Mapping
+
+  - name: Pooling Service
+    port: 3016
+    spec: ./pooling-service.yaml
+    basePath: /api/v1/pool
+    description: Ride pooling
+
+  - name: Negotiation Service
+    port: 3017
+    spec: ./negotiation-service.yaml
+    basePath: /api/v1/negotiations
+    description: Fare negotiation
+
+  - name: Sustainability Service
+    port: 3019
+    spec: ./sustainability-service.yaml
+    basePath: /api/v1/sustainability
+    description: Sustainability
+
+  - name: Driver Finance Service
+    port: 3018
+    spec: ./driver-finance-service.yaml
+    basePath: /api/v1/finance
+    description: Driver finance

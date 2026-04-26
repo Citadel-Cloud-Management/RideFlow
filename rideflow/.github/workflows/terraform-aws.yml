@@ -1,0 +1,354 @@
+# ===========================================
+# Terraform AWS Infrastructure Pipeline
+# With Cost Estimation & Policy Enforcement
+# ===========================================
+
+name: Terraform AWS
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'infrastructure/terraform-aws/**'
+  pull_request:
+    paths:
+      - 'infrastructure/terraform-aws/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      action:
+        description: 'Terraform action'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  TF_VERSION: '1.6.0'
+  AWS_REGION: 'us-east-1'
+
+jobs:
+  # ===========================================
+  # DETECT CHANGES
+  # ===========================================
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      environments: ${{ steps.changes.outputs.environments }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect environment changes
+        id: changes
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo 'environments=["${{ inputs.environment }}"]' >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo 'environments=["staging", "prod"]' >> $GITHUB_OUTPUT
+          else
+            echo 'environments=["dev"]' >> $GITHUB_OUTPUT
+          fi
+
+  # ===========================================
+  # TERRAFORM PLAN WITH COST ESTIMATION
+  # ===========================================
+  terraform-plan:
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs.detect-changes.outputs.environments) }}
+
+    env:
+      TF_WORKSPACE: ${{ matrix.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[format('AWS_{0}_ROLE_ARN', matrix.environment)] }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        working-directory: infrastructure/terraform-aws
+        run: |
+          terraform init \
+            -backend-config="key=env/${{ matrix.environment }}/terraform.tfstate"
+
+      - name: Terraform Validate
+        working-directory: infrastructure/terraform-aws
+        run: terraform validate
+
+      - name: Terraform Plan
+        id: plan
+        working-directory: infrastructure/terraform-aws
+        # SECURITY: Plan must succeed - blocking step for infrastructure review
+        run: |
+          terraform plan \
+            -var-file="environments/${{ matrix.environment }}/terraform.tfvars" \
+            -out=tfplan \
+            -no-color 2>&1 | tee plan_output.txt
+
+          # Save plan summary
+          echo "plan_summary<<EOF" >> $GITHUB_OUTPUT
+          tail -20 plan_output.txt >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Setup Infracost
+        if: github.event_name == 'pull_request'
+        uses: infracost/actions/setup@v3
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - name: Generate Infracost Report
+        if: github.event_name == 'pull_request'
+        working-directory: infrastructure/terraform-aws
+        run: |
+          infracost breakdown \
+            --path . \
+            --terraform-var-file="environments/${{ matrix.environment }}/terraform.tfvars" \
+            --format json \
+            --out-file /tmp/infracost-${{ matrix.environment }}.json
+
+      - name: Post Cost Comment
+        if: github.event_name == 'pull_request'
+        uses: infracost/actions/comment@v1
+        with:
+          path: /tmp/infracost-${{ matrix.environment }}.json
+          behavior: update
+
+      - name: Cost Policy Check
+        if: github.event_name == 'pull_request'
+        working-directory: infrastructure/terraform-aws
+        run: |
+          # Check if cost exceeds budget
+          COST=$(cat /tmp/infracost-${{ matrix.environment }}.json | jq -r '.totalMonthlyCost // 0')
+
+          case "${{ matrix.environment }}" in
+            dev)     MAX_COST=500 ;;
+            staging) MAX_COST=1500 ;;
+            prod)    MAX_COST=5000 ;;
+          esac
+
+          if (( $(echo "$COST > $MAX_COST" | bc -l) )); then
+            echo "::error::Monthly cost \$${COST} exceeds \$${MAX_COST} budget for ${{ matrix.environment }}"
+            exit 1
+          fi
+
+          echo "Cost check passed: \$${COST} is within \$${MAX_COST} budget"
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: infrastructure/terraform-aws/tfplan
+          retention-days: 5
+
+      - name: Plan Status
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+
+  # ===========================================
+  # TERRAFORM APPLY (DEV - Auto)
+  # ===========================================
+  terraform-apply-dev:
+    needs: terraform-plan
+    if: |
+      (github.ref == 'refs/heads/develop' ||
+       (github.event_name == 'workflow_dispatch' && inputs.environment == 'dev' && inputs.action == 'apply'))
+    runs-on: ubuntu-latest
+    environment: dev
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEV_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Download Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-dev
+          path: infrastructure/terraform-aws
+
+      - name: Terraform Init
+        working-directory: infrastructure/terraform-aws
+        run: |
+          terraform init \
+            -backend-config="key=env/dev/terraform.tfstate"
+
+      - name: Terraform Apply
+        working-directory: infrastructure/terraform-aws
+        run: terraform apply -auto-approve tfplan
+
+      - name: Post-Apply Verification
+        run: |
+          # Verify resources were created
+          aws eks describe-cluster --name rideflow-dev-cluster --query 'cluster.status' || true
+          aws rds describe-db-instances --query 'DBInstances[?DBInstanceIdentifier==`rideflow-dev-postgres`].DBInstanceStatus' || true
+
+  # ===========================================
+  # TERRAFORM APPLY (STAGING - Gated)
+  # ===========================================
+  terraform-apply-staging:
+    needs: terraform-plan
+    if: |
+      (github.ref == 'refs/heads/main' ||
+       (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging' && inputs.action == 'apply'))
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://app.staging.rideflow.io
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Download Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-staging
+          path: infrastructure/terraform-aws
+
+      - name: Terraform Init
+        working-directory: infrastructure/terraform-aws
+        run: |
+          terraform init \
+            -backend-config="key=env/staging/terraform.tfstate"
+
+      - name: Terraform Apply
+        working-directory: infrastructure/terraform-aws
+        run: terraform apply -auto-approve tfplan
+
+      - name: Post-Apply Verification
+        run: |
+          aws eks describe-cluster --name rideflow-staging-cluster --query 'cluster.status'
+          aws rds describe-db-instances --query 'DBInstances[?DBInstanceIdentifier==`rideflow-staging-postgres`].DBInstanceStatus'
+
+  # ===========================================
+  # TERRAFORM APPLY (PROD - Manual Approval)
+  # ===========================================
+  terraform-apply-prod:
+    needs: [terraform-plan, terraform-apply-staging]
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      inputs.environment == 'prod' &&
+      inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.rideflow.io
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PROD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Download Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-prod
+          path: infrastructure/terraform-aws
+
+      - name: Terraform Init
+        working-directory: infrastructure/terraform-aws
+        run: |
+          terraform init \
+            -backend-config="key=env/prod/terraform.tfstate"
+
+      - name: Terraform Apply
+        working-directory: infrastructure/terraform-aws
+        run: terraform apply -auto-approve tfplan
+
+      - name: Post-Apply Verification
+        run: |
+          aws eks describe-cluster --name rideflow-prod-cluster --query 'cluster.status'
+          aws rds describe-db-instances --query 'DBInstances[?DBInstanceIdentifier==`rideflow-prod-postgres`].DBInstanceStatus'
+
+      - name: Check for Cost Anomalies
+        run: |
+          aws ce get-cost-and-usage \
+            --time-period Start=$(date -d '1 day ago' +%Y-%m-%d),End=$(date +%Y-%m-%d) \
+            --granularity DAILY \
+            --metrics UnblendedCost \
+            --filter '{"Tags":{"Key":"Environment","Values":["prod"]}}'
+
+      - name: Notify Success
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Production infrastructure deployment successful",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Production Infrastructure*\n\nStatus: Deployed\nActor: ${{ github.actor }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

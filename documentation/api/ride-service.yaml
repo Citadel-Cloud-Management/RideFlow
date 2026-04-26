@@ -1,0 +1,861 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Ride Service API
+  description: |
+    Core ride management service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Ride request and booking
+    - Fare estimation
+    - Ride lifecycle management
+    - Real-time tracking
+    - Rating and feedback
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/rides
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/rides
+    description: Staging server
+  - url: http://localhost:3004/api/v1/rides
+    description: Local development
+
+tags:
+  - name: Rides
+    description: Ride management endpoints
+  - name: Rider
+    description: Rider-specific endpoints
+  - name: Driver
+    description: Driver-specific endpoints
+  - name: Admin
+    description: Administrative endpoints
+
+paths:
+  /estimate:
+    post:
+      tags: [Rides]
+      summary: Get fare estimates for a ride
+      operationId: getFareEstimate
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareEstimateRequest'
+      responses:
+        '200':
+          description: Fare estimates for all vehicle types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FareEstimate'
+
+  /:
+    post:
+      tags: [Rides]
+      summary: Create a new ride request
+      operationId: createRide
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRideRequest'
+      responses:
+        '201':
+          description: Ride created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /{rideId}:
+    get:
+      tags: [Rides]
+      summary: Get ride details
+      operationId: getRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Ride details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{rideId}/status:
+    get:
+      tags: [Rides]
+      summary: Get ride status
+      operationId: getRideStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Ride status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rideId:
+                    type: string
+                  status:
+                    $ref: '#/components/schemas/RideStatus'
+                  updatedAt:
+                    type: string
+                    format: date-time
+
+  /{rideId}/tracking:
+    get:
+      tags: [Rides]
+      summary: Get real-time tracking data
+      operationId: getTracking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Tracking data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingData'
+
+  /{rideId}/cancel:
+    post:
+      tags: [Rides]
+      summary: Cancel a ride
+      operationId: cancelRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Ride cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /{rideId}/rating:
+    post:
+      tags: [Rides]
+      summary: Rate a completed ride
+      operationId: rateRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+      responses:
+        '200':
+          description: Rating submitted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /rider/active:
+    get:
+      tags: [Rider]
+      summary: Get rider's active ride
+      operationId: getRiderActiveRide
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active ride or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /rider/history:
+    get:
+      tags: [Rider]
+      summary: Get rider's ride history
+      operationId: getRiderHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [completed, cancelled, all]
+      responses:
+        '200':
+          description: Ride history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRides'
+
+  /{rideId}/accept:
+    post:
+      tags: [Driver]
+      summary: Driver accepts a ride request
+      operationId: acceptRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Ride accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /{rideId}/decline:
+    post:
+      tags: [Driver]
+      summary: Driver declines a ride request
+      operationId: declineRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Ride declined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /{rideId}/arrived:
+    post:
+      tags: [Driver]
+      summary: Driver marks arrived at pickup
+      operationId: markArrived
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Arrival marked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /{rideId}/start:
+    post:
+      tags: [Driver]
+      summary: Driver starts the ride
+      operationId: startRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Ride started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /{rideId}/complete:
+    post:
+      tags: [Driver]
+      summary: Driver completes the ride
+      operationId: completeRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                actualDistance:
+                  type: number
+                  description: Actual distance in km
+                actualDuration:
+                  type: integer
+                  description: Actual duration in seconds
+      responses:
+        '200':
+          description: Ride completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /driver/active:
+    get:
+      tags: [Driver]
+      summary: Get driver's active ride
+      operationId: getDriverActiveRide
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active ride or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /driver/history:
+    get:
+      tags: [Driver]
+      summary: Get driver's ride history
+      operationId: getDriverHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Ride history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRides'
+
+  /{rideId}/location:
+    post:
+      tags: [Driver]
+      summary: Update driver location during ride
+      operationId: updateDriverLocation
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationUpdate'
+      responses:
+        '200':
+          description: Location updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /admin/list:
+    get:
+      tags: [Admin]
+      summary: List all rides (admin)
+      operationId: listRides
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RideStatus'
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: List of rides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRides'
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Get ride statistics (admin)
+      operationId: getRideStats
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Ride statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RideStats'
+
+  /admin/{rideId}/refund:
+    post:
+      tags: [Admin]
+      summary: Issue refund for a ride (admin)
+      operationId: issueRefund
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount:
+                  type: number
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Refund issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  refundId:
+                    type: string
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RideId:
+      name: rideId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    RideStatus:
+      type: string
+      enum:
+        - pending
+        - matching
+        - matched
+        - driver_en_route
+        - arrived
+        - in_progress
+        - completed
+        - cancelled
+
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        address:
+          type: string
+        placeId:
+          type: string
+
+    LocationUpdate:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        heading:
+          type: number
+        speed:
+          type: number
+        accuracy:
+          type: number
+
+    FareEstimateRequest:
+      type: object
+      required: [pickupLocation, dropoffLocation]
+      properties:
+        pickupLocation:
+          $ref: '#/components/schemas/Location'
+        dropoffLocation:
+          $ref: '#/components/schemas/Location'
+        scheduledAt:
+          type: string
+          format: date-time
+
+    FareEstimate:
+      type: object
+      properties:
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, wav, pool, bike]
+        displayName:
+          type: string
+        estimatedFare:
+          type: number
+        fareRange:
+          type: object
+          properties:
+            min:
+              type: number
+            max:
+              type: number
+        surgeMultiplier:
+          type: number
+        estimatedDurationMinutes:
+          type: integer
+        estimatedDistanceKm:
+          type: number
+        currencyCode:
+          type: string
+        eta:
+          type: integer
+          description: ETA in minutes
+
+    CreateRideRequest:
+      type: object
+      required: [pickupLocation, dropoffLocation, vehicleType]
+      properties:
+        pickupLocation:
+          $ref: '#/components/schemas/Location'
+        dropoffLocation:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, wav, pool, bike]
+        scheduledAt:
+          type: string
+          format: date-time
+        paymentMethodId:
+          type: string
+          format: uuid
+        stops:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/Location'
+        promoCode:
+          type: string
+        notes:
+          type: string
+          maxLength: 500
+
+    Ride:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RideStatus'
+        vehicleType:
+          type: string
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        stops:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        driver:
+          $ref: '#/components/schemas/DriverInfo'
+        vehicle:
+          $ref: '#/components/schemas/VehicleInfo'
+        fare:
+          $ref: '#/components/schemas/FareDetails'
+        eta:
+          type: integer
+          description: ETA in seconds
+        estimatedDuration:
+          type: integer
+        estimatedDistance:
+          type: number
+        actualDuration:
+          type: integer
+        actualDistance:
+          type: number
+        requestedAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+        arrivedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+        cancellationReason:
+          type: string
+        riderRating:
+          type: integer
+        driverRating:
+          type: integer
+
+    DriverInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        photoUrl:
+          type: string
+        rating:
+          type: number
+        totalTrips:
+          type: integer
+        phone:
+          type: string
+          description: Masked phone number
+
+    VehicleInfo:
+      type: object
+      properties:
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        licensePlate:
+          type: string
+        photoUrl:
+          type: string
+
+    FareDetails:
+      type: object
+      properties:
+        baseFare:
+          type: number
+        distanceFare:
+          type: number
+        timeFare:
+          type: number
+        surgeFare:
+          type: number
+        bookingFee:
+          type: number
+        tollFee:
+          type: number
+        tipAmount:
+          type: number
+        discountAmount:
+          type: number
+        totalFare:
+          type: number
+        currency:
+          type: string
+
+    TrackingData:
+      type: object
+      properties:
+        rideId:
+          type: string
+        driverLocation:
+          $ref: '#/components/schemas/Location'
+        eta:
+          type: integer
+        status:
+          $ref: '#/components/schemas/RideStatus'
+        route:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        lastUpdated:
+          type: string
+          format: date-time
+
+    PaginatedRides:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ride'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+
+    RatingRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        feedback:
+          type: string
+          maxLength: 500
+        tags:
+          type: array
+          items:
+            type: string
+
+    RideStats:
+      type: object
+      properties:
+        totalRides:
+          type: integer
+        completedRides:
+          type: integer
+        cancelledRides:
+          type: integer
+        averageFare:
+          type: number
+        totalRevenue:
+          type: number
+        averageRating:
+          type: number
+        averageDuration:
+          type: number
+        averageDistance:
+          type: number
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

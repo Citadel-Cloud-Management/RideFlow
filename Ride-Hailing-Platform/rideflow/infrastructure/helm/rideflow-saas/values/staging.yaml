@@ -1,0 +1,54 @@
+global:
+  environment: staging
+
+image:
+  tag: "staging-latest"
+
+tenantService:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  env:
+    NODE_ENV: staging
+    PORT: "3020"
+    LOG_LEVEL: debug
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 80
+
+billingService:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 384Mi
+  env:
+    NODE_ENV: staging
+    PORT: "3021"
+    LOG_LEVEL: debug
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 80
+
+ingress:
+  hosts:
+    - host: api.staging.rideflow.io
+      paths:
+        - path: /api/v1/tenants
+          pathType: Prefix
+          service: tenant-service
+        - path: /api/v1/billing
+          pathType: Prefix
+          service: billing-service

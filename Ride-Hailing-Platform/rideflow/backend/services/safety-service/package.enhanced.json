@@ -1,0 +1,50 @@
+{
+  "name": "safety-service",
+  "version": "2.0.0",
+  "description": "Enhanced safety features - SOS with real-time tracking, emergency responders, trip sharing, incident reporting, safety scoring",
+  "main": "dist/indexEnhanced.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "start:enhanced": "node dist/indexEnhanced.js",
+    "dev": "ts-node-dev --respawn src/index.ts",
+    "dev:enhanced": "ts-node-dev --respawn src/indexEnhanced.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:studio": "prisma studio",
+    "test": "jest",
+    "lint": "eslint src --ext .ts",
+    "format": "prettier --write \"src/**/*.ts\""
+  },
+  "dependencies": {
+    "@prisma/client": "^5.7.1",
+    "express": "^4.18.2",
+    "ioredis": "^5.3.2",
+    "kafkajs": "^2.2.4",
+    "uuid": "^9.0.1",
+    "zod": "^3.22.4",
+    "geolib": "^3.3.4",
+    "twilio": "^4.19.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.10.6",
+    "@types/uuid": "^9.0.7",
+    "@types/jest": "^29.5.11",
+    "prisma": "^5.7.1",
+    "typescript": "^5.3.3",
+    "ts-node-dev": "^2.0.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.1"
+  },
+  "keywords": [
+    "safety",
+    "sos",
+    "emergency",
+    "trip-sharing",
+    "incident-reporting",
+    "real-time-tracking",
+    "kafka",
+    "microservices"
+  ]
+}

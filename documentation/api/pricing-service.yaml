@@ -1,0 +1,747 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Pricing Service API
+  description: |
+    Dynamic pricing and fare calculation service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Dynamic fare calculation
+    - Surge pricing based on demand
+    - Promotional pricing and discounts
+    - Multi-vehicle type pricing
+    - Zone-based pricing
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/pricing
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/pricing
+    description: Staging server
+  - url: http://localhost:3006/api/v1/pricing
+    description: Local development
+
+tags:
+  - name: Pricing
+    description: Fare calculation endpoints
+  - name: Surge
+    description: Surge pricing endpoints
+  - name: Promotions
+    description: Promotional pricing endpoints
+  - name: Admin
+    description: Administrative endpoints
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+
+  /calculate:
+    post:
+      tags: [Pricing]
+      summary: Calculate fare for a ride
+      operationId: calculateFare
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareRequest'
+      responses:
+        '200':
+          description: Calculated fare
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FareResponse'
+
+  /estimate:
+    post:
+      tags: [Pricing]
+      summary: Get fare estimate for all vehicle types
+      operationId: getFareEstimate
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateRequest'
+      responses:
+        '200':
+          description: Fare estimates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FareEstimate'
+
+  /surge:
+    get:
+      tags: [Surge]
+      summary: Get current surge multiplier for a location
+      operationId: getSurge
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: vehicleType
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Surge information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurgeInfo'
+
+  /surge/map:
+    get:
+      tags: [Surge]
+      summary: Get surge map for a region
+      operationId: getSurgeMap
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bounds
+          in: query
+          required: true
+          schema:
+            type: string
+            description: 'Format: sw_lat,sw_lng,ne_lat,ne_lng'
+        - name: zoom
+          in: query
+          schema:
+            type: integer
+            default: 12
+      responses:
+        '200':
+          description: Surge map data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurgeMap'
+
+  /promotions/validate:
+    post:
+      tags: [Promotions]
+      summary: Validate a promo code
+      operationId: validatePromoCode
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                riderId:
+                  type: string
+                  format: uuid
+                vehicleType:
+                  type: string
+                fareAmount:
+                  type: number
+      responses:
+        '200':
+          description: Promo code validation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoValidation'
+
+  /promotions/apply:
+    post:
+      tags: [Promotions]
+      summary: Apply a promo code to a fare
+      operationId: applyPromoCode
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, rideId]
+              properties:
+                code:
+                  type: string
+                rideId:
+                  type: string
+                  format: uuid
+                fareAmount:
+                  type: number
+      responses:
+        '200':
+          description: Discount applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  discountAmount:
+                    type: number
+                  finalFare:
+                    type: number
+
+  /vehicle-types:
+    get:
+      tags: [Pricing]
+      summary: Get available vehicle types and base pricing
+      operationId: getVehicleTypes
+      responses:
+        '200':
+          description: Vehicle type pricing
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VehicleTypePricing'
+
+  /zones:
+    get:
+      tags: [Admin]
+      summary: Get pricing zones
+      operationId: getPricingZones
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Pricing zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PricingZone'
+
+  /zones/{zoneId}:
+    put:
+      tags: [Admin]
+      summary: Update pricing zone
+      operationId: updatePricingZone
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateZoneRequest'
+      responses:
+        '200':
+          description: Zone updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricingZone'
+
+  /admin/promotions:
+    get:
+      tags: [Admin]
+      summary: List all promotions
+      operationId: listPromotions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, expired, upcoming]
+      responses:
+        '200':
+          description: List of promotions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Promotion'
+
+    post:
+      tags: [Admin]
+      summary: Create a promotion
+      operationId: createPromotion
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePromotionRequest'
+      responses:
+        '201':
+          description: Promotion created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+
+  /admin/surge-config:
+    get:
+      tags: [Admin]
+      summary: Get surge pricing configuration
+      operationId: getSurgeConfig
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Surge configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurgeConfig'
+
+    put:
+      tags: [Admin]
+      summary: Update surge pricing configuration
+      operationId: updateSurgeConfig
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SurgeConfig'
+      responses:
+        '200':
+          description: Configuration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurgeConfig'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+
+    FareRequest:
+      type: object
+      required: [pickup, dropoff, vehicleType, distanceKm, durationMinutes]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+        distanceKm:
+          type: number
+        durationMinutes:
+          type: number
+        riderId:
+          type: string
+          format: uuid
+        promoCode:
+          type: string
+        scheduledAt:
+          type: string
+          format: date-time
+
+    EstimateRequest:
+      type: object
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        riderId:
+          type: string
+          format: uuid
+
+    FareResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            baseFare:
+              type: number
+            distanceFare:
+              type: number
+            timeFare:
+              type: number
+            surgeFare:
+              type: number
+            surgeMultiplier:
+              type: number
+            bookingFee:
+              type: number
+            tollEstimate:
+              type: number
+            discount:
+              type: number
+            totalFare:
+              type: number
+            currency:
+              type: string
+            fareBreakdown:
+              type: array
+              items:
+                type: object
+                properties:
+                  label:
+                    type: string
+                  amount:
+                    type: number
+
+    FareEstimate:
+      type: object
+      properties:
+        vehicleType:
+          type: string
+        displayName:
+          type: string
+        description:
+          type: string
+        capacity:
+          type: integer
+        estimatedFare:
+          type: number
+        fareRange:
+          type: object
+          properties:
+            min:
+              type: number
+            max:
+              type: number
+        surgeMultiplier:
+          type: number
+        eta:
+          type: integer
+        currency:
+          type: string
+        iconUrl:
+          type: string
+
+    SurgeInfo:
+      type: object
+      properties:
+        surgeMultiplier:
+          type: number
+        isActive:
+          type: boolean
+        reason:
+          type: string
+          enum: [high_demand, low_supply, weather, event, scheduled]
+        expectedDuration:
+          type: integer
+          description: Expected duration in minutes
+        historicalAverage:
+          type: number
+
+    SurgeMap:
+      type: object
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              bounds:
+                type: object
+                properties:
+                  sw:
+                    $ref: '#/components/schemas/Location'
+                  ne:
+                    $ref: '#/components/schemas/Location'
+              surgeMultiplier:
+                type: number
+              color:
+                type: string
+        lastUpdated:
+          type: string
+          format: date-time
+
+    PromoValidation:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        code:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxDiscount:
+          type: number
+        minFare:
+          type: number
+        message:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    VehicleTypePricing:
+      type: object
+      properties:
+        vehicleType:
+          type: string
+        displayName:
+          type: string
+        baseFare:
+          type: number
+        perKmRate:
+          type: number
+        perMinuteRate:
+          type: number
+        minimumFare:
+          type: number
+        bookingFee:
+          type: number
+        cancellationFee:
+          type: number
+        capacity:
+          type: integer
+        description:
+          type: string
+
+    PricingZone:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        bounds:
+          type: object
+          properties:
+            type:
+              type: string
+            coordinates:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+        multiplier:
+          type: number
+        additionalFees:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              amount:
+                type: number
+
+    UpdateZoneRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        bounds:
+          type: object
+        multiplier:
+          type: number
+        additionalFees:
+          type: array
+          items:
+            type: object
+
+    Promotion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxDiscount:
+          type: number
+        minFare:
+          type: number
+        maxUsesTotal:
+          type: integer
+        maxUsesPerUser:
+          type: integer
+        currentUses:
+          type: integer
+        vehicleTypes:
+          type: array
+          items:
+            type: string
+        validFrom:
+          type: string
+          format: date-time
+        validTo:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [active, expired, disabled]
+
+    CreatePromotionRequest:
+      type: object
+      required: [code, name, discountType, discountValue, validFrom, validTo]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxDiscount:
+          type: number
+        minFare:
+          type: number
+        maxUsesTotal:
+          type: integer
+        maxUsesPerUser:
+          type: integer
+        vehicleTypes:
+          type: array
+          items:
+            type: string
+        validFrom:
+          type: string
+          format: date-time
+        validTo:
+          type: string
+          format: date-time
+
+    SurgeConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        minMultiplier:
+          type: number
+        maxMultiplier:
+          type: number
+        demandThresholds:
+          type: array
+          items:
+            type: object
+            properties:
+              threshold:
+                type: number
+              multiplier:
+                type: number
+        supplyThresholds:
+          type: array
+          items:
+            type: object
+            properties:
+              threshold:
+                type: number
+              multiplier:
+                type: number
+        weatherImpact:
+          type: object
+          properties:
+            rain:
+              type: number
+            snow:
+              type: number
+            extremeHeat:
+              type: number
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

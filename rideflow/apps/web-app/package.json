@@ -1,0 +1,37 @@
+{
+  "name": "@rideflow/web-apps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RideFlow Web Applications - Admin, Rider, and Driver portals",
+  "scripts": {
+    "dev:admin": "npm run dev --workspace=admin",
+    "dev:rider": "npm run dev --workspace=rider",
+    "dev:driver": "npm run dev --workspace=driver",
+    "dev:all": "concurrently \"npm run dev:admin\" \"npm run dev:rider\" \"npm run dev:driver\"",
+    "build:admin": "npm run build --workspace=admin",
+    "build:rider": "npm run build --workspace=rider",
+    "build:driver": "npm run build --workspace=driver",
+    "build:all": "npm run build:admin && npm run build:rider && npm run build:driver",
+    "test:e2e": "playwright test",
+    "test:e2e:admin": "playwright test --project=admin-chromium",
+    "test:e2e:rider": "playwright test --project=rider-chromium",
+    "test:e2e:driver": "playwright test --project=driver-chromium",
+    "test:e2e:admin:all-browsers": "playwright test --project=admin-chromium --project=admin-firefox --project=admin-webkit",
+    "test:e2e:rider:all-browsers": "playwright test --project=rider-chromium --project=rider-firefox --project=rider-webkit --project=rider-mobile",
+    "test:e2e:driver:all-browsers": "playwright test --project=driver-chromium --project=driver-firefox --project=driver-webkit --project=driver-mobile",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:report": "playwright show-report",
+    "playwright:install": "playwright install --with-deps"
+  },
+  "workspaces": [
+    "admin",
+    "rider",
+    "driver"
+  ],
+  "devDependencies": {
+    "@playwright/test": "^1.40.1",
+    "concurrently": "^8.2.2"
+  }
+}

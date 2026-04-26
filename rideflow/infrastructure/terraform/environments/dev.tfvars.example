@@ -1,0 +1,50 @@
+# ===========================================
+# RideFlow Development Environment (AWS)
+# ===========================================
+
+# General
+environment    = "dev"
+aws_region     = "us-east-1"
+aws_account_id = "992382449461"
+owner          = "platform-team"
+
+# Networking (VPC)
+vpc_cidr              = "10.0.0.0/16"
+public_subnet_cidrs   = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+private_subnet_cidrs  = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
+database_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
+
+# EKS - Smaller for dev
+eks_cluster_version     = "1.28"
+eks_node_instance_types = ["t3.medium", "t3.large"]
+eks_desired_capacity    = 2
+eks_min_size            = 2
+eks_max_size            = 5
+enable_spot_instances   = true
+
+# Database (RDS PostgreSQL) - Smaller for dev
+postgres_admin_login       = "rideflow_admin"
+postgres_instance_class    = "db.t3.medium"
+postgres_allocated_storage = 50
+
+# Database (DocumentDB) - Smaller for dev
+documentdb_instance_class = "db.t3.medium"
+documentdb_instance_count = 1
+
+# Cache (ElastiCache Redis) - Smaller for dev
+elasticache_node_type       = "cache.t3.medium"
+elasticache_num_cache_nodes = 1
+
+# CDN
+custom_domains = []
+
+# Monitoring
+log_retention_days     = 7
+alert_email_recipients = []
+
+# Backup - Disabled for dev
+enable_backup         = false
+backup_retention_days = 7
+
+# CI/CD
+enable_cicd = true

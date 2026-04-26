@@ -1,0 +1,805 @@
+# Linkerd Server and ServerAuthorization resources for RideFlow.
+# Restricts which mesh identities (service accounts) can call which services.
+# Uses Linkerd's policy CRDs for fine-grained authorization.
+
+# =============================================================================
+# Server definitions — declare the port each service listens on
+# =============================================================================
+
+# api-gateway server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: api-gateway
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: api-gateway
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# auth-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: auth-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: auth-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# user-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: user-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: user-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# ride-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: ride-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: ride-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# driver-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: driver-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: driver-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# payment-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: payment-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: payment-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# notification-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: notification-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: notification-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# matching-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: matching-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: matching-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# pricing-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: pricing-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: pricing-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# analytics-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: analytics-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: analytics-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# subscription-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: subscription-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: subscription-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# loyalty-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: loyalty-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: loyalty-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# pooling-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: pooling-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: pooling-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# negotiation-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: negotiation-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: negotiation-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# driver-finance-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: driver-finance-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: driver-finance-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# fraud-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: fraud-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: fraud-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# admin-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: admin-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: admin-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# ai-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: ai-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: ai-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# marketing-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: marketing-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: marketing-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# billing-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: billing-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: billing-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# tenant-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: tenant-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: tenant-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# onboarding-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: onboarding-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: onboarding-service
+  port: 3000
+  proxyProtocol: HTTP/2
+---
+# saas-admin-service server
+apiVersion: policy.linkerd.io/v1beta2
+kind: Server
+metadata:
+  name: saas-admin-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: saas-admin-service
+  port: 3000
+  proxyProtocol: HTTP/2
+
+# =============================================================================
+# ServerAuthorization policies — which identities can call which servers
+# =============================================================================
+
+# auth-service: accessible by api-gateway, user-service, onboarding-service, saas-admin-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: auth-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: auth-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: user-service
+          namespace: rideflow
+        - name: onboarding-service
+          namespace: rideflow
+        - name: saas-admin-service
+          namespace: rideflow
+
+# user-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: user-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: user-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# ride-service: accessible by api-gateway, saas-admin-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: ride-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: ride-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: saas-admin-service
+          namespace: rideflow
+
+# driver-service: accessible by api-gateway, matching-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: driver-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: driver-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: matching-service
+          namespace: rideflow
+
+# payment-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: payment-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: payment-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# notification-service: accessible by api-gateway, ride-service, onboarding-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: notification-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: notification-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: ride-service
+          namespace: rideflow
+        - name: onboarding-service
+          namespace: rideflow
+
+# matching-service: accessible by api-gateway, ride-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: matching-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: matching-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: ride-service
+          namespace: rideflow
+
+# pricing-service: accessible by api-gateway, ride-service, matching-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: pricing-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: pricing-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: ride-service
+          namespace: rideflow
+        - name: matching-service
+          namespace: rideflow
+
+# analytics-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: analytics-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: analytics-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# subscription-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: subscription-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: subscription-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# loyalty-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: loyalty-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: loyalty-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# pooling-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: pooling-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: pooling-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# negotiation-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: negotiation-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: negotiation-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# driver-finance-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: driver-finance-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: driver-finance-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# fraud-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: fraud-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: fraud-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# admin-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: admin-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: admin-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# ai-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: ai-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: ai-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# marketing-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: marketing-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: marketing-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# billing-service: accessible by api-gateway, onboarding-service, saas-admin-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: billing-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: billing-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: onboarding-service
+          namespace: rideflow
+        - name: saas-admin-service
+          namespace: rideflow
+
+# tenant-service: accessible by api-gateway, billing-service, onboarding-service, saas-admin-service
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: tenant-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: tenant-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+        - name: billing-service
+          namespace: rideflow
+        - name: onboarding-service
+          namespace: rideflow
+        - name: saas-admin-service
+          namespace: rideflow
+
+# onboarding-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: onboarding-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: onboarding-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# saas-admin-service: accessible by api-gateway only
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: saas-admin-service-authz
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    name: saas-admin-service
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: api-gateway
+          namespace: rideflow
+
+# =============================================================================
+# Allow Linkerd control plane probes (health checks, tap, metrics)
+# =============================================================================
+---
+apiVersion: policy.linkerd.io/v1beta2
+kind: ServerAuthorization
+metadata:
+  name: allow-linkerd-probes
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  server:
+    selector:
+      matchLabels:
+        app.kubernetes.io/part-of: rideflow
+  client:
+    meshTLS:
+      identities:
+        - "*.linkerd.identity.linkerd.cluster.local"
+    # Allow unauthenticated probes from kubelet
+    unauthenticated: true

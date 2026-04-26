@@ -1,0 +1,100 @@
+# ===========================================
+# Driver Service Deployment
+# Manages driver profiles and availability
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: driver-service
+  namespace: rideflow
+  labels:
+    app: driver-service
+    tier: backend
+    app.kubernetes.io/name: driver-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: driver-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: driver-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3003"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: driver-service-sa
+      containers:
+        - name: driver-service
+          image: rideflowacr.azurecr.io/driver-service:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3003
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+          env:
+            - name: PORT
+              value: "3003"
+            - name: SERVICE_NAME
+              value: "driver-service"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3003
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3003
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - driver-service
+                topologyKey: kubernetes.io/hostname

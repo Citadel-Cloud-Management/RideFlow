@@ -1,0 +1,188 @@
+# ===========================================
+# OpenTelemetry Collector Configuration
+# RideFlow Platform
+# ===========================================
+#
+# This configuration provides:
+# - OTLP receivers (gRPC and HTTP)
+# - Batch processing for efficiency
+# - Attribute enrichment
+# - Multi-backend export (Jaeger + Prometheus)
+# ===========================================
+
+receivers:
+  # OTLP receiver for traces, metrics, and logs
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        max_recv_msg_size_mib: 4
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - "http://localhost:*"
+            - "https://*.rideflow.io"
+          allowed_headers:
+            - "*"
+
+  # Prometheus receiver for scraping service metrics
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: 'otel-collector'
+          scrape_interval: 30s
+          static_configs:
+            - targets: ['localhost:8888']
+
+processors:
+  # Batch processor for efficient export
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+    send_batch_max_size: 1024
+
+  # Memory limiter to prevent OOM
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 400
+    spike_limit_mib: 100
+
+  # Resource processor to add common attributes
+  resource:
+    attributes:
+      - key: platform
+        value: rideflow
+        action: upsert
+      - key: deployment.environment
+        value: ${OTEL_ENVIRONMENT:-development}
+        action: upsert
+
+  # Attributes processor for sensitive data handling
+  attributes:
+    actions:
+      # Redact sensitive information from spans
+      - key: db.statement
+        action: hash
+      - key: http.request.body
+        action: delete
+      - key: http.response.body
+        action: delete
+      # Add correlation ID if not present
+      - key: rideflow.correlation.id
+        from_attribute: x-request-id
+        action: insert
+
+  # Probabilistic sampler for production
+  probabilistic_sampler:
+    sampling_percentage: 50
+
+  # Tail-based sampling for better decision making
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 100000
+    expected_new_traces_per_sec: 1000
+    policies:
+      # Always sample errors
+      - name: errors-policy
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      # Always sample slow traces (>3s)
+      - name: latency-policy
+        type: latency
+        latency:
+          threshold_ms: 3000
+      # Sample payment operations at 100%
+      - name: payment-policy
+        type: string_attribute
+        string_attribute:
+          key: rideflow.payment.id
+          values: [".*"]
+          enabled_regex_matching: true
+      # Sample ride operations at 100%
+      - name: ride-policy
+        type: string_attribute
+        string_attribute:
+          key: rideflow.ride.id
+          values: [".*"]
+          enabled_regex_matching: true
+      # Probabilistic sampling for everything else
+      - name: probabilistic-policy
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 20
+
+exporters:
+  # Jaeger exporter for trace visualization
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+  # Prometheus exporter for metrics
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    namespace: rideflow
+    const_labels:
+      platform: rideflow
+
+  # Logging exporter for debugging
+  logging:
+    loglevel: info
+    sampling_initial: 5
+    sampling_thereafter: 200
+
+  # Debug exporter (only in development)
+  debug:
+    verbosity: detailed
+    sampling_initial: 10
+    sampling_thereafter: 100
+
+extensions:
+  # Health check extension
+  health_check:
+    endpoint: 0.0.0.0:13133
+    path: "/health"
+    check_collector_pipeline:
+      enabled: true
+      interval: 5m
+      exporter_failure_threshold: 5
+
+  # zPages for debugging
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+  # Prometheus metrics for collector itself
+  pprof:
+    endpoint: 0.0.0.0:1777
+
+service:
+  extensions: [health_check, zpages, pprof]
+
+  pipelines:
+    # Traces pipeline
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource, attributes]
+      exporters: [otlp/jaeger, logging]
+
+    # Metrics pipeline
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, batch, resource]
+      exporters: [prometheus, logging]
+
+    # Logs pipeline (future use)
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [logging]
+
+  telemetry:
+    logs:
+      level: info
+      encoding: json
+    metrics:
+      level: detailed
+      address: 0.0.0.0:8888

@@ -1,0 +1,112 @@
+# Development environment overrides
+global:
+  environment: development
+  region: us-east-1
+  imageRegistry: ""
+
+namespace: marketing-platform-dev
+
+common:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  autoscaling:
+    enabled: false
+
+services:
+  seo-service:
+    replicas: 1
+  content-service:
+    replicas: 1
+  growth-service:
+    replicas: 1
+  email-service:
+    replicas: 1
+  social-service:
+    replicas: 1
+  analytics-service:
+    replicas: 1
+  personalization-service:
+    replicas: 1
+  reputation-service:
+    replicas: 1
+  localization-service:
+    replicas: 1
+  commerce-service:
+    replicas: 1
+  ai-content-service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+ingress:
+  enabled: true
+  hosts:
+    - host: api-dev.marketing-platform.com
+      paths:
+        - path: /seo
+          pathType: Prefix
+          serviceName: seo-service
+          servicePort: 3001
+        - path: /content
+          pathType: Prefix
+          serviceName: content-service
+          servicePort: 3002
+        - path: /growth
+          pathType: Prefix
+          serviceName: growth-service
+          servicePort: 3003
+        - path: /email
+          pathType: Prefix
+          serviceName: email-service
+          servicePort: 3004
+        - path: /social
+          pathType: Prefix
+          serviceName: social-service
+          servicePort: 3005
+        - path: /analytics
+          pathType: Prefix
+          serviceName: analytics-service
+          servicePort: 3006
+        - path: /personalization
+          pathType: Prefix
+          serviceName: personalization-service
+          servicePort: 3007
+        - path: /reputation
+          pathType: Prefix
+          serviceName: reputation-service
+          servicePort: 3008
+        - path: /localization
+          pathType: Prefix
+          serviceName: localization-service
+          servicePort: 3009
+        - path: /commerce
+          pathType: Prefix
+          serviceName: commerce-service
+          servicePort: 3010
+        - path: /ai
+          pathType: Prefix
+          serviceName: ai-content-service
+          servicePort: 3011
+
+monitoring:
+  enabled: false
+
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+externalSecrets:
+  enabled: false

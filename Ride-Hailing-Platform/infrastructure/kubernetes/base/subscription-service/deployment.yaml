@@ -1,0 +1,102 @@
+# ===========================================
+# Subscription Service Deployment
+# Handles subscription plans and billing
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: subscription-service
+  namespace: rideflow
+  labels:
+    app: subscription-service
+    tier: backend
+    app.kubernetes.io/name: subscription-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: subscription-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: subscription-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3011"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: subscription-service-sa
+      containers:
+        - name: subscription-service
+          image: ${ECR_REGISTRY}/rideflow/subscription-service:${IMAGE_TAG}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3011
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+            - secretRef:
+                name: payment-secrets
+          env:
+            - name: PORT
+              value: "3011"
+            - name: SERVICE_NAME
+              value: "subscription-service"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3011
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3011
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - subscription-service
+                topologyKey: kubernetes.io/hostname

@@ -1,0 +1,940 @@
+// This is your Prisma schema file for the Analytics Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum EventSource {
+  ride
+  payment
+  driver
+  user
+  system
+  support
+  marketing
+  notification
+}
+
+enum AggregationPeriod {
+  minute
+  hour
+  day
+  week
+  month
+  quarter
+  year
+}
+
+enum ReportType {
+  dashboard
+  rides
+  revenue
+  drivers
+  users
+  geographic
+  cohort
+  funnel
+  custom
+}
+
+enum ReportStatus {
+  pending
+  generating
+  completed
+  failed
+  expired
+}
+
+enum DashboardVisibility {
+  private
+  team
+  organization
+  public
+}
+
+enum MetricType {
+  counter
+  gauge
+  histogram
+  summary
+}
+
+enum MetricCategory {
+  rides
+  revenue
+  users
+  drivers
+  performance
+  quality
+  growth
+  retention
+}
+
+enum WidgetType {
+  number
+  line_chart
+  bar_chart
+  pie_chart
+  table
+  map
+  funnel
+  cohort
+  heatmap
+}
+
+// ===========================================
+// EVENT MODEL
+// Raw analytics events for tracking user actions
+// ===========================================
+model Event {
+  id              String      @id @default(uuid())
+
+  // Event identification
+  event_type      String      // e.g., "ride_requested", "payment_completed"
+  event_source    EventSource
+  event_name      String?     // Human-readable name
+
+  // Entity references
+  user_id         String?
+  driver_id       String?
+  ride_id         String?
+  session_id      String?
+  device_id       String?
+
+  // Event data
+  properties      Json?       // Event-specific properties
+  metadata        Json?       // Additional metadata
+
+  // Location context
+  latitude        Float?
+  longitude       Float?
+  city            String?
+  country         String?
+
+  // Time context
+  timestamp       DateTime    @default(now())
+  local_timestamp DateTime?
+  timezone        String?
+
+  // Client info
+  platform        String?     // ios, android, web
+  app_version     String?
+  os_version      String?
+  device_model    String?
+
+  // Attribution
+  utm_source      String?
+  utm_medium      String?
+  utm_campaign    String?
+  referrer        String?
+
+  // Processing
+  is_processed    Boolean     @default(false)
+  processed_at    DateTime?
+
+  // Audit
+  received_at     DateTime    @default(now())
+  created_at      DateTime    @default(now())
+
+  @@index([event_type])
+  @@index([event_source])
+  @@index([user_id])
+  @@index([driver_id])
+  @@index([ride_id])
+  @@index([session_id])
+  @@index([timestamp])
+  @@index([city])
+  @@index([is_processed])
+  @@index([event_type, timestamp])
+  @@index([event_source, timestamp])
+
+  @@map("events")
+}
+
+// ===========================================
+// AGGREGATION MODEL
+// Pre-computed aggregated metrics
+// ===========================================
+model Aggregation {
+  id                  String            @id @default(uuid())
+
+  // Aggregation identification
+  metric_name         String
+  metric_type         String            // Same as event_type or derived metric
+
+  // Time dimensions
+  period              AggregationPeriod
+  period_start        DateTime
+  period_end          DateTime
+
+  // Dimension keys (for grouping)
+  dimension_1_key     String?           // e.g., "city"
+  dimension_1_value   String?           // e.g., "Lagos"
+  dimension_2_key     String?           // e.g., "vehicle_type"
+  dimension_2_value   String?           // e.g., "economy"
+  dimension_3_key     String?
+  dimension_3_value   String?
+  dimensions          Json?             // Additional dimensions
+
+  // Aggregated values
+  count               BigInt            @default(0)
+  sum                 Decimal?          @db.Decimal(20, 4)
+  avg                 Decimal?          @db.Decimal(20, 4)
+  min                 Decimal?          @db.Decimal(20, 4)
+  max                 Decimal?          @db.Decimal(20, 4)
+
+  // Statistical measures
+  variance            Decimal?          @db.Decimal(20, 4)
+  std_dev             Decimal?          @db.Decimal(20, 4)
+  percentile_50       Decimal?          @db.Decimal(20, 4)
+  percentile_90       Decimal?          @db.Decimal(20, 4)
+  percentile_95       Decimal?          @db.Decimal(20, 4)
+  percentile_99       Decimal?          @db.Decimal(20, 4)
+
+  // Distribution (for histograms)
+  histogram           Json?
+
+  // Unique counts
+  unique_users        Int?
+  unique_drivers      Int?
+  unique_sessions     Int?
+
+  // Comparison
+  previous_period_value Decimal?        @db.Decimal(20, 4)
+  period_over_period   Decimal?         @db.Decimal(10, 4) // % change
+
+  // Audit
+  computed_at         DateTime          @default(now())
+  created_at          DateTime          @default(now())
+  updated_at          DateTime          @updatedAt
+
+  @@unique([metric_name, period, period_start, dimension_1_key, dimension_1_value, dimension_2_key, dimension_2_value])
+  @@index([metric_name])
+  @@index([period])
+  @@index([period_start])
+  @@index([period_end])
+  @@index([dimension_1_key, dimension_1_value])
+  @@index([dimension_2_key, dimension_2_value])
+
+  @@map("aggregations")
+}
+
+// ===========================================
+// REPORT MODEL
+// Saved and scheduled reports
+// ===========================================
+model Report {
+  id                  String          @id @default(uuid())
+
+  // Report identification
+  name                String
+  slug                String          @unique
+  description         String?
+  report_type         ReportType
+
+  // Definition
+  query_definition    Json            // SQL or query builder config
+  parameters          Json?           // Report parameters
+  filters             Json?           // Default filters
+
+  // Layout
+  layout              Json?           // Report layout/sections
+  chart_configs       Json?           // Chart configurations
+
+  // Scheduling
+  is_scheduled        Boolean         @default(false)
+  schedule_cron       String?         // Cron expression
+  schedule_timezone   String?         @default("UTC")
+  next_run_at         DateTime?
+  last_run_at         DateTime?
+
+  // Delivery
+  delivery_channels   String[]        // email, slack, webhook
+  delivery_config     Json?           // Channel-specific config
+  recipients          String[]        // Email addresses or channel IDs
+
+  // Access control
+  visibility          DashboardVisibility @default(private)
+  owner_id            String
+  team_id             String?
+  shared_with         String[]        // User IDs
+
+  // Status
+  status              ReportStatus    @default(pending)
+  last_error          String?
+
+  // Cache
+  cached_result       Json?
+  cache_expires_at    DateTime?
+
+  // Metadata
+  tags                String[]
+  is_favorite         Boolean         @default(false)
+  view_count          Int             @default(0)
+
+  // Audit
+  created_by          String
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([name])
+  @@index([report_type])
+  @@index([owner_id])
+  @@index([team_id])
+  @@index([visibility])
+  @@index([is_scheduled])
+  @@index([next_run_at])
+
+  @@map("reports")
+}
+
+// ===========================================
+// REPORT EXECUTION MODEL
+// History of report runs
+// ===========================================
+model ReportExecution {
+  id                  String          @id @default(uuid())
+
+  // Report reference
+  report_id           String
+
+  // Execution details
+  parameters_used     Json?
+  filters_used        Json?
+
+  // Timing
+  started_at          DateTime
+  completed_at        DateTime?
+  duration_ms         Int?
+
+  // Result
+  status              ReportStatus
+  row_count           Int?
+  result_size_bytes   Int?
+  result_location     String?         // S3/blob path for large results
+  result_preview      Json?           // First N rows
+
+  // Error handling
+  error_message       String?
+  error_details       Json?
+
+  // Delivery
+  delivery_status     Json?           // Status per channel
+
+  // Context
+  triggered_by        String?         // "schedule", "manual", user_id
+  execution_context   Json?
+
+  // Audit
+  created_at          DateTime        @default(now())
+
+  @@index([report_id])
+  @@index([status])
+  @@index([started_at])
+  @@index([triggered_by])
+
+  @@map("report_executions")
+}
+
+// ===========================================
+// DASHBOARD MODEL
+// Analytics dashboards with widgets
+// ===========================================
+model Dashboard {
+  id                  String              @id @default(uuid())
+
+  // Dashboard identification
+  name                String
+  slug                String              @unique
+  description         String?
+  icon                String?
+
+  // Layout
+  layout              Json?               // Grid layout configuration
+  theme               String?             @default("light")
+
+  // Time range defaults
+  default_time_range  String              @default("7d") // 1h, 24h, 7d, 30d, 90d, 1y
+  default_granularity String              @default("day") // minute, hour, day, week, month
+  auto_refresh        Boolean             @default(false)
+  refresh_interval    Int?                // seconds
+
+  // Filters
+  global_filters      Json?               // Dashboard-wide filters
+  filter_config       Json?               // Available filter options
+
+  // Access control
+  visibility          DashboardVisibility @default(private)
+  owner_id            String
+  team_id             String?
+  shared_with         String[]
+
+  // Favorites and usage
+  is_default          Boolean             @default(false)
+  is_favorite         Boolean             @default(false)
+  view_count          Int                 @default(0)
+  last_viewed_at      DateTime?
+
+  // Version control
+  version             Int                 @default(1)
+
+  // Status
+  is_published        Boolean             @default(false)
+  published_at        DateTime?
+
+  // Metadata
+  tags                String[]
+  category            String?
+
+  // Widgets
+  widgets             DashboardWidget[]
+
+  // Audit
+  created_by          String
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  @@index([name])
+  @@index([owner_id])
+  @@index([team_id])
+  @@index([visibility])
+  @@index([is_published])
+  @@index([category])
+
+  @@map("dashboards")
+}
+
+// ===========================================
+// DASHBOARD WIDGET MODEL
+// Individual widgets within dashboards
+// ===========================================
+model DashboardWidget {
+  id                  String          @id @default(uuid())
+
+  // Dashboard reference
+  dashboard_id        String
+  dashboard           Dashboard       @relation(fields: [dashboard_id], references: [id], onDelete: Cascade)
+
+  // Widget identification
+  title               String
+  description         String?
+
+  // Type and visualization
+  widget_type         WidgetType
+  visualization_config Json?          // Chart options, colors, etc.
+
+  // Data source
+  metric_id           String?         // Reference to Metric
+  query_definition    Json?           // Custom query
+  data_source         String?         // "metric", "query", "static"
+
+  // Position and size
+  position_x          Int             @default(0)
+  position_y          Int             @default(0)
+  width               Int             @default(4)
+  height              Int             @default(2)
+
+  // Time range (override dashboard defaults)
+  time_range          String?
+  granularity         String?
+
+  // Filters
+  filters             Json?
+
+  // Thresholds and alerts
+  thresholds          Json?           // Warning/critical thresholds
+  alert_enabled       Boolean         @default(false)
+  alert_config        Json?
+
+  // Formatting
+  value_format        String?         // number, currency, percent, duration
+  prefix              String?
+  suffix              String?
+  decimal_places      Int?
+
+  // Comparison
+  show_comparison     Boolean         @default(false)
+  comparison_period   String?         // previous_period, same_period_last_year
+
+  // Cache
+  cached_data         Json?
+  cache_expires_at    DateTime?
+
+  // Display order
+  sort_order          Int             @default(0)
+
+  // Status
+  is_visible          Boolean         @default(true)
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([dashboard_id])
+  @@index([widget_type])
+  @@index([metric_id])
+  @@index([sort_order])
+
+  @@map("dashboard_widgets")
+}
+
+// ===========================================
+// METRIC MODEL
+// Metric definitions and configurations
+// ===========================================
+model Metric {
+  id                  String          @id @default(uuid())
+
+  // Metric identification
+  name                String          @unique
+  display_name        String
+  description         String?
+  category            MetricCategory
+
+  // Metric type
+  metric_type         MetricType
+
+  // Calculation
+  calculation_method  String          // count, sum, avg, distinct_count, ratio, formula
+  formula             String?         // For derived metrics
+  base_event_type     String?         // Event type for simple metrics
+  numerator_metric    String?         // For ratio metrics
+  denominator_metric  String?
+
+  // Filters
+  default_filters     Json?
+
+  // Aggregation
+  default_aggregation AggregationPeriod @default(day)
+  supports_realtime   Boolean         @default(true)
+
+  // Units and formatting
+  unit                String?         // rides, currency, percent, seconds
+  value_format        String?
+  decimal_places      Int             @default(2)
+
+  // Targets and thresholds
+  target_value        Decimal?        @db.Decimal(20, 4)
+  warning_threshold   Decimal?        @db.Decimal(20, 4)
+  critical_threshold  Decimal?        @db.Decimal(20, 4)
+  threshold_direction String?         // above, below
+
+  // Segmentation
+  available_dimensions String[]       // Dimensions this metric can be sliced by
+
+  // Status
+  is_active           Boolean         @default(true)
+  is_key_metric       Boolean         @default(false) // KPI
+
+  // Ownership
+  owner_id            String?
+  team_id             String?
+
+  // Metadata
+  tags                String[]
+  documentation_url   String?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([name])
+  @@index([category])
+  @@index([metric_type])
+  @@index([is_active])
+  @@index([is_key_metric])
+  @@index([team_id])
+
+  @@map("metrics")
+}
+
+// ===========================================
+// METRIC VALUE MODEL
+// Current and historical metric values
+// ===========================================
+model MetricValue {
+  id                  String            @id @default(uuid())
+
+  // Metric reference
+  metric_name         String
+
+  // Time
+  timestamp           DateTime
+  period              AggregationPeriod
+
+  // Dimensions
+  dimensions          Json?             // Key-value pairs for dimensions
+
+  // Value
+  value               Decimal           @db.Decimal(20, 4)
+
+  // Comparison
+  previous_value      Decimal?          @db.Decimal(20, 4)
+  change_absolute     Decimal?          @db.Decimal(20, 4)
+  change_percent      Decimal?          @db.Decimal(10, 4)
+
+  // Status
+  is_anomaly          Boolean           @default(false)
+  anomaly_score       Float?
+
+  // Audit
+  computed_at         DateTime          @default(now())
+  created_at          DateTime          @default(now())
+
+  @@unique([metric_name, timestamp, period, dimensions])
+  @@index([metric_name])
+  @@index([timestamp])
+  @@index([period])
+  @@index([is_anomaly])
+
+  @@map("metric_values")
+}
+
+// ===========================================
+// DAILY METRICS MODEL (matching existing SQLAlchemy model)
+// Aggregated daily metrics table
+// ===========================================
+model DailyMetrics {
+  id                  String      @id @default(uuid())
+
+  date                DateTime
+  metric_type         String
+
+  // Ride metrics
+  total_rides         Int         @default(0)
+  completed_rides     Int         @default(0)
+  cancelled_rides     Int         @default(0)
+  average_ride_duration Float     @default(0)
+  average_ride_distance Float     @default(0)
+  total_ride_distance Float       @default(0)
+
+  // Financial metrics
+  total_revenue       BigInt      @default(0)      // In smallest currency unit
+  total_fares         BigInt      @default(0)
+  total_tips          BigInt      @default(0)
+  total_refunds       BigInt      @default(0)
+  average_fare        Float       @default(0)
+
+  // User metrics
+  new_users           Int         @default(0)
+  active_users        Int         @default(0)
+  new_drivers         Int         @default(0)
+  active_drivers      Int         @default(0)
+
+  // Driver metrics
+  average_driver_rating Float     @default(0)
+  average_acceptance_rate Float   @default(0)
+
+  // Performance metrics
+  average_wait_time   Float       @default(0)      // seconds
+  average_eta_accuracy Float      @default(0)      // percentage
+
+  // Geographic breakdown (JSON)
+  by_city             Json?
+  by_vehicle_type     Json?
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([date])
+  @@index([metric_type])
+  @@index([date, metric_type])
+
+  @@map("daily_metrics")
+}
+
+// ===========================================
+// HOURLY METRICS MODEL (matching existing SQLAlchemy model)
+// Aggregated hourly metrics for real-time dashboards
+// ===========================================
+model HourlyMetrics {
+  id                  String      @id @default(uuid())
+
+  hour                DateTime
+  metric_type         String
+
+  // Ride counts
+  ride_requests       Int         @default(0)
+  completed_rides     Int         @default(0)
+  cancelled_rides     Int         @default(0)
+
+  // Financial
+  revenue             BigInt      @default(0)
+  average_fare        Float       @default(0)
+
+  // Supply & demand
+  active_drivers      Int         @default(0)
+  active_riders       Int         @default(0)
+  surge_multiplier    Float       @default(1.0)
+
+  // Performance
+  average_wait_time   Float       @default(0)
+  average_match_time  Float       @default(0)
+
+  // Audit
+  created_at          DateTime    @default(now())
+
+  @@index([hour])
+  @@index([metric_type])
+  @@index([hour, metric_type])
+
+  @@map("hourly_metrics")
+}
+
+// ===========================================
+// COHORT MODEL
+// User cohort definitions
+// ===========================================
+model Cohort {
+  id                  String      @id @default(uuid())
+
+  // Cohort identification
+  name                String
+  cohort_type         String      // signup_date, first_ride, geographic, behavioral
+  description         String?
+
+  // Definition
+  definition          Json        // Rules for cohort membership
+  entry_criteria      Json?       // When users enter the cohort
+  exit_criteria       Json?       // When users leave the cohort
+
+  // Time period (for time-based cohorts)
+  period_start        DateTime?
+  period_end          DateTime?
+  granularity         String?     // daily, weekly, monthly
+
+  // Size tracking
+  current_size        Int         @default(0)
+  total_ever          Int         @default(0)
+
+  // Status
+  is_active           Boolean     @default(true)
+  is_dynamic          Boolean     @default(true) // Updates automatically
+
+  // Metadata
+  tags                String[]
+  owner_id            String?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([name])
+  @@index([cohort_type])
+  @@index([is_active])
+  @@index([period_start])
+
+  @@map("cohorts")
+}
+
+// ===========================================
+// COHORT MEMBERSHIP MODEL
+// User membership in cohorts
+// ===========================================
+model CohortMembership {
+  id                  String      @id @default(uuid())
+
+  cohort_id           String
+  user_id             String
+
+  // Membership period
+  joined_at           DateTime    @default(now())
+  left_at             DateTime?
+
+  // Attributes at join time
+  attributes_snapshot Json?
+
+  // Status
+  is_active           Boolean     @default(true)
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@unique([cohort_id, user_id])
+  @@index([cohort_id])
+  @@index([user_id])
+  @@index([joined_at])
+  @@index([is_active])
+
+  @@map("cohort_memberships")
+}
+
+// ===========================================
+// FUNNEL MODEL
+// Conversion funnel definitions
+// ===========================================
+model Funnel {
+  id                  String      @id @default(uuid())
+
+  // Funnel identification
+  name                String
+  description         String?
+
+  // Steps
+  steps               Json        // Array of step definitions with event types
+
+  // Configuration
+  conversion_window   String      @default("7d") // Time window for conversion
+  strict_ordering     Boolean     @default(true) // Steps must be in order
+
+  // Status
+  is_active           Boolean     @default(true)
+
+  // Metadata
+  tags                String[]
+  owner_id            String?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([name])
+  @@index([is_active])
+  @@index([owner_id])
+
+  @@map("funnels")
+}
+
+// ===========================================
+// FUNNEL ANALYSIS MODEL
+// Pre-computed funnel analysis results
+// ===========================================
+model FunnelAnalysis {
+  id                  String      @id @default(uuid())
+
+  funnel_id           String
+
+  // Time period
+  period_start        DateTime
+  period_end          DateTime
+
+  // Results
+  step_counts         Json        // Count at each step
+  conversion_rates    Json        // Conversion rate between steps
+  overall_conversion  Float       // End-to-end conversion
+
+  // Breakdown by dimensions
+  by_platform         Json?
+  by_city             Json?
+  by_user_segment     Json?
+
+  // Timing
+  median_time_to_convert Int?     // seconds
+  avg_time_to_convert Int?
+
+  // Audit
+  computed_at         DateTime    @default(now())
+  created_at          DateTime    @default(now())
+
+  @@index([funnel_id])
+  @@index([period_start])
+  @@index([period_end])
+
+  @@map("funnel_analyses")
+}
+
+// ===========================================
+// ALERT MODEL
+// Analytics alerts and notifications
+// ===========================================
+model Alert {
+  id                  String      @id @default(uuid())
+
+  // Alert identification
+  name                String
+  description         String?
+
+  // Trigger condition
+  metric_name         String
+  condition_type      String      // above, below, change_percent, anomaly
+  threshold_value     Decimal?    @db.Decimal(20, 4)
+  comparison_period   String?     // For change-based alerts
+
+  // Dimensions
+  dimension_filters   Json?
+
+  // Notification
+  channels            String[]    // email, slack, pagerduty, webhook
+  channel_config      Json
+  recipients          String[]
+
+  // Schedule
+  check_frequency     String      @default("5m") // How often to check
+  cooldown_period     String      @default("1h") // Min time between alerts
+
+  // Status
+  is_active           Boolean     @default(true)
+  last_triggered_at   DateTime?
+  last_checked_at     DateTime?
+  consecutive_triggers Int        @default(0)
+
+  // Metadata
+  severity            String      @default("warning") // info, warning, critical
+  tags                String[]
+  owner_id            String?
+
+  // Audit
+  created_by          String?
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([name])
+  @@index([metric_name])
+  @@index([is_active])
+  @@index([severity])
+  @@index([last_triggered_at])
+
+  @@map("alerts")
+}
+
+// ===========================================
+// ALERT HISTORY MODEL
+// History of alert triggers
+// ===========================================
+model AlertHistory {
+  id                  String      @id @default(uuid())
+
+  alert_id            String
+
+  // Trigger details
+  triggered_at        DateTime
+  metric_value        Decimal     @db.Decimal(20, 4)
+  threshold_value     Decimal     @db.Decimal(20, 4)
+  condition_met       String      // Description of what triggered
+
+  // Context
+  dimension_values    Json?
+
+  // Notification status
+  notification_sent   Boolean     @default(false)
+  notification_error  String?
+
+  // Resolution
+  resolved_at         DateTime?
+  resolved_by         String?
+  resolution_notes    String?
+
+  // Audit
+  created_at          DateTime    @default(now())
+
+  @@index([alert_id])
+  @@index([triggered_at])
+  @@index([resolved_at])
+
+  @@map("alert_history")
+}

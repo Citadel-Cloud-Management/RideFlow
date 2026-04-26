@@ -1,0 +1,173 @@
+/**
+ * Migration Wrapper Template: {{MIGRATION_NAME}}
+ *
+ * Prisma migration wrapper with up/down operations, logging, and rollback support.
+ *
+ * Usage:
+ *   Replace {{MIGRATION_NAME}}, {{DESCRIPTION}} with actual values.
+ *   Copy to: src/database/migrations/{{timestamp}}_{{migration_name}}.ts
+ *
+ * Note: Prisma handles schema migrations via `prisma migrate dev`.
+ *       This wrapper is for data migrations and custom SQL that accompany schema changes.
+ */
+
+import { PrismaClient } from '@prisma/client';
+import pino from 'pino';
+
+const logger = pino({ name: 'migration:{{MIGRATION_NAME}}' });
+
+interface MigrationContext {
+  prisma: PrismaClient;
+  dryRun: boolean;
+}
+
+/**
+ * {{DESCRIPTION}}
+ *
+ * Migration: {{MIGRATION_NAME}}
+ * Created: {{TIMESTAMP}}
+ */
+export const migration = {
+  name: '{{MIGRATION_NAME}}',
+  description: '{{DESCRIPTION}}',
+
+  /**
+   * Apply the migration (forward).
+   */
+  async up(ctx: MigrationContext): Promise<void> {
+    const { prisma, dryRun } = ctx;
+    const startTime = Date.now();
+
+    logger.info({ migration: this.name, dryRun }, 'Starting migration UP');
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        // --- Step 1: Validate preconditions ---
+        logger.info('Step 1: Validating preconditions...');
+
+        // Example: Check that the target table exists and has expected shape
+        const tableExists = await tx.$queryRaw<Array<{ exists: boolean }>>`
+          SELECT EXISTS (
+            SELECT FROM information_schema.tables
+            WHERE table_schema = 'public'
+            AND table_name = '{{table_name}}'
+          );
+        `;
+
+        if (!tableExists[0]?.exists) {
+          throw new Error('Target table {{table_name}} does not exist. Run prisma migrate first.');
+        }
+
+        // --- Step 2: Perform data migration ---
+        logger.info('Step 2: Performing data migration...');
+
+        if (dryRun) {
+          // Count affected rows without modifying
+          const affectedCount = await tx.$queryRaw<Array<{ count: bigint }>>`
+            SELECT COUNT(*) as count FROM "{{table_name}}"
+            WHERE /* migration condition */
+            TRUE;
+          `;
+          logger.info({ affectedRows: Number(affectedCount[0]?.count ?? 0) }, 'Dry run: rows that would be affected');
+        } else {
+          // Execute the actual data migration
+          // Example: Backfill a new column
+          const result = await tx.$executeRaw`
+            UPDATE "{{table_name}}"
+            SET /* column = value */
+              updated_at = NOW()
+            WHERE /* migration condition */
+              TRUE;
+          `;
+          logger.info({ rowsUpdated: result }, 'Data migration applied');
+        }
+
+        // --- Step 3: Validate postconditions ---
+        logger.info('Step 3: Validating postconditions...');
+
+        // Example: Verify no nulls remain in a required column
+        // const nullCount = await tx.$queryRaw<Array<{ count: bigint }>>`
+        //   SELECT COUNT(*) as count FROM "{{table_name}}"
+        //   WHERE "required_column" IS NULL;
+        // `;
+        // if (Number(nullCount[0]?.count ?? 0) > 0) {
+        //   throw new Error('Postcondition failed: null values remain');
+        // }
+      });
+
+      const duration = Date.now() - startTime;
+      logger.info({ migration: this.name, duration, dryRun }, 'Migration UP completed');
+    } catch (error) {
+      const duration = Date.now() - startTime;
+      logger.error({ error, migration: this.name, duration }, 'Migration UP failed');
+      throw error;
+    }
+  },
+
+  /**
+   * Rollback the migration (reverse).
+   */
+  async down(ctx: MigrationContext): Promise<void> {
+    const { prisma, dryRun } = ctx;
+    const startTime = Date.now();
+
+    logger.info({ migration: this.name, dryRun }, 'Starting migration DOWN (rollback)');
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        if (dryRun) {
+          logger.info('Dry run: Would rollback migration {{MIGRATION_NAME}}');
+        } else {
+          // Reverse the data migration
+          // Example: Revert backfilled column
+          const result = await tx.$executeRaw`
+            UPDATE "{{table_name}}"
+            SET /* column = previous_value */
+              updated_at = NOW()
+            WHERE /* rollback condition */
+              TRUE;
+          `;
+          logger.info({ rowsReverted: result }, 'Data migration rolled back');
+        }
+      });
+
+      const duration = Date.now() - startTime;
+      logger.info({ migration: this.name, duration, dryRun }, 'Migration DOWN completed');
+    } catch (error) {
+      const duration = Date.now() - startTime;
+      logger.error({ error, migration: this.name, duration }, 'Migration DOWN failed');
+      throw error;
+    }
+  },
+};
+
+// --- Runner ---
+
+async function main(): Promise<void> {
+  const prisma = new PrismaClient();
+  const direction = process.argv[2] || 'up';
+  const dryRun = process.argv.includes('--dry-run');
+
+  try {
+    await prisma.$connect();
+
+    if (direction === 'up') {
+      await migration.up({ prisma, dryRun });
+    } else if (direction === 'down') {
+      await migration.down({ prisma, dryRun });
+    } else {
+      logger.error({ direction }, 'Invalid direction. Use "up" or "down".');
+      process.exit(1);
+    }
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+// Run if executed directly
+if (require.main === module) {
+  main().catch((error) => {
+    logger.fatal({ error }, 'Migration failed');
+    process.exit(1);
+  });
+}

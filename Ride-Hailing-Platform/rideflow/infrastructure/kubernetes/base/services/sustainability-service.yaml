@@ -1,0 +1,159 @@
+# ===========================================
+# Sustainability Service Kubernetes Manifests
+# Carbon tracking, EV incentives, eco features
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sustainability-service
+  namespace: rideflow
+  labels:
+    app: sustainability-service
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sustainability-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: sustainability-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3020"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: rideflow-services
+      containers:
+        - name: sustainability-service
+          image: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/sustainability-service:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3020
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+          env:
+            - name: PORT
+              value: "3020"
+            - name: SERVICE_NAME
+              value: "sustainability-service"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3020
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3020
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - sustainability-service
+                topologyKey: kubernetes.io/hostname
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sustainability-service
+  namespace: rideflow
+  labels:
+    app: sustainability-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3020
+      targetPort: 3020
+      protocol: TCP
+      name: http
+  selector:
+    app: sustainability-service
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: sustainability-service-hpa
+  namespace: rideflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sustainability-service
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sustainability-service-pdb
+  namespace: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: sustainability-service

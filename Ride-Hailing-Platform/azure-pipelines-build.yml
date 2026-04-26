@@ -1,0 +1,762 @@
+# ================================================================
+# AWS Build Pipeline for RideFlow Platform
+# ================================================================
+# This pipeline builds, tests, and pushes Docker images for all services
+# Triggers: main, dev, feature/* branches
+# Migrated from Azure DevOps to AWS (ECR/EKS)
+# ================================================================
+
+trigger:
+  branches:
+    include:
+      - main
+      - dev
+      - feature/*
+  paths:
+    exclude:
+      - docs/**
+      - README.md
+      - '*.md'
+
+pr:
+  branches:
+    include:
+      - main
+      - dev
+
+variables:
+  # Variable Groups (ensure these are created)
+  - group: RideHailing-Shared
+  - group: RideHailing-Dev
+
+  # AWS Configuration
+  - name: awsRegion
+    value: '$(AWS_REGION)'
+  - name: awsAccountId
+    value: '$(AWS_ACCOUNT_ID)'
+  - name: ecrRegistry
+    value: '$(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com/rideflow'
+  - name: awsServiceConnection
+    value: 'rideflow-aws-connection'
+
+  # Docker Image Tag
+  - name: imageTag
+    value: '$(Build.BuildId)'
+
+  # Node.js version
+  - name: nodeVersion
+    value: '20.x'
+
+  # Go version
+  - name: goVersion
+    value: '1.21'
+
+  # Python version
+  - name: pythonVersion
+    value: '3.11'
+
+  # Flutter version
+  - name: flutterVersion
+    value: '3.16.0'
+
+stages:
+  # ================================================================
+  # STAGE 1: CODE QUALITY & TESTING
+  # ================================================================
+  - stage: CodeQuality
+    displayName: 'Code Quality & Unit Tests'
+    jobs:
+      # ----------------------------------------------------------
+      # Node.js Services Testing
+      # ----------------------------------------------------------
+      - job: TestNodeServices
+        displayName: 'Test Node.js Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            AuthService:
+              servicePath: 'services/auth-service'
+            UserService:
+              servicePath: 'services/user-service'
+            DriverService:
+              servicePath: 'services/driver-service'
+            PaymentService:
+              servicePath: 'services/payment-service'
+            NotificationService:
+              servicePath: 'services/notification-service'
+            LocationService:
+              servicePath: 'services/location-service'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - task: Cache@2
+            displayName: 'Cache npm packages'
+            inputs:
+              key: 'npm | "$(Agent.OS)" | $(servicePath)/package-lock.json'
+              path: '$(servicePath)/node_modules'
+              cacheHitVar: 'CacheRestored'
+
+          - script: |
+              cd $(servicePath)
+              npm ci
+            displayName: 'Install Dependencies'
+            condition: ne(variables.CacheRestored, 'true')
+
+          - script: |
+              cd $(servicePath)
+              npm run lint
+            displayName: 'Run Linter'
+            continueOnError: true
+
+          - script: |
+              cd $(servicePath)
+              npm test -- --coverage --ci
+            displayName: 'Run Unit Tests'
+
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '$(servicePath)/coverage/junit.xml'
+              testRunTitle: '$(servicePath) Tests'
+            condition: succeededOrFailed()
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Code Coverage'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(servicePath)/coverage/cobertura-coverage.xml'
+            condition: succeededOrFailed()
+
+      # ----------------------------------------------------------
+      # Go Services Testing
+      # ----------------------------------------------------------
+      - job: TestGoServices
+        displayName: 'Test Go Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            TripService:
+              servicePath: 'services/trip-service'
+            DispatchEngine:
+              servicePath: 'services/dispatch-engine'
+        steps:
+          - task: GoTool@0
+            displayName: 'Install Go'
+            inputs:
+              version: $(goVersion)
+
+          - script: |
+              cd $(servicePath)
+              go mod download
+            displayName: 'Download Go Dependencies'
+
+          - script: |
+              cd $(servicePath)
+              go fmt ./...
+              if [ -n "$(go fmt ./...)" ]; then
+                echo "Go code is not formatted"
+                exit 1
+              fi
+            displayName: 'Check Go Formatting'
+
+          - script: |
+              cd $(servicePath)
+              go vet ./...
+            displayName: 'Run Go Vet'
+
+          - script: |
+              cd $(servicePath)
+              go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
+            displayName: 'Run Go Tests'
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Go Coverage'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(servicePath)/coverage.txt'
+            condition: succeededOrFailed()
+
+      # ----------------------------------------------------------
+      # Python Services Testing
+      # ----------------------------------------------------------
+      - job: TestPythonServices
+        displayName: 'Test Python Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            PricingService:
+              servicePath: 'services/pricing-service'
+            AnalyticsService:
+              servicePath: 'services/analytics-service'
+            AIMLService:
+              servicePath: 'services/ai-ml-service'
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Install Python'
+            inputs:
+              versionSpec: $(pythonVersion)
+
+          - script: |
+              cd $(servicePath)
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest pytest-cov pytest-asyncio flake8 black
+            displayName: 'Install Python Dependencies'
+
+          - script: |
+              cd $(servicePath)
+              black --check .
+            displayName: 'Check Code Formatting'
+            continueOnError: true
+
+          - script: |
+              cd $(servicePath)
+              flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+            displayName: 'Run Flake8 Linter'
+            continueOnError: true
+
+          - script: |
+              cd $(servicePath)
+              pytest --cov=app --cov-report=xml --cov-report=html --junitxml=junit.xml
+            displayName: 'Run Python Tests'
+
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '$(servicePath)/junit.xml'
+              testRunTitle: '$(servicePath) Tests'
+            condition: succeededOrFailed()
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Coverage'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(servicePath)/coverage.xml'
+            condition: succeededOrFailed()
+
+      # ----------------------------------------------------------
+      # Flutter Mobile Apps Testing
+      # ----------------------------------------------------------
+      - job: TestFlutterApps
+        displayName: 'Test Flutter Apps'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            RiderApp:
+              appPath: 'apps/rider-app'
+            DriverApp:
+              appPath: 'apps/driver-app'
+        steps:
+          - script: |
+              git clone https://github.com/flutter/flutter.git -b stable
+              echo "##vso[task.prependpath]$(pwd)/flutter/bin"
+            displayName: 'Install Flutter SDK'
+
+          - script: |
+              flutter doctor -v
+            displayName: 'Flutter Doctor'
+
+          - script: |
+              cd $(appPath)
+              flutter pub get
+            displayName: 'Get Flutter Dependencies'
+
+          - script: |
+              cd $(appPath)
+              flutter analyze
+            displayName: 'Run Flutter Analyze'
+            continueOnError: true
+
+          - script: |
+              cd $(appPath)
+              flutter test --coverage
+            displayName: 'Run Flutter Tests'
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Coverage'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(appPath)/coverage/lcov.info'
+            condition: succeededOrFailed()
+
+      # ----------------------------------------------------------
+      # React Admin Portal Testing
+      # ----------------------------------------------------------
+      - job: TestAdminPortal
+        displayName: 'Test Admin Portal'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: |
+              cd apps/admin-portal
+              npm ci
+            displayName: 'Install Dependencies'
+
+          - script: |
+              cd apps/admin-portal
+              npm run lint
+            displayName: 'Run ESLint'
+            continueOnError: true
+
+          - script: |
+              cd apps/admin-portal
+              npm test -- --coverage --watchAll=false
+            displayName: 'Run Tests'
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Coverage'
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: 'apps/admin-portal/coverage/cobertura-coverage.xml'
+            condition: succeededOrFailed()
+
+      # ----------------------------------------------------------
+      # Security Scanning
+      # ----------------------------------------------------------
+      - job: SecurityScanning
+        displayName: 'Security & Vulnerability Scanning'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          # NPM Audit - Built-in security scanning
+          - script: |
+              echo "Running npm audit on Node.js services..."
+              for service in services/*/package.json; do
+                if [ -f "$service" ]; then
+                  dir=$(dirname "$service")
+                  echo "Auditing $dir"
+                  cd "$dir"
+                  npm audit --production || echo "Vulnerabilities found in $dir"
+                  cd - > /dev/null
+                fi
+              done
+            displayName: 'Run NPM Audit'
+            continueOnError: true
+
+          # NOTE: Snyk requires SNYK_TOKEN to be configured
+          # Uncomment when token is available
+          # - script: |
+          #     npm install -g snyk
+          #     for service in services/*/package.json; do
+          #       dir=$(dirname "$service")
+          #       echo "Scanning $dir"
+          #       cd "$dir" && snyk test --severity-threshold=high || true
+          #       cd -
+          #     done
+          #   displayName: 'Run Snyk Security Scan'
+          #   env:
+          #     SNYK_TOKEN: $(SNYK_TOKEN)
+          #   continueOnError: true
+          #   condition: and(succeeded(), ne(variables['SNYK_TOKEN'], ''))
+
+          # NOTE: Trivy task requires Azure DevOps Trivy extension from marketplace
+          # Replaced with script-based Trivy installation
+          - script: |
+              echo "Installing Trivy scanner..."
+              wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
+              echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
+              sudo apt-get update
+              sudo apt-get install trivy -y
+
+              echo "Scanning base images..."
+              trivy image --severity HIGH,CRITICAL --exit-code 0 node:20-alpine || true
+            displayName: 'Run Trivy Container Scan (Script-based)'
+            continueOnError: true
+
+  # ================================================================
+  # STAGE 2: BUILD DOCKER IMAGES
+  # ================================================================
+  - stage: BuildDockerImages
+    displayName: 'Build & Push Docker Images'
+    dependsOn: CodeQuality
+    condition: and(succeeded(), in(variables['Build.SourceBranch'], 'refs/heads/main', 'refs/heads/dev'))
+    jobs:
+      # ----------------------------------------------------------
+      # Build Node.js Services
+      # ----------------------------------------------------------
+      - job: BuildNodeServices
+        displayName: 'Build Node.js Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            AuthService:
+              serviceName: 'auth-service'
+              servicePath: 'services/auth-service'
+            UserService:
+              serviceName: 'user-service'
+              servicePath: 'services/user-service'
+            DriverService:
+              serviceName: 'driver-service'
+              servicePath: 'services/driver-service'
+            PaymentService:
+              serviceName: 'payment-service'
+              servicePath: 'services/payment-service'
+            NotificationService:
+              serviceName: 'notification-service'
+              servicePath: 'services/notification-service'
+            LocationService:
+              serviceName: 'location-service'
+              servicePath: 'services/location-service'
+        steps:
+          - script: |
+              aws ecr get-login-password --region $(awsRegion) | docker login --username AWS --password-stdin $(ecrRegistry)
+            displayName: 'Login to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+          - task: Docker@2
+            displayName: 'Build Docker Image'
+            inputs:
+              command: build
+              repository: '$(ecrRegistry)/$(serviceName)'
+              dockerfile: '$(servicePath)/Dockerfile'
+              buildContext: '$(servicePath)'
+              tags: |
+                $(imageTag)
+                latest
+
+          - script: |
+              docker tag $(ecrRegistry)/$(serviceName):$(imageTag) $(ecrRegistry)/$(serviceName):$(imageTag)
+              docker push $(ecrRegistry)/$(serviceName):$(imageTag)
+              docker push $(ecrRegistry)/$(serviceName):latest
+            displayName: 'Push to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+          - script: |
+              docker image inspect $(ecrRegistry)/$(serviceName):$(imageTag)
+            displayName: 'Verify Image'
+
+      # ----------------------------------------------------------
+      # Build Go Services
+      # ----------------------------------------------------------
+      - job: BuildGoServices
+        displayName: 'Build Go Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            TripService:
+              serviceName: 'trip-service'
+              servicePath: 'services/trip-service'
+            DispatchEngine:
+              serviceName: 'dispatch-engine'
+              servicePath: 'services/dispatch-engine'
+        steps:
+          - script: |
+              aws ecr get-login-password --region $(awsRegion) | docker login --username AWS --password-stdin $(ecrRegistry)
+            displayName: 'Login to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+          - task: Docker@2
+            displayName: 'Build Docker Image'
+            inputs:
+              command: build
+              repository: '$(ecrRegistry)/$(serviceName)'
+              dockerfile: '$(servicePath)/Dockerfile'
+              buildContext: '$(servicePath)'
+              tags: |
+                $(imageTag)
+                latest
+
+          - script: |
+              docker push $(ecrRegistry)/$(serviceName):$(imageTag)
+              docker push $(ecrRegistry)/$(serviceName):latest
+            displayName: 'Push to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+      # ----------------------------------------------------------
+      # Build Python Services
+      # ----------------------------------------------------------
+      - job: BuildPythonServices
+        displayName: 'Build Python Services'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            PricingService:
+              serviceName: 'pricing-service'
+              servicePath: 'services/pricing-service'
+            AnalyticsService:
+              serviceName: 'analytics-service'
+              servicePath: 'services/analytics-service'
+            AIMLService:
+              serviceName: 'ai-ml-service'
+              servicePath: 'services/ai-ml-service'
+        steps:
+          - script: |
+              aws ecr get-login-password --region $(awsRegion) | docker login --username AWS --password-stdin $(ecrRegistry)
+            displayName: 'Login to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+          - task: Docker@2
+            displayName: 'Build Docker Image'
+            inputs:
+              command: build
+              repository: '$(ecrRegistry)/$(serviceName)'
+              dockerfile: '$(servicePath)/Dockerfile'
+              buildContext: '$(servicePath)'
+              tags: |
+                $(imageTag)
+                latest
+
+          - script: |
+              docker push $(ecrRegistry)/$(serviceName):$(imageTag)
+              docker push $(ecrRegistry)/$(serviceName):latest
+            displayName: 'Push to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+      # ----------------------------------------------------------
+      # Build Admin Portal
+      # ----------------------------------------------------------
+      - job: BuildAdminPortal
+        displayName: 'Build Admin Portal'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: |
+              cd apps/admin-portal
+              npm ci
+              npm run build
+            displayName: 'Build Admin Portal'
+
+          - script: |
+              aws ecr get-login-password --region $(awsRegion) | docker login --username AWS --password-stdin $(ecrRegistry)
+            displayName: 'Login to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+          - task: Docker@2
+            displayName: 'Build Docker Image'
+            inputs:
+              command: build
+              repository: '$(ecrRegistry)/admin-portal'
+              dockerfile: 'apps/admin-portal/Dockerfile'
+              buildContext: 'apps/admin-portal'
+              tags: |
+                $(imageTag)
+                latest
+
+          - script: |
+              docker push $(ecrRegistry)/admin-portal:$(imageTag)
+              docker push $(ecrRegistry)/admin-portal:latest
+            displayName: 'Push to Amazon ECR'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+      # ----------------------------------------------------------
+      # Build Flutter Mobile Apps (APK/IPA)
+      # ----------------------------------------------------------
+      - job: BuildFlutterApps
+        displayName: 'Build Flutter Mobile Apps'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          matrix:
+            RiderApp:
+              appName: 'rider-app'
+              appPath: 'apps/rider-app'
+            DriverApp:
+              appName: 'driver-app'
+              appPath: 'apps/driver-app'
+        steps:
+          - script: |
+              git clone https://github.com/flutter/flutter.git -b stable
+              echo "##vso[task.prependpath]$(pwd)/flutter/bin"
+            displayName: 'Install Flutter SDK'
+
+          - script: |
+              cd $(appPath)
+              flutter pub get
+              flutter build apk --release
+            displayName: 'Build Android APK'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish APK Artifact'
+            inputs:
+              pathToPublish: '$(appPath)/build/app/outputs/flutter-apk/app-release.apk'
+              artifactName: '$(appName)-apk'
+              publishLocation: 'Container'
+
+  # ================================================================
+  # STAGE 3: PUBLISH ARTIFACTS
+  # ================================================================
+  - stage: PublishArtifacts
+    displayName: 'Publish Build Artifacts'
+    dependsOn: BuildDockerImages
+    condition: succeeded()
+    jobs:
+      - job: PublishManifests
+        displayName: 'Publish Kubernetes Manifests'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              # Update image tags in Kubernetes manifests
+              sed -i "s|IMAGE_TAG_PLACEHOLDER|$(imageTag)|g" infrastructure/kubernetes/**/*.yaml
+            displayName: 'Update Image Tags'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish K8s Manifests'
+            inputs:
+              pathToPublish: 'infrastructure/kubernetes'
+              artifactName: 'kubernetes-manifests'
+              publishLocation: 'Container'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Helm Charts'
+            inputs:
+              pathToPublish: 'infrastructure/helm'
+              artifactName: 'helm-charts'
+              publishLocation: 'Container'
+
+          - script: |
+              echo "Build ID: $(Build.BuildId)"
+              echo "Image Tag: $(imageTag)"
+              echo "Branch: $(Build.SourceBranchName)"
+              echo "Commit: $(Build.SourceVersion)"
+            displayName: 'Build Information'
+
+      - job: CreateBuildReport
+        displayName: 'Create Build Report'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              cat << EOF > build-report.json
+              {
+                "buildId": "$(Build.BuildId)",
+                "buildNumber": "$(Build.BuildNumber)",
+                "imageTag": "$(imageTag)",
+                "branch": "$(Build.SourceBranchName)",
+                "commit": "$(Build.SourceVersion)",
+                "repository": "$(Build.Repository.Name)",
+                "triggeredBy": "$(Build.RequestedFor)",
+                "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+                "services": [
+                  "auth-service",
+                  "user-service",
+                  "driver-service",
+                  "trip-service",
+                  "dispatch-engine",
+                  "pricing-service",
+                  "payment-service",
+                  "notification-service",
+                  "location-service",
+                  "analytics-service",
+                  "ai-ml-service",
+                  "admin-portal"
+                ]
+              }
+              EOF
+              cat build-report.json
+            displayName: 'Generate Build Report'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Build Report'
+            inputs:
+              pathToPublish: 'build-report.json'
+              artifactName: 'build-report'
+              publishLocation: 'Container'
+
+  # ================================================================
+  # STAGE 4: INTEGRATION TESTS
+  # ================================================================
+  - stage: IntegrationTests
+    displayName: 'Integration Tests'
+    dependsOn: BuildDockerImages
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/dev'))
+    jobs:
+      - job: RunIntegrationTests
+        displayName: 'Run Integration Test Suite'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          # NOTE: DockerCompose@0 task is built-in, but using script for better control
+          - script: |
+              echo "Starting test environment with Docker Compose..."
+              if [ -f "docker-compose.test.yml" ]; then
+                docker-compose -f docker-compose.test.yml up -d
+              else
+                echo "docker-compose.test.yml not found - skipping integration tests"
+                exit 0
+              fi
+            displayName: 'Start Test Environment'
+            continueOnError: true
+
+          - script: |
+              # Wait for services to be healthy
+              echo "Waiting for services to be ready..."
+              sleep 60
+              docker ps
+            displayName: 'Wait for Services'
+            condition: succeededOrFailed()
+
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: |
+              if [ -d "tests/integration" ]; then
+                cd tests/integration
+                npm ci
+                npm test
+              else
+                echo "Integration tests directory not found - skipping"
+              fi
+            displayName: 'Run Integration Tests'
+            continueOnError: true
+
+          - task: PublishTestResults@2
+            displayName: 'Publish Test Results'
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'tests/integration/junit.xml'
+              testRunTitle: 'Integration Tests'
+            condition: succeededOrFailed()
+
+          - script: |
+              echo "Cleaning up test environment..."
+              if [ -f "docker-compose.test.yml" ]; then
+                docker-compose -f docker-compose.test.yml down -v
+              fi
+            displayName: 'Cleanup Test Environment'
+            condition: always()

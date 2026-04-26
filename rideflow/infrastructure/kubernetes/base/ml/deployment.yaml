@@ -1,0 +1,241 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-model-serving
+  namespace: rideflow
+  labels:
+    app: ml-model-serving
+    component: matching
+    tier: ml
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: ml-model-serving
+  template:
+    metadata:
+      labels:
+        app: ml-model-serving
+        component: matching
+        tier: ml
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ml-model-serving
+
+      # Init container to download model
+      initContainers:
+      - name: model-loader
+        image: google/cloud-sdk:alpine
+        command:
+        - sh
+        - -c
+        - |
+          # Download model from GCS/S3/Azure Blob
+          # Example for GCS:
+          # gsutil -m cp -r gs://rideflow-ml-models/matching-model-v1/* /models/
+          # For S3:
+          # aws s3 sync s3://rideflow-ml-models/matching-model-v1/ /models/
+          echo "Model loader initialized"
+          mkdir -p /models/v1
+        volumeMounts:
+        - name: model-storage
+          mountPath: /models
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "200m"
+
+      containers:
+      - name: ml-inference
+        image: rideflow/ml-model-serving:1.0.0
+        imagePullPolicy: Always
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+        - name: grpc
+          containerPort: 9000
+          protocol: TCP
+
+        env:
+        - name: MODEL_PATH
+          value: "/models/v1"
+        - name: MODEL_FORMAT
+          value: "onnx"
+        - name: MODEL_VERSION
+          value: "v1"
+        - name: ENABLE_CACHING
+          value: "true"
+        - name: CACHE_TTL
+          value: "300"
+        - name: MAX_BATCH_SIZE
+          value: "32"
+        - name: BATCH_WAIT_TIME
+          value: "50"
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: ml-config
+              key: redis.host
+        - name: REDIS_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: ml-config
+              key: redis.port
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: password
+        - name: LOG_LEVEL
+          value: "info"
+        - name: NODE_ENV
+          value: "production"
+
+        # Resource limits
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+
+        # Liveness probe
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        # Readiness probe
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 2
+
+        # Startup probe
+        startupProbe:
+          httpGet:
+            path: /startup
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 10
+
+        volumeMounts:
+        - name: model-storage
+          mountPath: /models
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+
+      volumes:
+      - name: model-storage
+        persistentVolumeClaim:
+          claimName: ml-model-storage
+      - name: tmp
+        emptyDir: {}
+
+      # Node affinity for GPU nodes (if using GPU inference)
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+              - key: node-type
+                operator: In
+                values:
+                - ml-inference
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ml-model-serving
+              topologyKey: kubernetes.io/hostname
+
+      # Tolerations for dedicated ML nodes
+      tolerations:
+      - key: "ml-workload"
+        operator: "Equal"
+        value: "true"
+        effect: "NoSchedule"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-model-serving
+  namespace: rideflow
+  labels:
+    app: ml-model-serving
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+    protocol: TCP
+  - name: grpc
+    port: 9000
+    targetPort: grpc
+    protocol: TCP
+  selector:
+    app: ml-model-serving
+  sessionAffinity: None
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-model-serving
+  namespace: rideflow
+  labels:
+    app: ml-model-serving
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ml-model-serving
+  namespace: rideflow
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: ml-model-serving

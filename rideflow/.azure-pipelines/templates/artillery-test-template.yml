@@ -1,0 +1,59 @@
+# Artillery Test Template
+# Reusable template for running Artillery load tests
+
+parameters:
+  - name: testConfig
+    type: string
+  - name: testName
+    type: string
+  - name: environment
+    type: string
+    default: 'staging'
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '18.x'
+    displayName: 'Install Node.js'
+
+  - script: |
+      npm install -g artillery@latest
+    displayName: 'Install Artillery'
+
+  - script: |
+      npm install
+    workingDirectory: $(Build.SourcesDirectory)
+    displayName: 'Install Dependencies'
+
+  - script: |
+      export API_GATEWAY=$(STAGING_API_GATEWAY)
+      export WS_ENDPOINT=$(STAGING_WS_ENDPOINT)
+      export AUTH_SERVICE=$(STAGING_AUTH_SERVICE)
+      export RIDE_SERVICE=$(STAGING_RIDE_SERVICE)
+      export PRICING_SERVICE=$(STAGING_PRICING_SERVICE)
+
+      artillery run \
+        --output $(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-results.json \
+        ${{ parameters.testConfig }}
+    displayName: 'Run Artillery Test: ${{ parameters.testName }}'
+    continueOnError: true
+
+  - script: |
+      artillery report \
+        $(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-results.json \
+        --output $(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-report.html
+    displayName: 'Generate Artillery HTML Report'
+    condition: always()
+
+  - script: |
+      mkdir -p $(Build.ArtifactStagingDirectory)/load-test-results
+      cp $(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-* \
+         $(Build.ArtifactStagingDirectory)/load-test-results/ || true
+    displayName: 'Copy Test Results'
+
+  - task: PublishBuildArtifacts@1
+    inputs:
+      PathtoPublish: '$(Build.ArtifactStagingDirectory)/load-test-results'
+      ArtifactName: 'artillery-${{ parameters.testName }}-results'
+    displayName: 'Publish Artillery Results'
+    condition: always()

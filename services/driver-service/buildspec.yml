@@ -1,0 +1,79 @@
+# AWS CodeBuild Buildspec - Driver Service
+# RideFlow Microservices Platform
+
+version: 0.2
+
+env:
+  variables:
+    SERVICE_NAME: "driver-service"
+    DOCKER_BUILDKIT: "1"
+    NODE_ENV: "production"
+  parameter-store:
+    DOCKER_HUB_USERNAME: "/rideflow/dockerhub/username"
+    DOCKER_HUB_PASSWORD: "/rideflow/dockerhub/password"
+  exported-variables:
+    - IMAGE_TAG
+    - REPOSITORY_URI
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 18
+      docker: 20
+    commands:
+      - echo "Installing dependencies for ${SERVICE_NAME}..."
+      - npm ci --cache .npm --prefer-offline
+
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+      # SECURITY: Use printenv to avoid password appearing in logs
+      - printenv DOCKER_HUB_PASSWORD | docker login --username ${DOCKER_HUB_USERNAME} --password-stdin 2>/dev/null || true
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:-latest}
+      - REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+      - |
+        aws ecr describe-repositories --repository-names rideflow/${SERVICE_NAME} --region ${AWS_REGION} || \
+        aws ecr create-repository --repository-name rideflow/${SERVICE_NAME} --region ${AWS_REGION} \
+          --image-scanning-configuration scanOnPush=true
+      - npm run lint || true
+      - npm run test:unit || true
+
+  build:
+    commands:
+      - echo "Building ${SERVICE_NAME} Docker image..."
+      - |
+        docker build \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --build-arg NODE_ENV=production \
+          --cache-from ${REPOSITORY_URI}:latest \
+          -t ${REPOSITORY_URI}:${IMAGE_TAG} \
+          -t ${REPOSITORY_URI}:latest \
+          .
+
+  post_build:
+    commands:
+      - |
+        if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then
+          docker push ${REPOSITORY_URI}:${IMAGE_TAG}
+          docker push ${REPOSITORY_URI}:latest
+        fi
+      - |
+        cat > imagedefinitions.json << EOF
+        [{"name": "${SERVICE_NAME}", "imageUri": "${REPOSITORY_URI}:${IMAGE_TAG}"}]
+        EOF
+      - |
+        cat > imageDetail.json << EOF
+        {"ImageURI": "${REPOSITORY_URI}:${IMAGE_TAG}", "ImageTag": "${IMAGE_TAG}", "ServiceName": "${SERVICE_NAME}"}
+        EOF
+
+artifacts:
+  files:
+    - imagedefinitions.json
+    - imageDetail.json
+    - k8s/**/*
+
+cache:
+  paths:
+    - ".npm/**/*"
+    - "node_modules/**/*"

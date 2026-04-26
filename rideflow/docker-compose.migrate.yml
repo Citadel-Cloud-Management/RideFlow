@@ -1,0 +1,259 @@
+version: '3.8'
+
+# ===========================================
+# RideFlow Database Migration Service
+# ===========================================
+# This compose file defines a service to run all database migrations
+# Usage: docker-compose -f docker-compose.migrate.yml up
+#
+# This service:
+# - Waits for all database services to be healthy
+# - Runs migrations for all services with Prisma schemas
+# - Exits after completion
+
+services:
+  # ===========================================
+  # MIGRATION RUNNER
+  # ===========================================
+
+  migrate:
+    image: node:20-alpine
+    container_name: rideflow-migrate
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/rideflow
+      - REDIS_URL=redis://redis:6379
+      - MONGODB_URL=mongodb://mongodb:27017/rideflow
+      - NODE_ENV=development
+    command: >
+      sh -c "
+        echo '==========================================';
+        echo 'RideFlow Database Migration Runner';
+        echo '==========================================';
+        echo '';
+
+        echo 'Installing dependencies...';
+        npm install -g prisma@latest;
+
+        echo '';
+        echo 'Waiting for databases to be ready...';
+        sleep 5;
+
+        echo '';
+        echo '==========================================';
+        echo 'Running migrations for all services';
+        echo '==========================================';
+        echo '';
+
+        # Array of services to migrate
+        services='user-service driver-service ride-service payment-service safety-service pooling-service driver-finance-service sustainability-service';
+
+        success_count=0;
+        fail_count=0;
+
+        for service in $$services; do
+          service_path=\"backend/services/$$service\";
+
+          if [ -d \"$$service_path\" ] && [ -f \"$$service_path/prisma/schema.prisma\" ]; then
+            echo '==========================================';
+            echo \"Service: $$service\";
+            echo '==========================================';
+
+            cd \"$$service_path\";
+
+            if npx prisma migrate deploy; then
+              echo \"✓ Migrations completed for $$service\";
+              success_count=$$((success_count + 1));
+            else
+              echo \"✗ Migrations failed for $$service\";
+              fail_count=$$((fail_count + 1));
+            fi;
+
+            echo '';
+            cd /app;
+          else
+            echo \"⊘ Skipping $$service (no Prisma schema found)\";
+          fi;
+        done;
+
+        echo '';
+        echo '==========================================';
+        echo 'Migration Summary';
+        echo '==========================================';
+        echo \"Successful: $$success_count\";
+        echo \"Failed: $$fail_count\";
+        echo '';
+
+        if [ $$fail_count -gt 0 ]; then
+          echo '✗ Migration process completed with errors';
+          exit 1;
+        else
+          echo '✓ All migrations completed successfully';
+          exit 0;
+        fi;
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    networks:
+      - rideflow-network
+
+  # ===========================================
+  # SEED RUNNER (Optional)
+  # ===========================================
+
+  seed:
+    image: node:20-alpine
+    container_name: rideflow-seed
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/rideflow
+      - REDIS_URL=redis://redis:6379
+      - MONGODB_URL=mongodb://mongodb:27017/rideflow
+      - NODE_ENV=development
+    command: >
+      sh -c "
+        echo '==========================================';
+        echo 'RideFlow Database Seed Runner';
+        echo '==========================================';
+        echo '';
+
+        echo 'Waiting for migrations to complete...';
+        sleep 10;
+
+        echo '';
+        echo '==========================================';
+        echo 'Seeding database with test data';
+        echo '==========================================';
+        echo '';
+
+        # Array of services to seed (in order)
+        services='user-service driver-service ride-service payment-service safety-service pooling-service driver-finance-service sustainability-service';
+
+        success_count=0;
+        fail_count=0;
+        skip_count=0;
+
+        for service in $$services; do
+          service_path=\"backend/services/$$service\";
+
+          if [ -d \"$$service_path\" ] && [ -f \"$$service_path/package.json\" ]; then
+            cd \"$$service_path\";
+
+            # Check if service has a seed script
+            if grep -q '\"seed\"' package.json 2>/dev/null; then
+              echo '==========================================';
+              echo \"Seeding: $$service\";
+              echo '==========================================';
+
+              if npm install && npm run seed; then
+                echo \"✓ Seed completed for $$service\";
+                success_count=$$((success_count + 1));
+              else
+                echo \"✗ Seed failed for $$service\";
+                fail_count=$$((fail_count + 1));
+              fi;
+              echo '';
+            else
+              echo \"⊘ No seed script for $$service\";
+              skip_count=$$((skip_count + 1));
+            fi;
+
+            cd /app;
+          fi;
+        done;
+
+        echo '';
+        echo '==========================================';
+        echo 'Seeding Summary';
+        echo '==========================================';
+        echo \"Successful: $$success_count\";
+        echo \"Failed: $$fail_count\";
+        echo \"Skipped: $$skip_count\";
+        echo '';
+
+        if [ $$fail_count -gt 0 ]; then
+          echo '✗ Seeding process completed with errors';
+          exit 1;
+        else
+          echo '✓ Database seeding completed successfully';
+          echo 'Database is ready for development!';
+          exit 0;
+        fi;
+      "
+    depends_on:
+      - migrate
+    networks:
+      - rideflow-network
+    profiles:
+      - seed  # Only run when explicitly requested with --profile seed
+
+  # ===========================================
+  # DATABASE SERVICES
+  # ===========================================
+  # Note: These are references to main docker-compose.yml
+  # Run both files together:
+  # docker-compose -f docker-compose.yml -f docker-compose.migrate.yml up
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rideflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_migrate_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rideflow-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_migrate_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rideflow-network
+
+  mongodb:
+    image: mongo:6
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_migrate_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rideflow-network
+
+volumes:
+  postgres_migrate_data:
+  redis_migrate_data:
+  mongo_migrate_data:
+
+networks:
+  rideflow-network:
+    driver: bridge

@@ -1,0 +1,969 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Safety Service API
+  description: |
+    Safety and security service for the RideFlow platform.
+    Handles SOS alerts, trip sharing, emergency contacts,
+    driver verification, incident reporting, and safety scores.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3010/api/v1
+    description: Local development
+
+tags:
+  - name: SOS
+    description: Emergency SOS alerts
+  - name: Trip Sharing
+    description: Trip sharing with contacts
+  - name: Emergency Contacts
+    description: Emergency contact management
+  - name: Driver Verification
+    description: Driver verification and background checks
+  - name: Incidents
+    description: Incident reporting
+  - name: Safety Score
+    description: User safety scoring
+  - name: Safety Zones
+    description: Safety zone management
+
+paths:
+  /safety/sos:
+    post:
+      tags:
+        - SOS
+      summary: Trigger SOS alert
+      description: Trigger an emergency SOS alert
+      operationId: triggerSOS
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SOSRequest'
+      responses:
+        '201':
+          description: SOS triggered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SOSResponse'
+
+  /safety/sos/{id}/acknowledge:
+    post:
+      tags:
+        - SOS
+      summary: Acknowledge SOS alert
+      description: Acknowledge an SOS alert (admin)
+      operationId: acknowledgeSOS
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                responderId:
+                  type: string
+      responses:
+        '200':
+          description: SOS acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SOSResponse'
+
+  /safety/sos/{id}/resolve:
+    post:
+      tags:
+        - SOS
+      summary: Resolve SOS alert
+      description: Resolve an SOS alert (admin)
+      operationId: resolveSOS
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - notes
+              properties:
+                notes:
+                  type: string
+                falseAlarm:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: SOS resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SOSResponse'
+
+  /safety/sos/active:
+    get:
+      tags:
+        - SOS
+      summary: Get active SOS alerts
+      description: Get all active SOS alerts (admin)
+      operationId: getActiveAlerts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Active alerts retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SOSAlert'
+
+  /safety/share-trip:
+    post:
+      tags:
+        - Trip Sharing
+      summary: Share trip
+      description: Share trip with contacts
+      operationId: shareTrip
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareTripRequest'
+      responses:
+        '201':
+          description: Trip shared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareTripResponse'
+
+  /safety/trip-share/{code}:
+    get:
+      tags:
+        - Trip Sharing
+      summary: Get shared trip
+      description: Get shared trip details (public)
+      operationId: getSharedTrip
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trip details retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedTripDetails'
+
+  /safety/trip-share/{id}:
+    delete:
+      tags:
+        - Trip Sharing
+      summary: Stop trip sharing
+      description: Stop sharing a trip
+      operationId: stopTripShare
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Sharing stopped
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /safety/contacts:
+    get:
+      tags:
+        - Emergency Contacts
+      summary: Get emergency contacts
+      description: Get user's emergency contacts
+      operationId: getContacts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Contacts retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContactsResponse'
+
+    post:
+      tags:
+        - Emergency Contacts
+      summary: Add emergency contact
+      description: Add a new emergency contact
+      operationId: addContact
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyContactRequest'
+      responses:
+        '201':
+          description: Contact added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContact'
+
+  /safety/contacts/{id}:
+    delete:
+      tags:
+        - Emergency Contacts
+      summary: Remove emergency contact
+      description: Remove an emergency contact
+      operationId: removeContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Contact removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /safety/verification/initiate:
+    post:
+      tags:
+        - Driver Verification
+      summary: Initiate verification
+      description: Start driver verification process
+      operationId: initiateVerification
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Verification initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+
+  /safety/verification/status:
+    get:
+      tags:
+        - Driver Verification
+      summary: Get verification status
+      description: Get driver verification status
+      operationId: getVerificationStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Status retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationStatus'
+
+  /safety/verification/update:
+    put:
+      tags:
+        - Driver Verification
+      summary: Update verification
+      description: Update verification status (admin)
+      operationId: updateVerification
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateVerificationRequest'
+      responses:
+        '200':
+          description: Verification updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationStatus'
+
+  /safety/report:
+    post:
+      tags:
+        - Incidents
+      summary: Report incident
+      description: Report a safety incident
+      operationId: reportIncident
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentReportRequest'
+      responses:
+        '201':
+          description: Incident reported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReport'
+
+  /safety/incidents:
+    get:
+      tags:
+        - Incidents
+      summary: Get user incidents
+      description: Get incidents related to the user
+      operationId: getUserIncidents
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Incidents retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IncidentReport'
+
+  /safety/incidents/{id}/status:
+    put:
+      tags:
+        - Incidents
+      summary: Update incident status
+      description: Update incident status (admin)
+      operationId: updateIncidentStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateIncidentRequest'
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReport'
+
+  /safety/safety-score/{userId}:
+    get:
+      tags:
+        - Safety Score
+      summary: Get safety score
+      description: Get user's safety score
+      operationId: getSafetyScore
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Score retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafetyScoreResponse'
+
+  /safety/score/recalculate:
+    post:
+      tags:
+        - Safety Score
+      summary: Recalculate safety score
+      description: Trigger recalculation of user's safety score
+      operationId: recalculateScore
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Score recalculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafetyScoreResponse'
+
+  /safety/zones/check:
+    get:
+      tags:
+        - Safety Zones
+      summary: Check safety zone
+      description: Check if location is in a safety zone
+      operationId: checkSafetyZone
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Zone check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      inZone:
+                        type: boolean
+                      zone:
+                        $ref: '#/components/schemas/SafetyZone'
+
+  /safety/zones/nearby:
+    get:
+      tags:
+        - Safety Zones
+      summary: Get nearby safety zones
+      description: Get safety zones near a location
+      operationId: getNearbySafetyZones
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: radius
+          in: query
+          schema:
+            type: number
+            default: 5
+      responses:
+        '200':
+          description: Zones retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SafetyZone'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    SOSRequest:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+        longitude:
+          type: number
+        address:
+          type: string
+        rideId:
+          type: string
+          format: uuid
+        alertType:
+          type: string
+          enum: [EMERGENCY, ACCIDENT, HARASSMENT, THREAT, MEDICAL, VEHICLE_ISSUE, OTHER]
+        audioRecordingUrl:
+          type: string
+          format: uri
+
+    SOSAlert:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        userType:
+          type: string
+          enum: [RIDER, DRIVER]
+        status:
+          type: string
+          enum: [ACTIVE, ACKNOWLEDGED, RESOLVED, CANCELLED]
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        alertType:
+          type: string
+        location:
+          type: object
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+            address:
+              type: string
+        rideId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    SOSResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/SOSAlert'
+
+    ShareTripRequest:
+      type: object
+      required:
+        - rideId
+        - recipients
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        recipients:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              phone:
+                type: string
+              email:
+                type: string
+                format: email
+          minItems: 1
+          maxItems: 5
+        shareLocation:
+          type: boolean
+          default: true
+        shareETA:
+          type: boolean
+          default: true
+        shareDriverInfo:
+          type: boolean
+          default: true
+        shareVehicleInfo:
+          type: boolean
+          default: true
+        expiresInHours:
+          type: integer
+          default: 24
+          minimum: 1
+          maximum: 48
+
+    ShareTripResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            shareCode:
+              type: string
+            shareUrl:
+              type: string
+              format: uri
+            expiresAt:
+              type: string
+              format: date-time
+            notifiedContacts:
+              type: array
+              items:
+                type: string
+
+    SharedTripDetails:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+            pickup:
+              type: object
+            dropoff:
+              type: object
+            driverLocation:
+              type: object
+            eta:
+              type: integer
+            driver:
+              type: object
+            vehicle:
+              type: object
+
+    EmergencyContact:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        relationship:
+          type: string
+        isPrimary:
+          type: boolean
+        notifyOnSOS:
+          type: boolean
+
+    EmergencyContactRequest:
+      type: object
+      required:
+        - name
+        - phone
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        relationship:
+          type: string
+        isPrimary:
+          type: boolean
+          default: false
+        notifyOnSOS:
+          type: boolean
+          default: true
+        notifyOnTripStart:
+          type: boolean
+          default: false
+
+    EmergencyContactsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmergencyContact'
+
+    VerificationStatus:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        backgroundCheckStatus:
+          type: string
+          enum: [PENDING, IN_PROGRESS, VERIFIED, FAILED]
+        criminalRecordStatus:
+          type: string
+        criminalRecordClear:
+          type: boolean
+        licenseVerified:
+          type: boolean
+        identityVerified:
+          type: boolean
+        vehicleVerified:
+          type: boolean
+        photoVerified:
+          type: boolean
+        overallStatus:
+          type: string
+          enum: [PENDING, VERIFIED, REJECTED]
+
+    VerificationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/VerificationStatus'
+
+    UpdateVerificationRequest:
+      type: object
+      required:
+        - driverId
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        backgroundCheckStatus:
+          type: string
+          enum: [PENDING, IN_PROGRESS, VERIFIED, FAILED]
+        criminalRecordClear:
+          type: boolean
+        licenseVerified:
+          type: boolean
+        identityVerified:
+          type: boolean
+        vehicleVerified:
+          type: boolean
+        photoVerified:
+          type: boolean
+        photoMatchScore:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    IncidentReportRequest:
+      type: object
+      required:
+        - incidentType
+        - description
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        reportedUserId:
+          type: string
+          format: uuid
+        reportedUserType:
+          type: string
+          enum: [RIDER, DRIVER]
+        incidentType:
+          type: string
+          enum: [HARASSMENT, ASSAULT, THEFT, ACCIDENT, UNSAFE_DRIVING, INTOXICATION, FRAUD, PROPERTY_DAMAGE, DISCRIMINATION, OTHER]
+        severity:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        description:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        location:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        photoUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+          maxItems: 5
+        audioUrl:
+          type: string
+          format: uri
+        videoUrl:
+          type: string
+          format: uri
+
+    IncidentReport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        caseNumber:
+          type: string
+        reporterId:
+          type: string
+          format: uuid
+        reporterType:
+          type: string
+        incidentType:
+          type: string
+        severity:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, UNDER_REVIEW, ESCALATED, RESOLVED, CLOSED, DISMISSED]
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+
+    UpdateIncidentRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [OPEN, UNDER_REVIEW, ESCALATED, RESOLVED, CLOSED, DISMISSED]
+        assignedTo:
+          type: string
+        resolution:
+          type: string
+        driverSuspended:
+          type: boolean
+        riderBanned:
+          type: boolean
+        refundIssued:
+          type: boolean
+        compensationAmount:
+          type: number
+
+    SafetyScoreResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            userId:
+              type: string
+              format: uuid
+            score:
+              type: integer
+              minimum: 0
+              maximum: 100
+            level:
+              type: string
+              enum: [Excellent, Good, Fair, Poor]
+            breakdown:
+              type: object
+              properties:
+                rideHistory:
+                  type: number
+                verificationStatus:
+                  type: number
+                incidentHistory:
+                  type: number
+                ratings:
+                  type: number
+            lastUpdated:
+              type: string
+              format: date-time
+
+    SafetyZone:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [SAFE, CAUTION, RESTRICTED]
+        center:
+          type: object
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+        radius:
+          type: number
+        description:
+          type: string

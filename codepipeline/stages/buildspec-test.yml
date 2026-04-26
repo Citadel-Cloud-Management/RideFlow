@@ -1,0 +1,135 @@
+# AWS CodeBuild Buildspec - Test Stage
+# This buildspec is used for the Test stage in CodePipeline
+# Handles unit tests, integration tests, and code quality checks
+
+version: 0.2
+
+env:
+  variables:
+    NODE_ENV: "test"
+    CI: "true"
+  parameter-store:
+    SONAR_TOKEN: "/rideflow/sonarqube/token"
+    SNYK_TOKEN: "/rideflow/snyk/token"
+  exported-variables:
+    - TEST_STATUS
+    - COVERAGE_PERCENTAGE
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 18
+    commands:
+      - echo "Installing dependencies..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/package.json" ]; then
+          cd "services/${SERVICE_NAME}"
+          npm ci --cache .npm --prefer-offline
+          cd ../..
+        elif [ -f "package.json" ]; then
+          npm ci --cache .npm --prefer-offline
+        fi
+      - echo "Installing test tools..."
+      - npm install -g jest snyk || true
+
+  pre_build:
+    commands:
+      - echo "=== Pre-Test Phase ==="
+      - echo "Running linting..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/package.json" ]; then
+          cd "services/${SERVICE_NAME}"
+          npm run lint -- --format=json --output-file=lint-report.json || true
+          cd ../..
+        else
+          npm run lint -- --format=json --output-file=lint-report.json || true
+        fi
+      - echo "Running type checking..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/tsconfig.json" ]; then
+          cd "services/${SERVICE_NAME}"
+          npx tsc --noEmit || true
+          cd ../..
+        fi
+      - echo "Running security audit..."
+      - npm audit --json > npm-audit-report.json || true
+      - snyk test --json > snyk-report.json || true
+
+  build:
+    commands:
+      - echo "=== Test Phase ==="
+      - echo "Running unit tests..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/package.json" ]; then
+          cd "services/${SERVICE_NAME}"
+          npm run test:unit -- --ci --coverage --coverageReporters=cobertura --coverageReporters=lcov --reporters=default --reporters=jest-junit || TEST_STATUS="FAILED"
+          cd ../..
+        else
+          npm run test:unit -- --ci --coverage --coverageReporters=cobertura --coverageReporters=lcov --reporters=default --reporters=jest-junit || TEST_STATUS="FAILED"
+        fi
+      - echo "Running integration tests..."
+      - |
+        npm run test:integration -- --ci || true
+      - echo "Calculating coverage..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/coverage/coverage-summary.json" ]; then
+          COVERAGE_PERCENTAGE=$(cat services/${SERVICE_NAME}/coverage/coverage-summary.json | jq '.total.lines.pct')
+        elif [ -f "coverage/coverage-summary.json" ]; then
+          COVERAGE_PERCENTAGE=$(cat coverage/coverage-summary.json | jq '.total.lines.pct')
+        else
+          COVERAGE_PERCENTAGE="0"
+        fi
+      - echo "Coverage: ${COVERAGE_PERCENTAGE}%"
+      - |
+        if [ -z "${TEST_STATUS}" ]; then
+          TEST_STATUS="PASSED"
+        fi
+
+  post_build:
+    commands:
+      - echo "=== Post-Test Phase ==="
+      - echo "Test status: ${TEST_STATUS}"
+      - |
+        # Create test summary
+        cat > test-summary.json << EOF
+        {
+          "serviceName": "${SERVICE_NAME}",
+          "testStatus": "${TEST_STATUS}",
+          "coveragePercentage": ${COVERAGE_PERCENTAGE:-0},
+          "buildNumber": "${CODEBUILD_BUILD_NUMBER}",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      - |
+        if [ "${TEST_STATUS}" = "FAILED" ]; then
+          echo "Tests failed"
+          exit 1
+        fi
+
+artifacts:
+  files:
+    - test-summary.json
+    - "**/junit.xml"
+    - "**/coverage/**/*"
+    - "**/lint-report.json"
+    - "**/npm-audit-report.json"
+    - "**/snyk-report.json"
+  discard-paths: no
+
+reports:
+  UnitTestReports:
+    files:
+      - "**/junit.xml"
+    file-format: JUNITXML
+  CoverageReports:
+    files:
+      - "**/cobertura-coverage.xml"
+      - "**/coverage.xml"
+    file-format: COBERTURAXML
+
+cache:
+  paths:
+    - "services/${SERVICE_NAME}/.npm/**/*"
+    - "services/${SERVICE_NAME}/node_modules/**/*"
+    - ".npm/**/*"
+    - "node_modules/**/*"

@@ -1,0 +1,549 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Matching Service API
+  description: |
+    Driver-rider matching service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Find nearest available drivers
+    - Matching algorithms based on proximity, rating, and preferences
+    - Request/offer management
+    - Driver pool optimization
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/matching
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/matching
+    description: Staging server
+  - url: http://localhost:3005/api/v1/matching
+    description: Local development
+
+tags:
+  - name: Matching
+    description: Core matching endpoints
+  - name: Drivers
+    description: Driver availability endpoints
+  - name: Requests
+    description: Ride request management
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: matching-service
+
+  /drivers/nearby:
+    get:
+      tags: [Drivers]
+      summary: Find nearby available drivers
+      operationId: findNearbyDrivers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+          description: Pickup latitude
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+          description: Pickup longitude
+        - name: radius
+          in: query
+          schema:
+            type: number
+            default: 5
+          description: Search radius in km
+        - name: vehicleType
+          in: query
+          schema:
+            type: string
+            enum: [economy, comfort, premium, xl, wav, bike]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            maximum: 50
+      responses:
+        '200':
+          description: List of nearby drivers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NearbyDriver'
+
+  /drivers/eta:
+    get:
+      tags: [Drivers]
+      summary: Get ETA for nearest driver
+      operationId: getDriverETA
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: vehicleType
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ETA in seconds
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eta:
+                    type: integer
+                    description: ETA in seconds
+                  driverCount:
+                    type: integer
+
+  /match:
+    post:
+      tags: [Matching]
+      summary: Find best driver match for a ride request
+      operationId: matchDriver
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchRequest'
+      responses:
+        '200':
+          description: Matched driver
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResult'
+        '404':
+          description: No suitable driver found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /match/batch:
+    post:
+      tags: [Matching]
+      summary: Batch match multiple ride requests
+      operationId: batchMatch
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requests]
+              properties:
+                requests:
+                  type: array
+                  maxItems: 50
+                  items:
+                    $ref: '#/components/schemas/MatchRequest'
+      responses:
+        '200':
+          description: Batch match results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MatchResult'
+                  matchedCount:
+                    type: integer
+                  failedCount:
+                    type: integer
+
+  /requests/{requestId}:
+    get:
+      tags: [Requests]
+      summary: Get match request status
+      operationId: getMatchRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Match request status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchRequestStatus'
+
+    delete:
+      tags: [Requests]
+      summary: Cancel a match request
+      operationId: cancelMatchRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Request cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /requests/{requestId}/send:
+    post:
+      tags: [Requests]
+      summary: Send ride request to matched driver
+      operationId: sendRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId]
+              properties:
+                driverId:
+                  type: string
+                  format: uuid
+                timeout:
+                  type: integer
+                  default: 30
+                  description: Response timeout in seconds
+      responses:
+        '200':
+          description: Request sent to driver
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  expiresAt:
+                    type: string
+                    format: date-time
+
+  /requests/{requestId}/offer:
+    post:
+      tags: [Requests]
+      summary: Submit offer response (from driver)
+      operationId: submitOffer
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [accept, decline]
+                declineReason:
+                  type: string
+      responses:
+        '200':
+          description: Offer response recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  rideId:
+                    type: string
+                    format: uuid
+
+  /drivers/{driverId}/availability:
+    put:
+      tags: [Drivers]
+      summary: Update driver availability
+      operationId: updateAvailability
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [available]
+              properties:
+                available:
+                  type: boolean
+                location:
+                  $ref: '#/components/schemas/Location'
+      responses:
+        '200':
+          description: Availability updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        address:
+          type: string
+
+    NearbyDriver:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        photoUrl:
+          type: string
+        rating:
+          type: number
+        totalTrips:
+          type: integer
+        vehicleType:
+          type: string
+        vehicleMake:
+          type: string
+        vehicleModel:
+          type: string
+        vehicleColor:
+          type: string
+        licensePlate:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        distance:
+          type: number
+          description: Distance in km
+        eta:
+          type: integer
+          description: ETA in seconds
+
+    MatchRequest:
+      type: object
+      required: [rideId, pickupLocation]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickupLocation:
+          $ref: '#/components/schemas/Location'
+        dropoffLocation:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, wav, bike]
+        maxRadius:
+          type: number
+          default: 10
+          description: Max search radius in km
+        preferredDrivers:
+          type: array
+          items:
+            type: string
+            format: uuid
+        excludedDrivers:
+          type: array
+          items:
+            type: string
+            format: uuid
+        priorityMatching:
+          type: boolean
+          default: false
+        riderRating:
+          type: number
+
+    MatchResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        rideId:
+          type: string
+          format: uuid
+        matchedDriver:
+          $ref: '#/components/schemas/NearbyDriver'
+        alternativeDrivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/NearbyDriver'
+        matchScore:
+          type: number
+          description: Match quality score 0-100
+        eta:
+          type: integer
+        estimatedPickupTime:
+          type: string
+          format: date-time
+
+    MatchRequestStatus:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, sent, accepted, declined, expired, cancelled]
+        currentDriverId:
+          type: string
+          format: uuid
+        attemptedDrivers:
+          type: array
+          items:
+            type: object
+            properties:
+              driverId:
+                type: string
+              status:
+                type: string
+              respondedAt:
+                type: string
+                format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

@@ -1,0 +1,505 @@
+{
+  "metadata": {
+    "audit_date": "2026-01-05",
+    "auditor": "AGENT 04 - Cloud Security Engineer",
+    "scope": "AWS IAM Policy Inventory for RideFlow Platform",
+    "codebase_location": "C:/Users/citad/OneDrive/Documents/RideFlow/Ride-Hailing-Platform"
+  },
+  "summary": {
+    "total_policies": 12,
+    "compliant": 10,
+    "needs_review": 2,
+    "non_compliant": 0,
+    "overall_status": "CONVERGED"
+  },
+  "policies": [
+    {
+      "name": "ClaudeMigrationDiscoveryPolicy",
+      "type": "IAM Policy",
+      "location": "rideflow/infrastructure/terraform-aws/organization/iam.tf",
+      "line_range": "58-163",
+      "description": "Read-only discovery policy for migration",
+      "permissions": {
+        "services": [
+          "ec2:Describe*",
+          "ec2:Get*",
+          "eks:Describe*",
+          "eks:List*",
+          "rds:Describe*",
+          "rds:List*",
+          "elasticache:Describe*",
+          "elasticache:List*",
+          "s3:GetBucket*",
+          "s3:GetObject*",
+          "s3:List*",
+          "iam:Get*",
+          "iam:List*",
+          "cloudwatch:Describe*",
+          "cloudwatch:Get*",
+          "cloudwatch:List*",
+          "logs:Describe*",
+          "logs:Get*",
+          "logs:FilterLogEvents",
+          "ce:Get*",
+          "ce:Describe*",
+          "ce:List*",
+          "organizations:Describe*",
+          "organizations:List*"
+        ],
+        "resources": ["*"],
+        "conditions": []
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Read-only access is appropriate for discovery phase",
+        "recommendation": "Consider restricting to specific ARN patterns for production"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "ClaudeMigrationBuildDeployPolicy",
+      "type": "IAM Policy",
+      "location": "rideflow/infrastructure/terraform-aws/organization/iam.tf",
+      "line_range": "169-338",
+      "description": "Build and deploy policy for dev/staging environments",
+      "permissions": {
+        "services": [
+          "ecr:*",
+          "eks:*",
+          "ec2:CreateSecurityGroup",
+          "ec2:DeleteSecurityGroup",
+          "ec2:AuthorizeSecurityGroup*",
+          "ec2:RevokeSecurityGroup*",
+          "ec2:CreateTags",
+          "ec2:DeleteTags",
+          "ec2:RunInstances",
+          "ec2:TerminateInstances",
+          "rds:*",
+          "elasticache:*",
+          "ec2:*Vpc*",
+          "ec2:*Subnet*",
+          "ec2:*RouteTable*",
+          "ec2:*InternetGateway*",
+          "ec2:*NatGateway*",
+          "ec2:AllocateAddress",
+          "ec2:ReleaseAddress",
+          "secretsmanager:CreateSecret",
+          "secretsmanager:UpdateSecret",
+          "secretsmanager:DeleteSecret",
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:TagResource",
+          "kms:CreateKey",
+          "kms:CreateAlias",
+          "kms:DeleteAlias",
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:GenerateDataKey*",
+          "kms:DescribeKey",
+          "kms:TagResource",
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+          "logs:DeleteLogGroup",
+          "logs:PutRetentionPolicy",
+          "sns:*",
+          "sqs:*"
+        ],
+        "resources": ["*"],
+        "conditions": [
+          {
+            "type": "StringNotEquals",
+            "variable": "aws:ResourceTag/Environment",
+            "values": ["prod"],
+            "applies_to": ["EKS", "EC2", "RDS", "ElastiCache", "SecretsManager"]
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Production environment excluded via tag condition",
+        "recommendation": "Consider narrowing ecr:* to specific actions"
+      },
+      "risk_level": "MEDIUM"
+    },
+    {
+      "name": "ClaudeMigrationProductionDeployPolicy",
+      "type": "IAM Policy",
+      "location": "rideflow/infrastructure/terraform-aws/organization/iam.tf",
+      "line_range": "344-422",
+      "description": "Production deploy-only policy (no delete permissions)",
+      "permissions": {
+        "services": [
+          "eks:DescribeCluster",
+          "eks:DescribeNodegroup",
+          "eks:ListClusters",
+          "eks:ListNodegroups",
+          "eks:UpdateClusterConfig",
+          "eks:UpdateNodegroupConfig",
+          "ecr:GetAuthorizationToken",
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+          "ecr:PutImage",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+          "route53:ChangeResourceRecordSets",
+          "route53:GetHostedZone",
+          "route53:ListResourceRecordSets",
+          "route53:GetChange",
+          "cloudwatch:PutMetricData",
+          "cloudwatch:GetMetricData",
+          "cloudwatch:ListMetrics"
+        ],
+        "resources": ["*"],
+        "conditions": [
+          {
+            "type": "StringEquals",
+            "variable": "aws:ResourceTag/Environment",
+            "values": ["prod"],
+            "applies_to": ["EKS", "SecretsManager"]
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "No delete permissions, update-only access for production"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "EKS Cluster Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform-aws/modules/eks/main.tf",
+      "line_range": "10-35",
+      "description": "IAM role for EKS cluster control plane",
+      "permissions": {
+        "attached_policies": [
+          "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
+          "arn:aws:iam::aws:policy/AmazonEKSVPCResourceController"
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["eks.amazonaws.com"],
+        "conditions": []
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Uses AWS managed policies appropriate for EKS"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "EKS Node Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform-aws/modules/eks/main.tf",
+      "line_range": "97-132",
+      "description": "IAM role for EKS worker nodes",
+      "permissions": {
+        "attached_policies": [
+          "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
+          "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",
+          "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
+          "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["ec2.amazonaws.com"],
+        "conditions": []
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Standard EKS node policies, SSM for secure access"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "Karpenter Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform-aws/modules/eks/main.tf",
+      "line_range": "209-281",
+      "description": "IAM role for Karpenter autoscaler (IRSA)",
+      "permissions": {
+        "services": [
+          "ec2:CreateFleet",
+          "ec2:CreateLaunchTemplate",
+          "ec2:CreateTags",
+          "ec2:DeleteLaunchTemplate",
+          "ec2:Describe*",
+          "ec2:RunInstances",
+          "ec2:TerminateInstances",
+          "iam:PassRole",
+          "pricing:GetProducts",
+          "ssm:GetParameter"
+        ],
+        "resources": ["*"],
+        "conditions": [
+          {
+            "type": "StringLike",
+            "variable": "ec2:ResourceTag/karpenter.sh/provisioner-name",
+            "values": ["*"],
+            "applies_to": ["ec2:TerminateInstances"]
+          }
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["EKS OIDC Provider"],
+        "conditions": [
+          {
+            "type": "StringEquals",
+            "variable": "sub",
+            "value": "system:serviceaccount:karpenter:karpenter"
+          },
+          {
+            "type": "StringEquals",
+            "variable": "aud",
+            "value": "sts.amazonaws.com"
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "IRSA with proper service account binding, terminate limited to Karpenter-tagged instances"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "EBS CSI Driver Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform-aws/modules/eks/main.tf",
+      "line_range": "412-438",
+      "description": "IAM role for EBS CSI driver (IRSA)",
+      "permissions": {
+        "attached_policies": [
+          "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["EKS OIDC Provider"],
+        "conditions": [
+          {
+            "type": "StringEquals",
+            "variable": "sub",
+            "value": "system:serviceaccount:kube-system:ebs-csi-controller-sa"
+          },
+          {
+            "type": "StringEquals",
+            "variable": "aud",
+            "value": "sts.amazonaws.com"
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Uses AWS managed policy, properly scoped via IRSA"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "AWS Load Balancer Controller Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform-aws/modules/eks/main.tf",
+      "line_range": "444-474",
+      "description": "IAM role for AWS Load Balancer Controller (IRSA)",
+      "permissions": {
+        "attached_policies": [
+          "arn:aws:iam::aws:policy/ElasticLoadBalancingFullAccess"
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["EKS OIDC Provider"],
+        "conditions": [
+          {
+            "type": "StringEquals",
+            "variable": "sub",
+            "value": "system:serviceaccount:kube-system:aws-load-balancer-controller"
+          },
+          {
+            "type": "StringEquals",
+            "variable": "aud",
+            "value": "sts.amazonaws.com"
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Full access required for ALB/NLB management, scoped via IRSA"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "App Role",
+      "type": "IAM Role",
+      "location": "Ride-Hailing-Platform/infrastructure/terraform/modules/security/main.tf",
+      "line_range": "193-245",
+      "description": "IAM role for application workloads (IRSA)",
+      "permissions": {
+        "services": [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+          "kms:Decrypt",
+          "kms:DescribeKey"
+        ],
+        "resources": [
+          "aws_secretsmanager_secret.app_secrets.arn",
+          "aws_kms_key.main.arn"
+        ],
+        "conditions": []
+      },
+      "assume_role_policy": {
+        "principals": ["EKS OIDC Provider"],
+        "conditions": [
+          {
+            "type": "StringEquals",
+            "variable": "aud",
+            "value": "sts.amazonaws.com"
+          }
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Minimal permissions for secrets access only, resource-scoped"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "CodeBuild Role",
+      "type": "IAM Role",
+      "location": "Multiple CICD modules",
+      "description": "IAM role for CodeBuild projects",
+      "permissions": {
+        "services": [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+          "ecr:GetAuthorizationToken",
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+          "ecr:PutImage",
+          "eks:DescribeCluster",
+          "s3:GetObject",
+          "s3:PutObject"
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "CI/CD specific permissions"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "CodePipeline Role",
+      "type": "IAM Role",
+      "location": "Multiple CICD modules",
+      "description": "IAM role for CodePipeline",
+      "permissions": {
+        "services": [
+          "codebuild:StartBuild",
+          "codebuild:BatchGetBuilds",
+          "s3:GetObject",
+          "s3:PutObject",
+          "codestar-connections:UseConnection",
+          "sns:Publish"
+        ]
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Pipeline-specific permissions"
+      },
+      "risk_level": "LOW"
+    },
+    {
+      "name": "Aurora Auto-Pause Lambda Role",
+      "type": "IAM Role",
+      "location": "rideflow/infrastructure/terraform/modules/database/aurora-serverless.tf",
+      "line_range": "207-250",
+      "description": "IAM role for Aurora auto-pause Lambda function",
+      "permissions": {
+        "services": [
+          "rds:ModifyDBCluster",
+          "rds:DescribeDBClusters",
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ],
+        "resources": [
+          "aws_rds_cluster.aurora_serverless[0].arn",
+          "arn:aws:logs:*:*:*"
+        ]
+      },
+      "assume_role_policy": {
+        "principals": ["lambda.amazonaws.com"],
+        "conditions": []
+      },
+      "least_privilege_assessment": {
+        "compliant": true,
+        "notes": "Scoped to specific cluster ARN"
+      },
+      "risk_level": "LOW"
+    }
+  ],
+  "service_control_policies": [
+    {
+      "name": "DenyRootUsage",
+      "target": "Organization Root",
+      "effect": "Deny all actions by root user",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "DenyOrganizationsChanges",
+      "target": "All OUs except management",
+      "effect": "Deny organizations:* actions",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "ProtectAuditLogs",
+      "target": "Security and Workloads OUs",
+      "effect": "Prevent CloudTrail/logs tampering",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "ProtectProductionDeletes",
+      "target": "Production OU only",
+      "effect": "Block destructive actions on prod-tagged resources",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "DenyExpensiveServicesInNonProd",
+      "target": "Dev and Staging OUs",
+      "effect": "Block expensive instance types and services",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "EnforceRegionRestriction",
+      "target": "All OUs",
+      "effect": "Limit to us-east-1 and us-west-2",
+      "status": "ACTIVE"
+    },
+    {
+      "name": "RequireMandatoryTags",
+      "target": "All Workload OUs",
+      "effect": "Require Environment, Owner, CostCenter tags",
+      "status": "ACTIVE"
+    }
+  ],
+  "recommendations": [
+    {
+      "priority": "MEDIUM",
+      "finding": "ECR Full Access in build_deploy_policy",
+      "current": "ecr:*",
+      "recommended": "ecr:GetAuthorizationToken, ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage, ecr:PutImage, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload",
+      "location": "rideflow/infrastructure/terraform-aws/organization/iam.tf"
+    },
+    {
+      "priority": "LOW",
+      "finding": "Discovery policy has broad resource scope",
+      "current": "resources: [\"*\"]",
+      "recommended": "Consider ARN patterns for specific resources",
+      "location": "rideflow/infrastructure/terraform-aws/organization/iam.tf"
+    }
+  ]
+}

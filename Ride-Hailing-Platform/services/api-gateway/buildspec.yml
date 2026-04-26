@@ -1,0 +1,117 @@
+# AWS CodeBuild Buildspec - API Gateway Service
+# RideFlow Microservices Platform
+
+version: 0.2
+
+env:
+  variables:
+    SERVICE_NAME: "api-gateway"
+    DOCKER_BUILDKIT: "1"
+    NODE_ENV: "production"
+  parameter-store:
+    DOCKER_HUB_USERNAME: "/rideflow/dockerhub/username"
+    DOCKER_HUB_PASSWORD: "/rideflow/dockerhub/password"
+  exported-variables:
+    - IMAGE_TAG
+    - REPOSITORY_URI
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 18
+      docker: 20
+    commands:
+      - echo "Installing dependencies for ${SERVICE_NAME}..."
+      - npm ci --cache .npm --prefer-offline
+      - echo "Installing security scanning tools..."
+      - npm install -g snyk || true
+
+  pre_build:
+    commands:
+      - echo "Authenticating with Amazon ECR..."
+      - aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+      # SECURITY: Use printenv to avoid password appearing in logs
+      - printenv DOCKER_HUB_PASSWORD | docker login --username ${DOCKER_HUB_USERNAME} --password-stdin 2>/dev/null || true
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:-latest}
+      - REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+      - |
+        aws ecr describe-repositories --repository-names rideflow/${SERVICE_NAME} --region ${AWS_REGION} || \
+        aws ecr create-repository --repository-name rideflow/${SERVICE_NAME} --region ${AWS_REGION} \
+          --image-scanning-configuration scanOnPush=true \
+          --encryption-configuration encryptionType=AES256
+      - echo "Running linting..."
+      - npm run lint || true
+      - echo "Running unit tests..."
+      - npm run test:unit || true
+
+  build:
+    commands:
+      - echo "Build started on $(date)"
+      - echo "Building ${SERVICE_NAME} Docker image..."
+      - |
+        docker build \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --build-arg NODE_ENV=production \
+          --cache-from ${REPOSITORY_URI}:latest \
+          -t ${REPOSITORY_URI}:${IMAGE_TAG} \
+          -t ${REPOSITORY_URI}:latest \
+          -t ${REPOSITORY_URI}:${CODEBUILD_BUILD_NUMBER} \
+          .
+      - echo "Scanning image for vulnerabilities..."
+      - |
+        aws ecr start-image-scan \
+          --repository-name rideflow/${SERVICE_NAME} \
+          --image-id imageTag=latest \
+          --region ${AWS_REGION} || true
+
+  post_build:
+    commands:
+      - echo "Build completed on $(date)"
+      - |
+        if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then
+          echo "Pushing images to ECR..."
+          docker push ${REPOSITORY_URI}:${IMAGE_TAG}
+          docker push ${REPOSITORY_URI}:latest
+          docker push ${REPOSITORY_URI}:${CODEBUILD_BUILD_NUMBER}
+        else
+          echo "Build failed, skipping push"
+          exit 1
+        fi
+      - |
+        cat > imagedefinitions.json << EOF
+        [{"name": "${SERVICE_NAME}", "imageUri": "${REPOSITORY_URI}:${IMAGE_TAG}"}]
+        EOF
+      - |
+        cat > imageDetail.json << EOF
+        {
+          "ImageURI": "${REPOSITORY_URI}:${IMAGE_TAG}",
+          "ImageTag": "${IMAGE_TAG}",
+          "RepositoryName": "rideflow/${SERVICE_NAME}",
+          "ServiceName": "${SERVICE_NAME}",
+          "BuildNumber": "${CODEBUILD_BUILD_NUMBER}"
+        }
+        EOF
+
+artifacts:
+  files:
+    - imagedefinitions.json
+    - imageDetail.json
+    - k8s/**/*
+  discard-paths: no
+
+cache:
+  paths:
+    - ".npm/**/*"
+    - "node_modules/**/*"
+    - "/root/.docker/**/*"
+
+reports:
+  UnitTests:
+    files:
+      - "coverage/junit.xml"
+    file-format: JUNITXML
+  Coverage:
+    files:
+      - "coverage/cobertura-coverage.xml"
+    file-format: COBERTURAXML

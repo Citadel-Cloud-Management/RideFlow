@@ -1,0 +1,48 @@
+
+> @rideflow/auth-service@1.0.0 type-check
+> tsc --noEmit
+
+src/__mocks__/prisma.ts(29,14): error TS7022: 'mockPrisma' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+src/__mocks__/prisma.ts(35,25): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+src/__tests__/auth.service.test.ts(1,54): error TS2307: Cannot find module 'vitest' or its corresponding type declarations.
+src/__tests__/auth.service.test.ts(6,40): error TS7006: Parameter 'plain' implicitly has an 'any' type.
+src/__tests__/auth.service.test.ts(6,47): error TS7006: Parameter 'hash' implicitly has an 'any' type.
+src/__tests__/authSchemas.test.ts(7,3): error TS2305: Module '"../validators/authSchemas"' has no exported member 'forgotPasswordSchema'.
+src/__tests__/authSchemas.test.ts(8,3): error TS2305: Module '"../validators/authSchemas"' has no exported member 'resetPasswordSchema'.
+src/__tests__/authService.test.ts(2,10): error TS2724: '"../services/authService"' has no exported member named 'AuthService'. Did you mean 'authService'?
+src/__tests__/authService.test.ts(145,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(171,44): error TS2345: Argument of type 'false' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(184,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(194,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(214,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(254,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(326,25): error TS2339: Property 'updateMany' does not exist on type '{ findUnique: Mock<any, any, any>; findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<...>; findMany: Mock<...>; }'.
+src/__tests__/authService.test.ts(331,32): error TS2339: Property 'updateMany' does not exist on type '{ findUnique: Mock<any, any, any>; findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<...>; findMany: Mock<...>; }'.
+src/__tests__/authService.test.ts(350,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(351,41): error TS2345: Argument of type '"hashed-new-password"' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(367,44): error TS2345: Argument of type 'false' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(481,21): error TS2339: Property 'updateMany' does not exist on type '{ findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<any, any, any>; }'.
+src/__tests__/authService.test.ts(491,28): error TS2339: Property 'updateMany' does not exist on type '{ findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<any, any, any>; }'.
+src/__tests__/authService.test.ts(537,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(538,41): error TS2345: Argument of type '"hashed-new-password"' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(590,44): error TS2345: Argument of type 'true' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(591,41): error TS2345: Argument of type '"hashed-new-password"' is not assignable to parameter of type 'never'.
+src/__tests__/authService.test.ts(593,25): error TS2339: Property 'updateMany' does not exist on type '{ findUnique: Mock<any, any, any>; findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<...>; findMany: Mock<...>; }'.
+src/__tests__/authService.test.ts(600,32): error TS2339: Property 'updateMany' does not exist on type '{ findUnique: Mock<any, any, any>; findFirst: Mock<any, any, any>; create: Mock<any, any, any>; update: Mock<any, any, any>; delete: Mock<any, any, any>; deleteMany: Mock<...>; findMany: Mock<...>; }'.
+src/__tests__/tokenService.test.ts(2,10): error TS2724: '"../services/tokenService"' has no exported member named 'TokenService'. Did you mean 'tokenService'?
+src/api/mfaController.ts(59,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(87,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(115,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(143,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(172,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(200,49): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(245,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(291,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(330,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(356,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(404,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(405,32): error TS2339: Property 'name' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(406,33): error TS2339: Property 'email' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(437,30): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(470,49): error TS2339: Property 'id' does not exist on type 'JWTPayload'.
+src/api/mfaController.ts(492,49): error TS2339: Property 'id' does not exist on type 'JWTPayload'.

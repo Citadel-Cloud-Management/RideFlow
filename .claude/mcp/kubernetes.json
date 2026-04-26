@@ -1,0 +1,55 @@
+{
+  "name": "kubernetes",
+  "enabled": true,
+  "reason": "Kubernetes cluster management for EKS deployment, pod inspection, log retrieval, and service health monitoring.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-kubernetes"]
+  },
+  "capabilities": {
+    "pods": true,
+    "deployments": true,
+    "services": true,
+    "configmaps": true,
+    "secrets": false,
+    "logs": true,
+    "exec": true,
+    "portForward": true
+  },
+  "config": {
+    "context": "arn:aws:eks:${AWS_REGION}:${AWS_ACCOUNT_ID}:cluster/rideflow-cluster",
+    "namespace": "rideflow",
+    "kubeconfig": "~/.kube/config",
+    "allowedNamespaces": [
+      "rideflow",
+      "rideflow-staging",
+      "monitoring",
+      "ingress"
+    ],
+    "readOnlyNamespaces": [
+      "kube-system",
+      "cert-manager"
+    ],
+    "allowedActions": [
+      "get",
+      "list",
+      "describe",
+      "logs",
+      "top",
+      "rollout-status",
+      "rollout-restart",
+      "scale",
+      "port-forward",
+      "exec"
+    ],
+    "restrictedActions": [
+      "delete-namespace",
+      "delete-all",
+      "drain-node",
+      "cordon-node"
+    ],
+    "logTailLines": 500,
+    "execTimeout": 30
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "lib": ["ES2022"],
+    "outDir": "dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@ai/core/*": ["core/*"],
+      "@ai/agents/*": ["agents/*"],
+      "@ai/coordination/*": ["coordination/*"],
+      "@ai/infrastructure/*": ["infrastructure/*"],
+      "@ai/api/*": ["api/*"],
+      "@ai/*": ["src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "core/**/*.ts", "agents/**/*.ts", "coordination/**/*.ts", "infrastructure/**/*.ts", "api/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts"]
+}

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: marketing-platform
+
+resources:
+  - namespace.yaml
+  - deployments/
+  - services/
+  - hpa/
+  - pdb/
+
+commonLabels:
+  app.kubernetes.io/part-of: marketing-platform
+  app.kubernetes.io/managed-by: kustomize
+
+configMapGenerator:
+  - name: marketing-platform-config
+    literals:
+      - NODE_ENV=production
+      - LOG_LEVEL=info
+      - AWS_REGION=us-east-1

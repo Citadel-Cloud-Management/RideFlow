@@ -1,0 +1,207 @@
+# ===========================================
+# RideFlow mTLS Configuration
+# Enhanced security with short-lived certificates
+# ===========================================
+
+# Namespace-wide mTLS policy - STRICT mode enforced
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: mtls-policy
+    app.kubernetes.io/component: security
+spec:
+  mtls:
+    mode: STRICT
+  # Port-level overrides if needed for specific services
+  # portLevelMtls:
+  #   8080:
+  #     mode: STRICT
+---
+# Destination rule for mTLS with enhanced security
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: default
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: destination-rule
+    app.kubernetes.io/component: security
+spec:
+  host: "*.rideflow.svc.cluster.local"
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      # Enforce minimum TLS version
+      # Note: Istio uses TLS 1.2+ by default
+    connectionPool:
+      tcp:
+        maxConnections: 100
+        connectTimeout: 10s
+        tcpKeepalive:
+          time: 7200s
+          interval: 75s
+          probes: 10
+      http:
+        h2UpgradePolicy: UPGRADE
+        http1MaxPendingRequests: 100
+        http2MaxRequests: 1000
+        maxRetries: 3
+        idleTimeout: 60s
+    loadBalancer:
+      simple: LEAST_CONN
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+# ===========================================
+# Istio MeshConfig for Certificate Rotation
+# Shorter certificate lifetime for enhanced security
+# ===========================================
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: rideflow-istio-config
+  namespace: istio-system
+spec:
+  meshConfig:
+    # Enable automatic mTLS
+    enableAutoMtls: true
+
+    # Default proxy configuration
+    defaultConfig:
+      # Proxy access logging
+      accessLogFile: /dev/stdout
+      accessLogEncoding: JSON
+
+      # Tracing configuration
+      tracing:
+        sampling: 100.0
+
+      # Proxy-level certificate settings
+      proxyMetadata:
+        # Use shorter certificate lifetime
+        SECRET_TTL: "24h"
+
+    # Certificate authority settings
+    certificates:
+      # Root CA validity (should be longer than workload certs)
+      # Default is 10 years, we keep this for stability
+      - secretName: cacerts
+
+    # Trust domain for the mesh
+    trustDomain: rideflow.local
+
+  # Pilot (istiod) configuration
+  components:
+    pilot:
+      k8s:
+        env:
+          # Workload certificate lifetime - 24 hours (reduced from 90 days default)
+          - name: DEFAULT_WORKLOAD_CERT_TTL
+            value: "24h"
+          # Grace period for certificate rotation (rotate when 50% of lifetime remains)
+          - name: WORKLOAD_CERT_GRACE_PERIOD_RATIO
+            value: "0.5"
+          # Maximum workload certificate TTL (cap at 7 days)
+          - name: MAX_WORKLOAD_CERT_TTL
+            value: "168h"
+          # Enable SDS (Secret Discovery Service)
+          - name: ENABLE_SDS
+            value: "true"
+          # Root CA certificate refresh interval
+          - name: CITADEL_ROOT_CERT_EXPIRY_TIMESTAMP
+            value: "7776000"  # 90 days in seconds
+---
+# ===========================================
+# AuthorizationPolicy - Deny all by default
+# Each service must explicitly allow traffic
+# ===========================================
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all
+  namespace: rideflow
+spec:
+  # Empty spec = deny all
+  {}
+---
+# ===========================================
+# AuthorizationPolicy - Allow inter-service communication
+# Services must authenticate via mTLS
+# ===========================================
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rideflow-services
+  namespace: rideflow
+spec:
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        # Only allow traffic from within the mesh with valid mTLS
+        principals:
+        - "cluster.local/ns/rideflow/sa/api-gateway-sa"
+        - "cluster.local/ns/rideflow/sa/user-service-sa"
+        - "cluster.local/ns/rideflow/sa/driver-service-sa"
+        - "cluster.local/ns/rideflow/sa/ride-service-sa"
+        - "cluster.local/ns/rideflow/sa/payment-service-sa"
+        - "cluster.local/ns/rideflow/sa/notification-service-sa"
+        - "cluster.local/ns/rideflow/sa/matching-service-sa"
+        - "cluster.local/ns/rideflow/sa/pricing-service-sa"
+        - "cluster.local/ns/rideflow/sa/safety-service-sa"
+        - "cluster.local/ns/rideflow/sa/admin-service-sa"
+        - "cluster.local/ns/rideflow/sa/ai-service-sa"
+        - "cluster.local/ns/rideflow/sa/analytics-service-sa"
+        - "cluster.local/ns/rideflow/sa/maps-service-sa"
+        - "cluster.local/ns/rideflow/sa/pooling-service-sa"
+        - "cluster.local/ns/rideflow/sa/subscription-service-sa"
+        - "cluster.local/ns/rideflow/sa/loyalty-service-sa"
+        - "cluster.local/ns/rideflow/sa/driver-finance-service-sa"
+        - "cluster.local/ns/rideflow/sa/negotiation-service-sa"
+        - "cluster.local/ns/rideflow/sa/sustainability-service-sa"
+        - "cluster.local/ns/rideflow/sa/auth-service-sa"
+    - source:
+        # Allow traffic from istio-system for health checks
+        namespaces:
+        - "istio-system"
+---
+# ===========================================
+# RequestAuthentication - JWT validation
+# For external API requests
+# ===========================================
+apiVersion: security.istio.io/v1beta1
+kind: RequestAuthentication
+metadata:
+  name: jwt-auth
+  namespace: rideflow
+spec:
+  selector:
+    matchLabels:
+      app: api-gateway
+  jwtRules:
+  - issuer: "https://auth.rideflow.com"
+    jwksUri: "https://auth.rideflow.com/.well-known/jwks.json"
+    audiences:
+    - "rideflow-api"
+    forwardOriginalToken: true
+---
+# ===========================================
+# Telemetry - Enhanced logging for security events
+# ===========================================
+apiVersion: telemetry.istio.io/v1alpha1
+kind: Telemetry
+metadata:
+  name: security-logging
+  namespace: rideflow
+spec:
+  accessLogging:
+  - providers:
+    - name: envoy
+    filter:
+      expression: "response.code >= 400 || connection.mtls == false"

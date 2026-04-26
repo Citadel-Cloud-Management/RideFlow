@@ -1,0 +1,341 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-service-config
+  namespace: rideflow
+data:
+  PORT: "3000"
+  NODE_ENV: "production"
+  REDIS_HOST: "redis-cluster"
+  REDIS_PORT: "6379"
+  KAFKA_BROKERS: "kafka-0.kafka-headless.rideflow.svc.cluster.local:9092,kafka-1.kafka-headless.rideflow.svc.cluster.local:9092,kafka-2.kafka-headless.rideflow.svc.cluster.local:9092"
+  KAFKA_CLIENT_ID: "fraud-service"
+  MONGODB_URI: "mongodb://mongodb-0.mongodb-headless.rideflow.svc.cluster.local:27017,mongodb-1.mongodb-headless.rideflow.svc.cluster.local:27017,mongodb-2.mongodb-headless.rideflow.svc.cluster.local:27017/fraud?replicaSet=rs0"
+  NOTIFICATION_SERVICE_URL: "http://notification-service.rideflow.svc.cluster.local:3000"
+  ML_MODEL_PATH: "/app/models"
+  ML_RETRAIN_INTERVAL: "86400000"
+  FRAUD_SCORE_THRESHOLD: "60"
+  HIGH_RISK_THRESHOLD: "80"
+  MAX_PAYMENT_VELOCITY: "10"
+  MAX_SIGNUP_VELOCITY: "5"
+  MAX_PROMO_USAGE: "3"
+  ALERT_RETENTION_DAYS: "30"
+  CASE_RETENTION_DAYS: "90"
+  ENABLE_ML_DETECTION: "true"
+  ENABLE_RULE_ENGINE: "true"
+  ENABLE_AUTO_BLOCK: "false"
+  LOG_LEVEL: "info"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fraud-service-secrets
+  namespace: rideflow
+type: Opaque
+stringData:
+  REDIS_PASSWORD: ""
+  # Add other sensitive data here
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-service
+  namespace: rideflow
+  labels:
+    app: fraud-service
+    version: v1
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: fraud-service
+  template:
+    metadata:
+      labels:
+        app: fraud-service
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: fraud-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+
+      containers:
+      - name: fraud-service
+        image: rideflow/fraud-service:1.0.0
+        imagePullPolicy: Always
+
+        ports:
+        - name: http
+          containerPort: 3000
+          protocol: TCP
+
+        envFrom:
+        - configMapRef:
+            name: fraud-service-config
+        - secretRef:
+            name: fraud-service-secrets
+
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+
+        volumeMounts:
+        - name: ml-models
+          mountPath: /app/models
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+
+      volumes:
+      - name: ml-models
+        persistentVolumeClaim:
+          claimName: fraud-ml-models-pvc
+      - name: tmp
+        emptyDir: {}
+
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - fraud-service
+              topologyKey: kubernetes.io/hostname
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-service
+  namespace: rideflow
+  labels:
+    app: fraud-service
+spec:
+  type: ClusterIP
+  ports:
+  - port: 3000
+    targetPort: http
+    protocol: TCP
+    name: http
+  selector:
+    app: fraud-service
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fraud-service
+  namespace: rideflow
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fraud-service-hpa
+  namespace: rideflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fraud-service
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 30
+      - type: Pods
+        value: 4
+        periodSeconds: 30
+      selectPolicy: Max
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fraud-service-ingress
+  namespace: rideflow
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  tls:
+  - hosts:
+    - fraud.rideflow.com
+    secretName: fraud-service-tls
+  rules:
+  - host: fraud.rideflow.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: fraud-service
+            port:
+              number: 3000
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fraud-ml-models-pvc
+  namespace: rideflow
+spec:
+  accessModes:
+  - ReadOnlyMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: standard
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: fraud-service-pdb
+  namespace: rideflow
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: fraud-service
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: fraud-service-quota
+  namespace: rideflow
+spec:
+  hard:
+    requests.cpu: "10"
+    requests.memory: 20Gi
+    limits.cpu: "40"
+    limits.memory: 80Gi
+    persistentvolumeclaims: "5"
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-service-network-policy
+  namespace: rideflow
+spec:
+  podSelector:
+    matchLabels:
+      app: fraud-service
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: api-gateway
+    - podSelector:
+        matchLabels:
+          app: admin-service
+    ports:
+    - protocol: TCP
+      port: 3000
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: redis-cluster
+    ports:
+    - protocol: TCP
+      port: 6379
+  - to:
+    - podSelector:
+        matchLabels:
+          app: kafka
+    ports:
+    - protocol: TCP
+      port: 9092
+  - to:
+    - podSelector:
+        matchLabels:
+          app: mongodb
+    ports:
+    - protocol: TCP
+      port: 27017
+  - to:
+    - podSelector:
+        matchLabels:
+          app: notification-service
+    ports:
+    - protocol: TCP
+      port: 3000
+  - to:
+    - namespaceSelector: {}
+    ports:
+    - protocol: TCP
+      port: 53
+    - protocol: UDP
+      port: 53

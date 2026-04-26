@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: marketing-platform-config
+  namespace: marketing-platform
+data:
+  aws_region: "us-west-2"
+  log_level: "info"
+
+  # Database endpoints (injected from Terraform)
+  database_host: "${DATABASE_HOST}"
+  database_port: "5432"
+  database_name: "marketing_platform"
+
+  # Cache endpoints
+  redis_host: "${REDIS_HOST}"
+  redis_port: "6379"
+
+  # OpenSearch endpoint
+  opensearch_endpoint: "${OPENSEARCH_ENDPOINT}"
+
+  # SQS Queue URLs
+  sqs_seo_crawl_queue: "${SQS_SEO_CRAWL_QUEUE}"
+  sqs_content_processing_queue: "${SQS_CONTENT_PROCESSING_QUEUE}"
+  sqs_email_campaigns_queue: "${SQS_EMAIL_CAMPAIGNS_QUEUE}"
+  sqs_analytics_events_queue: "${SQS_ANALYTICS_EVENTS_QUEUE}"
+  sqs_ai_generation_queue: "${SQS_AI_GENERATION_QUEUE}"
+
+  # SNS Topic ARNs
+  sns_content_published_topic: "${SNS_CONTENT_PUBLISHED_TOPIC}"
+  sns_campaign_completed_topic: "${SNS_CAMPAIGN_COMPLETED_TOPIC}"
+  sns_system_alerts_topic: "${SNS_SYSTEM_ALERTS_TOPIC}"
+
+  # S3 Buckets
+  s3_content_bucket: "${S3_CONTENT_BUCKET}"
+  s3_assets_bucket: "${S3_ASSETS_BUCKET}"
+
+  # CDN
+  cdn_domain: "${CDN_DOMAIN}"

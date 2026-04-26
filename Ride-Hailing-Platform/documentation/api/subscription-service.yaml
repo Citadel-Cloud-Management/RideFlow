@@ -1,0 +1,820 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Subscription Service API
+  description: |
+    Subscription and membership service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Subscription plan management
+    - Plan comparison and upgrades
+    - Billing and invoicing
+    - Subscription benefits
+    - Payment method management
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/subscriptions
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/subscriptions
+    description: Staging server
+  - url: http://localhost:3012/api/v1/subscriptions
+    description: Local development
+
+tags:
+  - name: Plans
+    description: Subscription plans
+  - name: Subscription
+    description: User subscription management
+  - name: Benefits
+    description: Subscription benefits
+  - name: Payment Methods
+    description: Payment method management
+  - name: Invoices
+    description: Invoice management
+  - name: Internal
+    description: Service-to-service endpoints
+
+paths:
+  /plans:
+    get:
+      tags: [Plans]
+      summary: Get available subscription plans
+      operationId: getPlans
+      parameters:
+        - name: userType
+          in: query
+          schema:
+            type: string
+            enum: [rider, driver]
+      responses:
+        '200':
+          description: Available plans
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      plans:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Plan'
+
+  /plans/{planId}:
+    get:
+      tags: [Plans]
+      summary: Get plan details
+      operationId: getPlanDetails
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Plan details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      plan:
+                        $ref: '#/components/schemas/Plan'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /plans/compare:
+    get:
+      tags: [Plans]
+      summary: Compare two plans
+      operationId: comparePlans
+      parameters:
+        - name: plan1
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: plan2
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Plan comparison
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanComparison'
+
+  /me:
+    get:
+      tags: [Subscription]
+      summary: Get current subscription
+      operationId: getCurrentSubscription
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+
+  /:
+    post:
+      tags: [Subscription]
+      summary: Create a new subscription
+      operationId: createSubscription
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubscriptionRequest'
+      responses:
+        '201':
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+        '409':
+          description: Already has active subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /checkout:
+    post:
+      tags: [Subscription]
+      summary: Create checkout session for Stripe hosted checkout
+      operationId: createCheckoutSession
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, billingInterval, successUrl, cancelUrl]
+              properties:
+                plan:
+                  type: string
+                billingInterval:
+                  type: string
+                  enum: [monthly, yearly]
+                successUrl:
+                  type: string
+                  format: uri
+                cancelUrl:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      checkoutUrl:
+                        type: string
+                      sessionId:
+                        type: string
+
+  /me/plan:
+    patch:
+      tags: [Subscription]
+      summary: Update subscription plan
+      operationId: updatePlan
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                billingInterval:
+                  type: string
+                  enum: [monthly, yearly]
+      responses:
+        '200':
+          description: Plan updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+
+  /me/plan-change/preview:
+    get:
+      tags: [Subscription]
+      summary: Preview plan change (proration)
+      operationId: previewPlanChange
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: plan
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: billingInterval
+          in: query
+          schema:
+            type: string
+            enum: [monthly, yearly]
+      responses:
+        '200':
+          description: Plan change preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanChangePreview'
+
+  /me/plan-change:
+    post:
+      tags: [Subscription]
+      summary: Execute plan upgrade or downgrade
+      operationId: executePlanChange
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPlan]
+              properties:
+                newPlan:
+                  type: string
+                newBillingInterval:
+                  type: string
+                  enum: [monthly, yearly]
+                prorationBehavior:
+                  type: string
+                  enum: [create_prorations, none, always_invoice]
+                  default: create_prorations
+                effectiveDate:
+                  type: string
+                  enum: [now, end_of_period]
+                  default: now
+      responses:
+        '200':
+          description: Plan changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+
+  /me/cancel:
+    post:
+      tags: [Subscription]
+      summary: Cancel subscription
+      operationId: cancelSubscription
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                immediately:
+                  type: boolean
+                  default: false
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Subscription cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+
+  /me/resume:
+    post:
+      tags: [Subscription]
+      summary: Resume cancelled subscription
+      operationId: resumeSubscription
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Subscription resumed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+
+  /me/usage:
+    get:
+      tags: [Subscription]
+      summary: Get usage statistics
+      operationId: getUsageStats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Usage statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStats'
+
+  /benefits/apply:
+    post:
+      tags: [Benefits]
+      summary: Apply subscription benefits to a ride
+      operationId: applyBenefits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyBenefitsRequest'
+      responses:
+        '200':
+          description: Benefits applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyBenefitsResponse'
+
+  /benefits/priority-matching/{userId}:
+    get:
+      tags: [Internal]
+      summary: Check priority matching benefit
+      operationId: checkPriorityMatching
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Priority matching status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      hasPriorityMatching:
+                        type: boolean
+
+  /benefits/free-cancellation/{userId}:
+    get:
+      tags: [Internal]
+      summary: Check free cancellation benefit
+      operationId: checkFreeCancellation
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Free cancellation status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      hasFreeCancellation:
+                        type: boolean
+
+  /benefits/priority-visibility/{driverId}:
+    get:
+      tags: [Internal]
+      summary: Check driver priority visibility benefit
+      operationId: checkPriorityVisibility
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Priority visibility status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      hasPriorityVisibility:
+                        type: boolean
+
+  /payment-methods/setup:
+    post:
+      tags: [Payment Methods]
+      summary: Get setup intent for adding payment method
+      operationId: getSetupIntent
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Setup intent created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      clientSecret:
+                        type: string
+
+  /payment-methods:
+    get:
+      tags: [Payment Methods]
+      summary: Get saved payment methods
+      operationId: getPaymentMethods
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Payment methods
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      paymentMethods:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PaymentMethod'
+
+  /invoices:
+    get:
+      tags: [Invoices]
+      summary: Get invoices
+      operationId: getInvoices
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      invoices:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Invoice'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Plan:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        userType:
+          type: string
+          enum: [rider, driver]
+        monthlyPrice:
+          type: number
+        yearlyPrice:
+          type: number
+        yearlySavingsPercent:
+          type: number
+        benefits:
+          $ref: '#/components/schemas/PlanBenefits'
+        features:
+          type: array
+          items:
+            type: string
+        popular:
+          type: boolean
+
+    PlanBenefits:
+      type: object
+      properties:
+        discountPercent:
+          type: number
+        surgeProtection:
+          type: number
+        freeCancellations:
+          type: integer
+        priorityMatching:
+          type: boolean
+        freeUpgrades:
+          type: integer
+        dedicatedSupport:
+          type: boolean
+        exclusivePromotions:
+          type: boolean
+        priorityVisibility:
+          type: boolean
+        reducedCommission:
+          type: number
+
+    PlanComparison:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            plan1:
+              $ref: '#/components/schemas/Plan'
+            plan2:
+              $ref: '#/components/schemas/Plan'
+            comparison:
+              type: array
+              items:
+                type: object
+                properties:
+                  benefit:
+                    type: string
+                  plan1Value:
+                    type: string
+                  plan2Value:
+                    type: string
+                  plan2Better:
+                    type: boolean
+            recommendation:
+              type: string
+
+    Subscription:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        plan:
+          type: string
+        billingInterval:
+          type: string
+          enum: [monthly, yearly]
+        status:
+          type: string
+          enum: [active, cancelled, past_due, trialing]
+        currentPeriodStart:
+          type: string
+          format: date-time
+        currentPeriodEnd:
+          type: string
+          format: date-time
+        cancelAtPeriodEnd:
+          type: boolean
+        cancelledAt:
+          type: string
+          format: date-time
+        trialEnd:
+          type: string
+          format: date-time
+        stripeSubscriptionId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    SubscriptionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            subscription:
+              $ref: '#/components/schemas/Subscription'
+            plan:
+              $ref: '#/components/schemas/Plan'
+            hasSubscription:
+              type: boolean
+
+    CreateSubscriptionRequest:
+      type: object
+      required: [plan, billingInterval]
+      properties:
+        plan:
+          type: string
+        billingInterval:
+          type: string
+          enum: [monthly, yearly]
+        paymentMethodId:
+          type: string
+
+    PlanChangePreview:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            currentPlan:
+              type: string
+            newPlan:
+              type: string
+            changeType:
+              type: string
+              enum: [upgrade, downgrade]
+            prorationAmount:
+              type: number
+            newPrice:
+              type: number
+            effectiveDate:
+              type: string
+              format: date-time
+            chargeNow:
+              type: number
+            newBillingDate:
+              type: string
+              format: date-time
+
+    UsageStats:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            usage:
+              type: object
+              properties:
+                ridesThisPeriod:
+                  type: integer
+                savingsThisPeriod:
+                  type: number
+                freeCancellationsUsed:
+                  type: integer
+                freeCancellationsRemaining:
+                  type: integer
+                freeUpgradesUsed:
+                  type: integer
+                freeUpgradesRemaining:
+                  type: integer
+
+    ApplyBenefitsRequest:
+      type: object
+      required: [userId, rideId, baseFare, surgeMultiplier]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        baseFare:
+          type: number
+        surgeMultiplier:
+          type: number
+        distanceMiles:
+          type: number
+
+    ApplyBenefitsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            originalFare:
+              type: number
+            discountApplied:
+              type: number
+            surgeReduction:
+              type: number
+            finalFare:
+              type: number
+            benefitsUsed:
+              type: array
+              items:
+                type: string
+
+    PaymentMethod:
+      type: object
+      properties:
+        id:
+          type: string
+        brand:
+          type: string
+        last4:
+          type: string
+        expMonth:
+          type: integer
+        expYear:
+          type: integer
+
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+        number:
+          type: string
+        status:
+          type: string
+          enum: [draft, open, paid, void, uncollectible]
+        amount:
+          type: number
+        currency:
+          type: string
+        pdfUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

@@ -1,0 +1,595 @@
+// This is your Prisma schema file for the Pricing Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum VehicleType {
+  ECONOMY
+  COMFORT
+  PREMIUM
+  XL
+  BIKE
+  POOL
+}
+
+enum PricingRuleType {
+  BASE_FARE
+  PER_KM
+  PER_MINUTE
+  BOOKING_FEE
+  MINIMUM_FARE
+  CANCELLATION_FEE
+  WAITING_FEE
+  TOLL_FEE
+  AIRPORT_FEE
+  SURGE_MULTIPLIER
+  DISCOUNT
+  PEAK_HOUR
+  NIGHT_RATE
+  WEATHER_SURGE
+}
+
+enum PricingRuleStatus {
+  ACTIVE
+  INACTIVE
+  SCHEDULED
+  EXPIRED
+}
+
+enum SurgeZoneStatus {
+  ACTIVE
+  INACTIVE
+  MONITORING
+}
+
+enum PromoType {
+  PERCENTAGE
+  FIXED
+  FREE_RIDE
+  CASHBACK
+}
+
+enum PromoStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  EXHAUSTED
+}
+
+// ===========================================
+// PRICING RULE MODEL
+// ===========================================
+model PricingRule {
+  id                String              @id @default(uuid())
+
+  // Rule Identification
+  name              String
+  description       String?
+  rule_type         PricingRuleType
+  vehicle_type      VehicleType?        // null = applies to all
+
+  // Rule Value
+  value             Decimal             @db.Decimal(10, 4)
+  min_value         Decimal?            @db.Decimal(10, 4)
+  max_value         Decimal?            @db.Decimal(10, 4)
+  currency          String              @default("NGN")
+
+  // Geographic Scope
+  applies_to_all    Boolean             @default(true)
+  city              String?
+  region            String?
+  zone_ids          Json?               // Array of zone IDs where rule applies
+
+  // Time-Based Rules
+  start_time        String?             // "00:00" format
+  end_time          String?             // "23:59" format
+  days_of_week      Json?               // Array of day numbers [0-6]
+
+  // Scheduling
+  valid_from        DateTime?
+  valid_until       DateTime?
+  status            PricingRuleStatus   @default(ACTIVE)
+
+  // Priority (higher = applied later)
+  priority          Int                 @default(0)
+
+  // Conditions (JSON for complex rules)
+  conditions        Json?               // e.g., {"min_distance": 5, "max_distance": 20}
+
+  // Metadata
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+  created_by        String?
+
+  // Relations
+  history           PricingHistory[]
+
+  // Indexes
+  @@index([rule_type])
+  @@index([vehicle_type])
+  @@index([status])
+  @@index([city])
+  @@index([valid_from, valid_until])
+  @@index([priority])
+
+  @@map("pricing_rules")
+}
+
+// ===========================================
+// SURGE ZONE MODEL
+// ===========================================
+model SurgeZone {
+  id                String              @id @default(uuid())
+
+  // Zone Identification
+  name              String
+  description       String?
+
+  // Geographic Definition
+  center_lat        Float
+  center_lng        Float
+  radius_km         Float               // Radius in kilometers
+  polygon           Json?               // GeoJSON polygon for complex zones
+  h3_indexes        Json?               // H3 hexagon indexes for precise zones
+
+  // Current State
+  current_multiplier Decimal            @default(1.0) @db.Decimal(4, 2)
+  current_demand    Int                 @default(0)
+  current_supply    Int                 @default(0)
+  demand_supply_ratio Decimal?          @db.Decimal(6, 4)
+
+  // Surge Configuration
+  min_multiplier    Decimal             @default(1.0) @db.Decimal(4, 2)
+  max_multiplier    Decimal             @default(3.0) @db.Decimal(4, 2)
+  surge_threshold   Decimal             @default(1.5) @db.Decimal(4, 2) // Demand/supply ratio to start surge
+
+  // Time-Based Configuration
+  peak_hours        Json?               // Peak hour definitions with multipliers
+  night_multiplier  Decimal?            @db.Decimal(4, 2)
+
+  // Weather Impact
+  rain_multiplier   Decimal?            @db.Decimal(4, 2)
+  heavy_rain_multiplier Decimal?        @db.Decimal(4, 2)
+  storm_multiplier  Decimal?            @db.Decimal(4, 2)
+
+  // Status
+  status            SurgeZoneStatus     @default(ACTIVE)
+  last_updated_at   DateTime            @default(now())
+
+  // City/Region
+  city              String
+  region            String?
+
+  // Metadata
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([center_lat, center_lng])
+  @@index([city])
+  @@index([status])
+  @@index([current_multiplier])
+
+  @@map("surge_zones")
+}
+
+// ===========================================
+// FARE ESTIMATE MODEL
+// ===========================================
+model FareEstimate {
+  id                String              @id @default(uuid())
+
+  // Request Details
+  rider_id          String?
+  session_id        String?             // For anonymous estimates
+
+  // Locations
+  pickup_lat        Float
+  pickup_lng        Float
+  pickup_address    String?
+  dropoff_lat       Float
+  dropoff_lng       Float
+  dropoff_address   String?
+
+  // Route Details
+  distance_meters   Int
+  duration_seconds  Int
+  route_polyline    String?             @db.Text
+
+  // Vehicle Type Estimates (JSON array)
+  estimates         Json                // Array of estimates per vehicle type
+
+  // Selected Estimate
+  vehicle_type      VehicleType?
+  estimated_fare    Decimal?            @db.Decimal(10, 2)
+  currency          String              @default("NGN")
+
+  // Breakdown
+  base_fare         Decimal?            @db.Decimal(10, 2)
+  distance_fare     Decimal?            @db.Decimal(10, 2)
+  time_fare         Decimal?            @db.Decimal(10, 2)
+  booking_fee       Decimal?            @db.Decimal(10, 2)
+  surge_fee         Decimal?            @db.Decimal(10, 2)
+  toll_fee          Decimal?            @db.Decimal(10, 2)
+  taxes             Decimal?            @db.Decimal(10, 2)
+
+  // Surge
+  surge_multiplier  Decimal             @default(1.0) @db.Decimal(4, 2)
+  surge_zone_id     String?
+
+  // Promo Applied
+  promo_code        String?
+  discount_amount   Decimal?            @db.Decimal(10, 2)
+
+  // Validity
+  valid_until       DateTime
+  is_expired        Boolean             @default(false)
+
+  // Conversion Tracking
+  converted_to_ride Boolean             @default(false)
+  ride_id           String?
+
+  // Audit
+  created_at        DateTime            @default(now())
+
+  // Indexes
+  @@index([rider_id])
+  @@index([session_id])
+  @@index([pickup_lat, pickup_lng])
+  @@index([dropoff_lat, dropoff_lng])
+  @@index([valid_until])
+  @@index([created_at])
+
+  @@map("fare_estimates")
+}
+
+// ===========================================
+// VEHICLE TYPE CONFIGURATION MODEL
+// ===========================================
+model VehicleTypeConfig {
+  id                String              @id @default(uuid())
+
+  // Vehicle Type
+  vehicle_type      VehicleType         @unique
+  display_name      String
+  description       String?
+  icon_url          String?
+  image_url         String?
+
+  // Base Pricing
+  base_fare         Decimal             @db.Decimal(10, 2)
+  per_km_rate       Decimal             @db.Decimal(10, 4)
+  per_minute_rate   Decimal             @db.Decimal(10, 4)
+  minimum_fare      Decimal             @db.Decimal(10, 2)
+  booking_fee       Decimal             @db.Decimal(10, 2)
+  cancellation_fee  Decimal             @db.Decimal(10, 2)
+
+  // Waiting Time
+  free_waiting_minutes Int              @default(5)
+  waiting_fee_per_minute Decimal        @db.Decimal(10, 2)
+
+  // Capacity
+  max_passengers    Int                 @default(4)
+  max_luggage       Int                 @default(2)
+
+  // Features
+  features          Json?               // Array of feature strings
+  is_pool_eligible  Boolean             @default(false)
+  is_scheduled_eligible Boolean         @default(true)
+
+  // Availability
+  is_active         Boolean             @default(true)
+  available_cities  Json?               // Array of city codes
+
+  // Surge Settings
+  surge_eligible    Boolean             @default(true)
+  max_surge_multiplier Decimal          @default(3.0) @db.Decimal(4, 2)
+
+  // Sorting
+  display_order     Int                 @default(0)
+
+  // Currency
+  currency          String              @default("NGN")
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  @@map("vehicle_type_configs")
+}
+
+// ===========================================
+// PRICING HISTORY MODEL
+// ===========================================
+model PricingHistory {
+  id                String              @id @default(uuid())
+
+  // Reference
+  pricing_rule_id   String?
+  surge_zone_id     String?
+  vehicle_type      VehicleType?
+
+  // Event Type
+  event_type        String              // 'rule_created', 'rule_updated', 'surge_updated', 'fare_calculated', etc.
+
+  // Previous/New Values
+  previous_value    Json?
+  new_value         Json?
+
+  // Context
+  trigger           String?             // What caused the change: 'manual', 'automatic', 'scheduled', 'api'
+  reason            String?
+
+  // Location Context (for surge history)
+  lat               Float?
+  lng               Float?
+  zone_name         String?
+
+  // Metrics at Time of Event
+  demand_count      Int?
+  supply_count      Int?
+  surge_multiplier  Decimal?            @db.Decimal(4, 2)
+
+  // User who made change (for manual changes)
+  changed_by        String?
+
+  // Metadata
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+
+  // Relations
+  pricing_rule      PricingRule?        @relation(fields: [pricing_rule_id], references: [id])
+
+  // Indexes
+  @@index([pricing_rule_id])
+  @@index([surge_zone_id])
+  @@index([vehicle_type])
+  @@index([event_type])
+  @@index([created_at])
+  @@index([lat, lng])
+
+  @@map("pricing_history")
+}
+
+// ===========================================
+// PROMO CODE MODEL
+// ===========================================
+model PromoCode {
+  id                String              @id @default(uuid())
+
+  // Code Details
+  code              String              @unique
+  name              String?
+  description       String?
+
+  // Type and Value
+  type              PromoType
+  value             Decimal             @db.Decimal(10, 2) // Percentage (0-100) or fixed amount
+  max_discount      Decimal?            @db.Decimal(10, 2) // Cap for percentage discounts
+  min_fare          Decimal?            @db.Decimal(10, 2) // Minimum fare required
+
+  // Usage Limits
+  max_uses_total    Int?                // Total uses across all users
+  max_uses_per_user Int                 @default(1)
+  current_uses      Int                 @default(0)
+
+  // Targeting
+  applicable_vehicle_types Json?        // Array of vehicle types
+  applicable_cities  Json?              // Array of city codes
+  new_users_only    Boolean             @default(false)
+  first_ride_only   Boolean             @default(false)
+
+  // Scheduling
+  valid_from        DateTime            @default(now())
+  valid_until       DateTime?
+  status            PromoStatus         @default(ACTIVE)
+
+  // Campaign
+  campaign_id       String?
+  campaign_name     String?
+
+  // Currency
+  currency          String              @default("NGN")
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+  created_by        String?
+
+  // Relations
+  usages            PromoUsage[]
+
+  // Indexes
+  @@index([code])
+  @@index([status])
+  @@index([valid_from, valid_until])
+  @@index([campaign_id])
+
+  @@map("promo_codes")
+}
+
+// ===========================================
+// PROMO USAGE MODEL
+// ===========================================
+model PromoUsage {
+  id                String              @id @default(uuid())
+
+  // References
+  promo_id          String
+  user_id           String
+  ride_id           String?
+  fare_estimate_id  String?
+
+  // Usage Details
+  original_fare     Decimal             @db.Decimal(10, 2)
+  discount_amount   Decimal             @db.Decimal(10, 2)
+  final_fare        Decimal             @db.Decimal(10, 2)
+  currency          String              @default("NGN")
+
+  // Status
+  status            String              @default("applied") // 'applied', 'used', 'reversed'
+  used_at           DateTime?
+  reversed_at       DateTime?
+  reversal_reason   String?
+
+  // Audit
+  created_at        DateTime            @default(now())
+
+  // Relations
+  promo             PromoCode           @relation(fields: [promo_id], references: [id])
+
+  // Indexes
+  @@index([promo_id])
+  @@index([user_id])
+  @@index([ride_id])
+  @@index([status])
+  @@index([created_at])
+
+  // Unique constraint for usage tracking
+  @@unique([promo_id, user_id, ride_id])
+
+  @@map("promo_usages")
+}
+
+// ===========================================
+// SURGE EVENT LOG MODEL
+// ===========================================
+model SurgeEventLog {
+  id                String              @id @default(uuid())
+
+  // Zone
+  surge_zone_id     String
+  zone_name         String
+
+  // Location
+  center_lat        Float
+  center_lng        Float
+
+  // Surge State
+  multiplier        Decimal             @db.Decimal(4, 2)
+  previous_multiplier Decimal?          @db.Decimal(4, 2)
+
+  // Metrics
+  demand_count      Int
+  supply_count      Int
+  demand_supply_ratio Decimal           @db.Decimal(6, 4)
+
+  // Factors
+  time_factor       Decimal?            @db.Decimal(4, 2)
+  weather_factor    Decimal?            @db.Decimal(4, 2)
+  event_factor      Decimal?            @db.Decimal(4, 2)
+  weather_condition String?
+  active_event      String?
+
+  // Event Type
+  event_type        String              // 'surge_started', 'surge_updated', 'surge_ended'
+
+  // Audit
+  created_at        DateTime            @default(now())
+
+  // Indexes
+  @@index([surge_zone_id])
+  @@index([multiplier])
+  @@index([created_at])
+  @@index([event_type])
+
+  @@map("surge_event_logs")
+}
+
+// ===========================================
+// PROMOTION MODEL
+// ===========================================
+model Promotion {
+  id                String              @id @default(uuid())
+
+  // Promo Details
+  code              String              @unique
+  type              PromoType
+  value             Decimal             @db.Decimal(10, 2)
+
+  // Fare Constraints
+  min_fare          Decimal?            @db.Decimal(10, 2)
+  max_discount      Decimal?            @db.Decimal(10, 2)
+
+  // Validity Period
+  valid_from        DateTime            @default(now())
+  valid_to          DateTime?
+
+  // Usage
+  usage_limit       Int?
+  current_usage     Int                 @default(0)
+
+  // Status
+  is_active         Boolean             @default(true)
+
+  // Currency
+  currency          String              @default("NGN")
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([code])
+  @@index([is_active])
+  @@index([valid_from, valid_to])
+
+  @@map("promotions")
+}
+
+// ===========================================
+// DYNAMIC PRICING MODEL
+// ===========================================
+model DynamicPricing {
+  id                String              @id @default(uuid())
+
+  // Zone Reference
+  zone_id           String
+
+  // Timestamp
+  timestamp         DateTime            @default(now())
+
+  // Market Conditions
+  demand_level      Int                 @default(0)
+  supply_level      Int                 @default(0)
+
+  // Calculated Multiplier
+  multiplier        Decimal             @default(1.0) @db.Decimal(4, 2)
+
+  // Additional Factors
+  weather_factor    Decimal?            @db.Decimal(4, 2)
+  event_factor      Decimal?            @db.Decimal(4, 2)
+  time_factor       Decimal?            @db.Decimal(4, 2)
+
+  // Metadata
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+
+  // Indexes
+  @@index([zone_id])
+  @@index([timestamp])
+  @@index([multiplier])
+
+  @@map("dynamic_pricing")
+}

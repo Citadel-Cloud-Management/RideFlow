@@ -1,0 +1,84 @@
+{
+  "categories": [
+    {
+      "title": "## Breaking Changes",
+      "labels": ["breaking-change", "breaking"]
+    },
+    {
+      "title": "## New Features",
+      "labels": ["feature", "enhancement", "feat"]
+    },
+    {
+      "title": "## Bug Fixes",
+      "labels": ["bug", "fix", "bugfix"]
+    },
+    {
+      "title": "## Security",
+      "labels": ["security", "vulnerability"]
+    },
+    {
+      "title": "## Performance",
+      "labels": ["performance", "perf"]
+    },
+    {
+      "title": "## Documentation",
+      "labels": ["documentation", "docs"]
+    },
+    {
+      "title": "## Dependencies",
+      "labels": ["dependencies", "deps"]
+    },
+    {
+      "title": "## Infrastructure",
+      "labels": ["infrastructure", "infra", "devops", "ci/cd"]
+    },
+    {
+      "title": "## Other Changes",
+      "labels": []
+    }
+  ],
+  "ignore_labels": [
+    "skip-changelog",
+    "ignore"
+  ],
+  "sort": {
+    "order": "ASC",
+    "on_property": "mergedAt"
+  },
+  "template": "#{{CHANGELOG}}\n\n**Full Changelog**: #{{RELEASE_DIFF}}",
+  "pr_template": "- #{{TITLE}} (#{{NUMBER}}) @#{{AUTHOR}}",
+  "empty_template": "No changes",
+  "label_extractor": [
+    {
+      "pattern": "^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\\([\\w\\-\\.]+\\))?(!)?:\\s[\\w]",
+      "target": "$1",
+      "flags": "gi",
+      "on_property": "title"
+    }
+  ],
+  "transformers": [
+    {
+      "pattern": "\\[.*?\\]\\s?",
+      "target": ""
+    }
+  ],
+  "max_tags_to_fetch": 200,
+  "max_pull_requests": 500,
+  "max_back_track_time_days": 365,
+  "exclude_merge_branches": [
+    "main",
+    "master",
+    "develop"
+  ],
+  "tag_resolver": {
+    "method": "semver",
+    "filter": {
+      "pattern": "v(.+)",
+      "flags": "i"
+    }
+  },
+  "base_branches": [
+    "main",
+    "develop"
+  ]
+}

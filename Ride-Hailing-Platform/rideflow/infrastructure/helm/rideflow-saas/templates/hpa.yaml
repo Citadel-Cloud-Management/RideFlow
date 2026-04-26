@@ -1,0 +1,47 @@
+{{- if and .Values.tenantService.enabled .Values.tenantService.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-tenant-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tenant-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "rideflow-saas.fullname" . }}-tenant-service
+  minReplicas: {{ .Values.tenantService.hpa.minReplicas }}
+  maxReplicas: {{ .Values.tenantService.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.tenantService.hpa.targetCPUUtilization }}
+{{- end }}
+---
+{{- if and .Values.billingService.enabled .Values.billingService.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-billing-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: billing-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "rideflow-saas.fullname" . }}-billing-service
+  minReplicas: {{ .Values.billingService.hpa.minReplicas }}
+  maxReplicas: {{ .Values.billingService.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.billingService.hpa.targetCPUUtilization }}
+{{- end }}

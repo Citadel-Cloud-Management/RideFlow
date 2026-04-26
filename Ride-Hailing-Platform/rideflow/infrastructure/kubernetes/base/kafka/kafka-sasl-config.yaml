@@ -1,0 +1,289 @@
+# ===========================================
+# Kafka SASL Configuration
+# Secure Kafka authentication via SASL/SCRAM-SHA-512
+# ===========================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-client-config
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: kafka-config
+    app.kubernetes.io/component: messaging
+data:
+  # Broker configuration (non-sensitive)
+  KAFKA_BROKERS: "kafka-0.kafka-headless.rideflow.svc.cluster.local:9093,kafka-1.kafka-headless.rideflow.svc.cluster.local:9093,kafka-2.kafka-headless.rideflow.svc.cluster.local:9093"
+  KAFKA_SASL_MECHANISM: "scram-sha-512"
+  KAFKA_SSL: "true"
+  KAFKA_CONNECTION_TIMEOUT: "30000"
+  KAFKA_REQUEST_TIMEOUT: "30000"
+  KAFKA_LOG_LEVEL: "INFO"
+  # Security protocol
+  KAFKA_SECURITY_PROTOCOL: "SASL_SSL"
+---
+# ===========================================
+# External Secret for Kafka SASL credentials
+# Syncs from AWS Secrets Manager
+# ===========================================
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: kafka-sasl-credentials
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: kafka-credentials
+    app.kubernetes.io/component: messaging
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: SecretStore
+  target:
+    name: kafka-sasl-secret
+    creationPolicy: Owner
+    template:
+      type: Opaque
+      metadata:
+        labels:
+          app.kubernetes.io/name: kafka-credentials
+  data:
+  - secretKey: KAFKA_SASL_USERNAME
+    remoteRef:
+      key: rideflow/kafka/sasl-credentials
+      property: username
+  - secretKey: KAFKA_SASL_PASSWORD
+    remoteRef:
+      key: rideflow/kafka/sasl-credentials
+      property: password
+---
+# ===========================================
+# Kafka Server Configuration ConfigMap
+# For Kafka broker pods (if self-managed)
+# ===========================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-server-config
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: kafka-server-config
+    app.kubernetes.io/component: messaging
+data:
+  server.properties: |
+    # ===========================================
+    # Kafka Server Configuration with SASL
+    # ===========================================
+
+    # Broker configuration
+    broker.id.generation.enable=true
+    num.partitions=3
+    default.replication.factor=3
+    min.insync.replicas=2
+
+    # Listeners - SASL_SSL for secure communication
+    listeners=SASL_SSL://0.0.0.0:9093
+    advertised.listeners=SASL_SSL://${HOSTNAME}.kafka-headless.rideflow.svc.cluster.local:9093
+    listener.security.protocol.map=SASL_SSL:SASL_SSL
+
+    # Inter-broker security
+    security.inter.broker.protocol=SASL_SSL
+    sasl.mechanism.inter.broker.protocol=SCRAM-SHA-512
+    sasl.enabled.mechanisms=SCRAM-SHA-512
+
+    # SSL Configuration
+    ssl.keystore.type=PKCS12
+    ssl.keystore.location=/etc/kafka/secrets/kafka.keystore.p12
+    ssl.keystore.password=${SSL_KEYSTORE_PASSWORD}
+    ssl.key.password=${SSL_KEY_PASSWORD}
+    ssl.truststore.type=PKCS12
+    ssl.truststore.location=/etc/kafka/secrets/kafka.truststore.p12
+    ssl.truststore.password=${SSL_TRUSTSTORE_PASSWORD}
+    ssl.client.auth=required
+    ssl.endpoint.identification.algorithm=https
+
+    # ACL Configuration
+    authorizer.class.name=kafka.security.authorizer.AclAuthorizer
+    super.users=User:kafka-admin
+    allow.everyone.if.no.acl.found=false
+
+    # Log configuration
+    log.dirs=/var/lib/kafka/data
+    log.retention.hours=168
+    log.segment.bytes=1073741824
+    log.retention.check.interval.ms=300000
+
+    # Zookeeper (if using ZK)
+    # zookeeper.connect=zookeeper.rideflow.svc.cluster.local:2181
+
+    # KRaft mode (if using KRaft)
+    # process.roles=broker,controller
+    # node.id=${KAFKA_NODE_ID}
+    # controller.quorum.voters=0@kafka-0:9093,1@kafka-1:9093,2@kafka-2:9093
+    # controller.listener.names=CONTROLLER
+
+  kafka_server_jaas.conf: |
+    KafkaServer {
+      org.apache.kafka.common.security.scram.ScramLoginModule required
+      username="${KAFKA_ADMIN_USERNAME}"
+      password="${KAFKA_ADMIN_PASSWORD}";
+    };
+
+    Client {
+      org.apache.kafka.common.security.scram.ScramLoginModule required
+      username="${KAFKA_ADMIN_USERNAME}"
+      password="${KAFKA_ADMIN_PASSWORD}";
+    };
+---
+# ===========================================
+# Kafka ACL Configuration Job
+# Creates necessary ACLs for services
+# ===========================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-acl-setup
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/name: kafka-acl-setup
+    app.kubernetes.io/component: messaging
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 3
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+      - name: kafka-acl-setup
+        image: confluentinc/cp-kafka:7.5.0
+        env:
+        - name: KAFKA_ADMIN_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: kafka-admin-secret
+              key: username
+        - name: KAFKA_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: kafka-admin-secret
+              key: password
+        - name: KAFKA_SERVICE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: kafka-sasl-secret
+              key: KAFKA_SASL_USERNAME
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -e
+
+          BOOTSTRAP_SERVERS="kafka-0.kafka-headless.rideflow.svc.cluster.local:9093,kafka-1.kafka-headless.rideflow.svc.cluster.local:9093,kafka-2.kafka-headless.rideflow.svc.cluster.local:9093"
+
+          # Wait for Kafka to be ready
+          echo "Waiting for Kafka brokers..."
+          sleep 30
+
+          # Create ACLs for the service user
+          echo "Creating ACLs for service user: $KAFKA_SERVICE_USERNAME"
+
+          # Allow produce to ride-related topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --producer --topic 'ride.*'
+
+          # Allow consume from ride-related topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --consumer --topic 'ride.*' --group 'rideflow-*'
+
+          # Allow produce to driver topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --producer --topic 'driver.*'
+
+          # Allow consume from driver topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --consumer --topic 'driver.*' --group 'rideflow-*'
+
+          # Allow produce/consume on payment topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --producer --topic 'payment.*'
+
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --consumer --topic 'payment.*' --group 'rideflow-*'
+
+          # Allow produce/consume on notification topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --producer --topic 'notification.*'
+
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --consumer --topic 'notification.*' --group 'rideflow-*'
+
+          # Allow produce/consume on analytics topics
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --producer --topic 'analytics.*'
+
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --add --allow-principal User:$KAFKA_SERVICE_USERNAME \
+            --consumer --topic 'analytics.*' --group 'rideflow-*'
+
+          echo "ACL setup complete!"
+
+          # List created ACLs
+          kafka-acls --bootstrap-server $BOOTSTRAP_SERVERS \
+            --command-config /etc/kafka/client.properties \
+            --list
+        volumeMounts:
+        - name: kafka-client-config
+          mountPath: /etc/kafka
+          readOnly: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+      volumes:
+      - name: kafka-client-config
+        configMap:
+          name: kafka-client-properties
+      restartPolicy: OnFailure
+---
+# ===========================================
+# Kafka Client Properties ConfigMap
+# For admin operations
+# ===========================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-client-properties
+  namespace: rideflow
+data:
+  client.properties: |
+    security.protocol=SASL_SSL
+    sasl.mechanism=SCRAM-SHA-512
+    sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required \
+      username="${KAFKA_ADMIN_USERNAME}" \
+      password="${KAFKA_ADMIN_PASSWORD}";
+    ssl.truststore.location=/etc/kafka/secrets/kafka.truststore.p12
+    ssl.truststore.password=${SSL_TRUSTSTORE_PASSWORD}
+    ssl.endpoint.identification.algorithm=https

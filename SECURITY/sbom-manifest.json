@@ -1,0 +1,390 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-05T00:00:00Z",
+    "tools": [
+      {
+        "vendor": "Anchore",
+        "name": "Syft",
+        "version": "0.x"
+      },
+      {
+        "vendor": "CycloneDX",
+        "name": "cyclonedx-npm",
+        "version": "latest"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "RideFlow",
+      "version": "1.0.0",
+      "description": "RideFlow - Production-Ready Ride-Hailing Platform",
+      "licenses": [
+        {
+          "license": {
+            "id": "UNLICENSED"
+          }
+        }
+      ],
+      "supplier": {
+        "name": "RideFlow Team"
+      }
+    },
+    "manufacture": {
+      "name": "RideFlow Team"
+    }
+  },
+  "sbom_generation_configuration": {
+    "workflow_file": "Ride-Hailing-Platform/.github/workflows/ci.yml",
+    "job_name": "generate-sbom",
+    "triggers": ["push to main", "push to develop"],
+    "retention_days": 90,
+    "formats_generated": [
+      {
+        "format": "SPDX",
+        "file": "sbom-project-spdx.json",
+        "tool": "Syft"
+      },
+      {
+        "format": "CycloneDX",
+        "file": "sbom-project-cyclonedx.json",
+        "tool": "Syft"
+      },
+      {
+        "format": "CycloneDX",
+        "file": "sbom-npm-cyclonedx.json",
+        "tool": "@cyclonedx/cyclonedx-npm"
+      }
+    ]
+  },
+  "services": [
+    {
+      "name": "api-gateway",
+      "type": "service",
+      "path": "backend/services/api-gateway",
+      "dockerfile": "backend/services/api-gateway/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "auth-service",
+      "type": "service",
+      "path": "backend/services/auth-service",
+      "dockerfile": "backend/services/auth-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "user-service",
+      "type": "service",
+      "path": "backend/services/user-service",
+      "dockerfile": "backend/services/user-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "driver-service",
+      "type": "service",
+      "path": "backend/services/driver-service",
+      "dockerfile": "backend/services/driver-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "ride-service",
+      "type": "service",
+      "path": "backend/services/ride-service",
+      "dockerfile": "backend/services/ride-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "payment-service",
+      "type": "service",
+      "path": "backend/services/payment-service",
+      "dockerfile": "backend/services/payment-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "notification-service",
+      "type": "service",
+      "path": "backend/services/notification-service",
+      "dockerfile": "backend/services/notification-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "matching-service",
+      "type": "service",
+      "path": "backend/services/matching-service",
+      "dockerfile": "backend/services/matching-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "pricing-service",
+      "type": "service",
+      "path": "backend/services/pricing-service",
+      "dockerfile": "backend/services/pricing-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "negotiation-service",
+      "type": "service",
+      "path": "backend/services/negotiation-service",
+      "dockerfile": "backend/services/negotiation-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "pooling-service",
+      "type": "service",
+      "path": "backend/services/pooling-service",
+      "dockerfile": "backend/services/pooling-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "subscription-service",
+      "type": "service",
+      "path": "backend/services/subscription-service",
+      "dockerfile": "backend/services/subscription-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "loyalty-service",
+      "type": "service",
+      "path": "backend/services/loyalty-service",
+      "dockerfile": "backend/services/loyalty-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "admin-service",
+      "type": "service",
+      "path": "backend/services/admin-service",
+      "dockerfile": "backend/services/admin-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "driver-finance-service",
+      "type": "service",
+      "path": "backend/services/driver-finance-service",
+      "dockerfile": "backend/services/driver-finance-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "ai-service",
+      "type": "service",
+      "path": "backend/services/ai-service",
+      "dockerfile": "backend/services/ai-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "analytics-service",
+      "type": "service",
+      "path": "backend/services/analytics-service",
+      "dockerfile": "backend/services/analytics-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "maps-service",
+      "type": "service",
+      "path": "backend/services/maps-service",
+      "dockerfile": "backend/services/maps-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "safety-service",
+      "type": "service",
+      "path": "backend/services/safety-service",
+      "dockerfile": "backend/services/safety-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "sustainability-service",
+      "type": "service",
+      "path": "backend/services/sustainability-service",
+      "dockerfile": "backend/services/sustainability-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    },
+    {
+      "name": "fraud-service",
+      "type": "service",
+      "path": "backend/services/fraud-service",
+      "dockerfile": "backend/services/fraud-service/Dockerfile",
+      "base_image": "public.ecr.aws/docker/library/node:20-alpine",
+      "sbom_scope": "included"
+    }
+  ],
+  "root_dependencies": {
+    "runtime_dependencies": {
+      "package_manager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "node_version": ">=20.0.0",
+      "pnpm_version": ">=8.0.0"
+    },
+    "dev_dependencies": [
+      {
+        "name": "@commitlint/cli",
+        "version": "^18.4.0",
+        "purpose": "Commit message linting"
+      },
+      {
+        "name": "@commitlint/config-conventional",
+        "version": "^18.4.0",
+        "purpose": "Conventional commit config"
+      },
+      {
+        "name": "@playwright/test",
+        "version": "^1.40.0",
+        "purpose": "E2E testing"
+      },
+      {
+        "name": "eslint",
+        "version": "^8.54.0",
+        "purpose": "Code linting"
+      },
+      {
+        "name": "eslint-plugin-security",
+        "version": "^2.1.0",
+        "purpose": "Security linting rules"
+      },
+      {
+        "name": "husky",
+        "version": "^8.0.3",
+        "purpose": "Git hooks"
+      },
+      {
+        "name": "lint-staged",
+        "version": "^15.1.0",
+        "purpose": "Pre-commit linting"
+      },
+      {
+        "name": "prettier",
+        "version": "^3.1.0",
+        "purpose": "Code formatting"
+      },
+      {
+        "name": "turbo",
+        "version": "^1.10.16",
+        "purpose": "Monorepo build system"
+      },
+      {
+        "name": "typescript",
+        "version": "^5.3.2",
+        "purpose": "TypeScript compiler"
+      }
+    ]
+  },
+  "container_security": {
+    "base_images": [
+      {
+        "image": "public.ecr.aws/docker/library/node:20-alpine",
+        "purpose": "Node.js services",
+        "security_features": [
+          "Alpine Linux (minimal attack surface)",
+          "Non-root user (nodejs:1001)",
+          "Multi-stage builds",
+          "Production dependencies only"
+        ]
+      },
+      {
+        "image": "postgis/postgis:15-3.4-alpine",
+        "purpose": "PostgreSQL with PostGIS",
+        "usage": "CI/Test environments only"
+      },
+      {
+        "image": "redis:7.2-alpine",
+        "purpose": "Redis cache",
+        "usage": "CI/Test environments only"
+      },
+      {
+        "image": "mongo:7.0",
+        "purpose": "MongoDB",
+        "usage": "CI/Test environments only"
+      }
+    ],
+    "scanning_coverage": {
+      "pre_push_scanning": true,
+      "registry_scanning": true,
+      "tools": ["Trivy", "Grype", "AWS ECR Native"]
+    }
+  },
+  "infrastructure_components": {
+    "terraform": {
+      "path": "infrastructure/terraform",
+      "sbom_scope": "included",
+      "security_scanning": ["Checkov", "tfsec", "KICS"]
+    },
+    "kubernetes": {
+      "path": "infrastructure/kubernetes",
+      "sbom_scope": "included",
+      "security_scanning": ["Checkov", "KICS"]
+    },
+    "docker_compose": {
+      "path": "infrastructure/docker-compose",
+      "purpose": "Local development",
+      "sbom_scope": "included"
+    }
+  },
+  "sbom_artifacts": {
+    "project_sbom": {
+      "format": "SPDX JSON + CycloneDX JSON",
+      "tool": "Syft",
+      "artifact_name": "sbom-project",
+      "files": [
+        "sbom-project-spdx.json",
+        "sbom-project-cyclonedx.json"
+      ]
+    },
+    "npm_sbom": {
+      "format": "CycloneDX JSON",
+      "tool": "@cyclonedx/cyclonedx-npm",
+      "artifact_name": "sbom-npm",
+      "files": [
+        "sbom-npm-cyclonedx.json"
+      ]
+    }
+  },
+  "license_compliance": {
+    "project_license": "UNLICENSED",
+    "scanning_enabled": true,
+    "blocked_licenses": [
+      "GPL-3.0",
+      "AGPL",
+      "SSPL",
+      "BUSL"
+    ],
+    "compliance_check_location": ".github/workflows/security-scan.yml"
+  },
+  "supply_chain_security": {
+    "dependency_lockfile": true,
+    "frozen_lockfile_install": true,
+    "sbom_generation": true,
+    "vulnerability_scanning": true,
+    "license_scanning": true,
+    "image_signing": {
+      "implemented": false,
+      "recommendation": "Implement Cosign for container image signatures"
+    }
+  },
+  "audit_trail": {
+    "generated_by": "AGENT 05 - DevSecOps Engineer",
+    "generation_date": "2026-01-05",
+    "purpose": "DevSecOps Pipeline Security Verification",
+    "verdict": "CONVERGED"
+  }
+}

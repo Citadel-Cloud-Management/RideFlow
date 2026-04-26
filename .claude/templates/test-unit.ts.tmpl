@@ -1,0 +1,256 @@
+/**
+ * Unit Test Template: {{SERVICE_NAME}}
+ *
+ * Vitest unit test with describe/it, vi.mock, beforeEach setup.
+ *
+ * Usage:
+ *   Replace {{SERVICE_NAME}}, {{RESOURCE}} with actual values.
+ *   Copy to: src/__tests__/unit/{{serviceName}}.test.ts
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { {{SERVICE_NAME}} } from '../../services/{{serviceName}}';
+
+// --- Mocks ---
+
+const mockRepository = {
+  findById: vi.fn(),
+  findByName: vi.fn(),
+  findMany: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+};
+
+const mockLogger = {
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+  child: vi.fn().mockReturnThis(),
+};
+
+const mockEvents = {
+  emit: vi.fn(),
+  on: vi.fn(),
+};
+
+const mockCache = {
+  get: vi.fn(),
+  set: vi.fn(),
+  delete: vi.fn(),
+  invalidatePattern: vi.fn(),
+};
+
+// --- Fixtures ---
+
+const mock{{RESOURCE}} = {
+  id: '123e4567-e89b-12d3-a456-426614174000',
+  name: 'Test {{RESOURCE}}',
+  description: 'A test {{RESOURCE}} for unit testing',
+  status: 'ACTIVE',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
+  deletedAt: null,
+  createdBy: 'user-001',
+  updatedBy: null,
+  deletedBy: null,
+  metadata: {},
+};
+
+const createInput = {
+  name: 'New {{RESOURCE}}',
+  description: 'A new {{RESOURCE}}',
+  createdBy: 'user-001',
+};
+
+// --- Tests ---
+
+describe('{{SERVICE_NAME}}', () => {
+  let service: {{SERVICE_NAME}};
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    service = new {{SERVICE_NAME}}({
+      repository: mockRepository as any,
+      logger: mockLogger as any,
+      events: mockEvents as any,
+      cache: mockCache as any,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('create', () => {
+    it('should create a {{RESOURCE}} when name is unique', async () => {
+      mockRepository.findByName.mockResolvedValue(null);
+      mockRepository.create.mockResolvedValue({ ...mock{{RESOURCE}}, ...createInput });
+      mockCache.invalidatePattern.mockResolvedValue(undefined);
+      mockEvents.emit.mockResolvedValue(undefined);
+
+      const result = await service.create(createInput);
+
+      expect(result.name).toBe(createInput.name);
+      expect(mockRepository.findByName).toHaveBeenCalledWith(createInput.name);
+      expect(mockRepository.create).toHaveBeenCalledWith({
+        name: createInput.name,
+        description: createInput.description,
+        createdBy: createInput.createdBy,
+      });
+      expect(mockEvents.emit).toHaveBeenCalledWith(
+        '{{resource}}.created',
+        expect.objectContaining({ name: createInput.name }),
+      );
+      expect(mockCache.invalidatePattern).toHaveBeenCalledWith('{{resource}}:list:*');
+    });
+
+    it('should throw 409 when name already exists', async () => {
+      mockRepository.findByName.mockResolvedValue(mock{{RESOURCE}});
+
+      await expect(service.create(createInput)).rejects.toMatchObject({
+        statusCode: 409,
+      });
+
+      expect(mockRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('should throw 500 on unexpected repository error', async () => {
+      mockRepository.findByName.mockResolvedValue(null);
+      mockRepository.create.mockRejectedValue(new Error('DB connection lost'));
+
+      await expect(service.create(createInput)).rejects.toMatchObject({
+        statusCode: 500,
+      });
+    });
+  });
+
+  describe('findById', () => {
+    it('should return cached {{RESOURCE}} if available', async () => {
+      mockCache.get.mockResolvedValue(mock{{RESOURCE}});
+
+      const result = await service.findById(mock{{RESOURCE}}.id);
+
+      expect(result).toEqual(mock{{RESOURCE}});
+      expect(mockRepository.findById).not.toHaveBeenCalled();
+    });
+
+    it('should query repository on cache miss and cache the result', async () => {
+      mockCache.get.mockResolvedValue(null);
+      mockRepository.findById.mockResolvedValue(mock{{RESOURCE}});
+
+      const result = await service.findById(mock{{RESOURCE}}.id);
+
+      expect(result).toEqual(mock{{RESOURCE}});
+      expect(mockRepository.findById).toHaveBeenCalledWith(mock{{RESOURCE}}.id);
+      expect(mockCache.set).toHaveBeenCalledWith(
+        `{{resource}}:${mock{{RESOURCE}}.id}`,
+        mock{{RESOURCE}},
+        300,
+      );
+    });
+
+    it('should return null when {{RESOURCE}} not found', async () => {
+      mockCache.get.mockResolvedValue(null);
+      mockRepository.findById.mockResolvedValue(null);
+
+      const result = await service.findById('nonexistent-id');
+
+      expect(result).toBeNull();
+      expect(mockCache.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findMany', () => {
+    const options = {
+      page: 1,
+      limit: 20,
+      sortBy: 'createdAt',
+      sortOrder: 'desc' as const,
+    };
+
+    it('should return paginated results', async () => {
+      const expected = { items: [mock{{RESOURCE}}], total: 1 };
+      mockCache.get.mockResolvedValue(null);
+      mockRepository.findMany.mockResolvedValue(expected);
+
+      const result = await service.findMany(options);
+
+      expect(result.items).toHaveLength(1);
+      expect(result.total).toBe(1);
+      expect(mockRepository.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 0,
+          take: 20,
+        }),
+      );
+    });
+
+    it('should apply search filter when provided', async () => {
+      const searchOptions = { ...options, search: 'test' };
+      mockCache.get.mockResolvedValue(null);
+      mockRepository.findMany.mockResolvedValue({ items: [], total: 0 });
+
+      await service.findMany(searchOptions);
+
+      expect(mockRepository.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expect.any(Array),
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('update', () => {
+    it('should update an existing {{RESOURCE}}', async () => {
+      const updateInput = { name: 'Updated', updatedBy: 'user-002' };
+      mockRepository.findById.mockResolvedValue(mock{{RESOURCE}});
+      mockRepository.update.mockResolvedValue({ ...mock{{RESOURCE}}, ...updateInput });
+
+      const result = await service.update(mock{{RESOURCE}}.id, updateInput);
+
+      expect(result?.name).toBe('Updated');
+      expect(mockCache.delete).toHaveBeenCalledWith(`{{resource}}:${mock{{RESOURCE}}.id}`);
+      expect(mockCache.invalidatePattern).toHaveBeenCalledWith('{{resource}}:list:*');
+    });
+
+    it('should return null when {{RESOURCE}} does not exist', async () => {
+      mockRepository.findById.mockResolvedValue(null);
+
+      const result = await service.update('nonexistent', { updatedBy: 'user-002' });
+
+      expect(result).toBeNull();
+      expect(mockRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('softDelete', () => {
+    it('should soft delete an existing {{RESOURCE}}', async () => {
+      mockRepository.findById.mockResolvedValue(mock{{RESOURCE}});
+      mockRepository.update.mockResolvedValue({ ...mock{{RESOURCE}}, deletedAt: new Date() });
+
+      await service.softDelete(mock{{RESOURCE}}.id, 'user-001');
+
+      expect(mockRepository.update).toHaveBeenCalledWith(
+        mock{{RESOURCE}}.id,
+        expect.objectContaining({
+          deletedAt: expect.any(Date),
+          deletedBy: 'user-001',
+        }),
+      );
+      expect(mockEvents.emit).toHaveBeenCalledWith('{{resource}}.deleted', expect.any(Object));
+    });
+
+    it('should throw 404 when {{RESOURCE}} does not exist', async () => {
+      mockRepository.findById.mockResolvedValue(null);
+
+      await expect(service.softDelete('nonexistent', 'user-001')).rejects.toMatchObject({
+        statusCode: 404,
+      });
+    });
+  });
+});

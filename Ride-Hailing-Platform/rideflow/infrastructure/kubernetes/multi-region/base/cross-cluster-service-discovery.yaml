@@ -1,0 +1,81 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cross-cluster-endpoints
+  namespace: rideflow
+  labels:
+    app: rideflow
+    config-type: service-discovery
+data:
+  # US East endpoints (us-east-1)
+  us-east-api-gateway: "api-gateway.rideflow.svc.cluster.local:8080"
+  us-east-auth-service: "auth-service.rideflow.svc.cluster.local:8081"
+  us-east-ride-service: "ride-service.rideflow.svc.cluster.local:8082"
+  us-east-postgres: "rideflow-prod-primary.cluster-xxx.us-east-1.rds.amazonaws.com:5432"
+  us-east-redis: "rideflow-prod-primary.xxx.use1.cache.amazonaws.com:6379"
+
+  # US West endpoints (us-west-2)
+  us-west-api-gateway: "api-gateway.rideflow.svc.cluster.local:8080"
+  us-west-auth-service: "auth-service.rideflow.svc.cluster.local:8081"
+  us-west-ride-service: "ride-service.rideflow.svc.cluster.local:8082"
+  us-west-postgres: "rideflow-prod-secondary.cluster-xxx.us-west-2.rds.amazonaws.com:5432"
+  us-west-redis: "rideflow-prod-secondary.xxx.usw2.cache.amazonaws.com:6379"
+
+  # EU West endpoints (eu-west-1)
+  eu-west-api-gateway: "api-gateway.rideflow.svc.cluster.local:8080"
+  eu-west-auth-service: "auth-service.rideflow.svc.cluster.local:8081"
+  eu-west-ride-service: "ride-service.rideflow.svc.cluster.local:8082"
+  eu-west-postgres: "rideflow-prod-tertiary.cluster-xxx.eu-west-1.rds.amazonaws.com:5432"
+  eu-west-redis: "rideflow-prod-tertiary.xxx.euw1.cache.amazonaws.com:6379"
+
+  # Global services
+  documentdb-endpoint: "rideflow-prod-global.cluster-xxx.docdb.amazonaws.com:27017"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway-global
+  namespace: rideflow
+  labels:
+    app: api-gateway
+    scope: global
+  annotations:
+    # AWS Network Load Balancer annotations
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    multi-region.rideflow.io/scope: global
+spec:
+  type: LoadBalancer
+  selector:
+    app: api-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+    - name: https
+      port: 443
+      targetPort: 8443
+      protocol: TCP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: regional-health-check
+  namespace: rideflow
+  labels:
+    app: health-check
+    scope: regional
+spec:
+  type: ClusterIP
+  selector:
+    app: health-monitor
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP

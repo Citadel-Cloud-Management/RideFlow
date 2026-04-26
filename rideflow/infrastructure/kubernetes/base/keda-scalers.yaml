@@ -1,0 +1,287 @@
+# ===========================================
+# KEDA ScaledObjects for RideFlow Services
+# Enables scale-to-zero for cost optimization
+# ===========================================
+# Prerequisites:
+# 1. Install KEDA: helm install keda kedacore/keda --namespace keda --create-namespace
+# 2. Configure Prometheus adapter for custom metrics
+# ===========================================
+
+---
+# ===========================================
+# AI Service - Scale to Zero
+# Scale based on prediction request queue depth
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ai-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: ai-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: ai-service
+  pollingInterval: 30
+  cooldownPeriod: 300
+  idleReplicaCount: 0  # Scale to zero when idle
+  minReplicaCount: 0
+  maxReplicaCount: 8
+  fallback:
+    failureThreshold: 3
+    replicas: 1
+  triggers:
+    # Scale based on HTTP requests per second
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: ai_prediction_requests_total
+        threshold: "10"
+        query: sum(rate(http_requests_total{service="ai-service"}[1m]))
+    # Scale based on Kafka message queue
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.rideflow.svc.cluster.local:9092
+        consumerGroup: ai-service-group
+        topic: ai-predictions
+        lagThreshold: "100"
+    # Scale based on CPU utilization
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+
+---
+# ===========================================
+# Analytics Service - Scale to Zero
+# Low-priority batch processing
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: analytics-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: analytics-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: analytics-service
+  pollingInterval: 60
+  cooldownPeriod: 600
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 5
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: analytics_jobs_pending
+        threshold: "5"
+        query: sum(analytics_jobs_queue_depth)
+    - type: cron
+      metadata:
+        timezone: UTC
+        start: "0 6 * * *"   # 6 AM UTC
+        end: "0 22 * * *"     # 10 PM UTC
+        desiredReplicas: "1"
+
+---
+# ===========================================
+# Sustainability Service - Scale to Zero
+# Non-critical, can scale down aggressively
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: sustainability-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: sustainability-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: sustainability-service
+  pollingInterval: 60
+  cooldownPeriod: 900
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 3
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: sustainability_requests
+        threshold: "5"
+        query: sum(rate(http_requests_total{service="sustainability-service"}[5m]))
+
+---
+# ===========================================
+# Loyalty Service - Scale Down During Off-Hours
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: loyalty-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: loyalty-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: loyalty-service
+  pollingInterval: 30
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 5
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: loyalty_requests_per_second
+        threshold: "20"
+        query: sum(rate(http_requests_total{service="loyalty-service"}[1m]))
+    # Reduce replicas during off-peak hours
+    - type: cron
+      metadata:
+        timezone: UTC
+        start: "0 22 * * *"   # 10 PM - Off-peak start
+        end: "0 6 * * *"       # 6 AM - Off-peak end
+        desiredReplicas: "1"
+
+---
+# ===========================================
+# Admin Service - Scale to Zero During Off-Hours
+# Only needed during business hours
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: admin-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: admin-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: admin-service
+  pollingInterval: 60
+  cooldownPeriod: 600
+  idleReplicaCount: 0
+  minReplicaCount: 0
+  maxReplicaCount: 3
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: admin_active_sessions
+        threshold: "1"
+        query: sum(admin_active_sessions)
+    # Only run during business hours
+    - type: cron
+      metadata:
+        timezone: UTC
+        start: "0 8 * * 1-5"   # 8 AM weekdays
+        end: "0 20 * * 1-5"    # 8 PM weekdays
+        desiredReplicas: "1"
+
+---
+# ===========================================
+# Subscription Service - Low Traffic Scaling
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: subscription-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: subscription-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: subscription-service
+  pollingInterval: 30
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 5
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: subscription_requests
+        threshold: "10"
+        query: sum(rate(http_requests_total{service="subscription-service"}[1m]))
+
+---
+# ===========================================
+# Pooling Service - Demand-Based Scaling
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: pooling-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: pooling-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: pooling-service
+  pollingInterval: 15
+  cooldownPeriod: 180
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: active_pool_requests
+        threshold: "50"
+        query: sum(pooling_active_requests)
+    # Peak hours scaling
+    - type: cron
+      metadata:
+        timezone: UTC
+        start: "0 7 * * 1-5"   # Morning rush
+        end: "0 10 * * 1-5"
+        desiredReplicas: "3"
+    - type: cron
+      metadata:
+        timezone: UTC
+        start: "0 17 * * 1-5"  # Evening rush
+        end: "0 20 * * 1-5"
+        desiredReplicas: "3"
+
+---
+# ===========================================
+# Negotiation Service - Event-Driven Scaling
+# ===========================================
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: negotiation-service-scaledobject
+  namespace: rideflow
+  labels:
+    app: negotiation-service
+    cost-optimized: "true"
+spec:
+  scaleTargetRef:
+    name: negotiation-service
+  pollingInterval: 15
+  cooldownPeriod: 180
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        metricName: active_negotiations
+        threshold: "30"
+        query: sum(negotiation_active_sessions)
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.rideflow.svc.cluster.local:9092
+        consumerGroup: negotiation-service-group
+        topic: ride-negotiations
+        lagThreshold: "50"

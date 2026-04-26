@@ -1,0 +1,165 @@
+# ===========================================
+# AI Service Kubernetes Manifests
+# ML/AI processing for demand prediction, fraud detection
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-service
+  namespace: rideflow
+  labels:
+    app: ai-service
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ai-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: ai-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3015"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: rideflow-services
+      containers:
+        - name: ai-service
+          image: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/ai-service:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3015
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+            - secretRef:
+                name: ai-secrets
+          env:
+            - name: PORT
+              value: "3015"
+            - name: SERVICE_NAME
+              value: "ai-service"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3015
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3015
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: models
+              mountPath: /app/models
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: models
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - ai-service
+                topologyKey: kubernetes.io/hostname
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-service
+  namespace: rideflow
+  labels:
+    app: ai-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3015
+      targetPort: 3015
+      protocol: TCP
+      name: http
+  selector:
+    app: ai-service
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ai-service-hpa
+  namespace: rideflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ai-service
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ai-service-pdb
+  namespace: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: ai-service

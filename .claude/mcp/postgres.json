@@ -1,0 +1,36 @@
+{
+  "name": "postgres",
+  "enabled": true,
+  "reason": "PostgreSQL database access for querying RDS instances, inspecting schema, running migrations, and debugging data issues.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-postgres"],
+    "env": {
+      "POSTGRES_URL": "${DATABASE_URL}"
+    }
+  },
+  "capabilities": {
+    "query": true,
+    "schema": true,
+    "migrations": true,
+    "explain": true
+  },
+  "config": {
+    "host": "${RDS_HOST}",
+    "port": 5432,
+    "database": "rideflow",
+    "sslMode": "require",
+    "connectionTimeout": 10000,
+    "maxConnections": 5,
+    "readOnly": false,
+    "schemas": ["public"],
+    "dangerousQueries": {
+      "allowDDL": false,
+      "allowTruncate": false,
+      "allowDrop": false,
+      "requireWhereOnDelete": true,
+      "requireWhereOnUpdate": true
+    }
+  }
+}

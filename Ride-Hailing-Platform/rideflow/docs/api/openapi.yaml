@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: RideFlow API
+  version: 1.0.0
+  description: |
+    # RideFlow Platform API Documentation
+
+    Welcome to the RideFlow API documentation. This comprehensive API enables you to build ride-hailing applications
+    and integrate with our platform services.
+
+    ## Overview
+
+    RideFlow provides a complete ride-hailing platform with the following services:
+    - **Authentication Service** - User authentication, OAuth, OTP verification
+    - **User Service** - User profile and preference management
+    - **Ride Service** - Ride booking, tracking, and management
+    - **Driver Service** - Driver management and tracking
+    - **Payment Service** - Multi-provider payment processing
+    - **Admin Service** - Platform administration and monitoring
+
+    ## Architecture
+
+    RideFlow uses a microservices architecture with:
+    - API Gateway for request routing and authentication
+    - Event-driven communication between services
+    - Real-time updates via WebSocket
+    - Multi-region deployment support
+
+    ## Base URLs
+
+    All API requests should be made to the appropriate environment URL with the `/api/v1` prefix.
+
+    ## Authentication
+
+    Most endpoints require authentication using JWT Bearer tokens. Include your token in the Authorization header:
+    ```
+    Authorization: Bearer <your-token>
+    ```
+
+    ## Rate Limiting
+
+    API requests are rate-limited to ensure fair usage:
+    - **Standard endpoints**: 100 requests per minute
+    - **Authentication endpoints**: 10 requests per minute
+    - **Write operations**: 50 requests per minute
+
+    Rate limit information is included in response headers:
+    - `X-RateLimit-Limit` - Maximum requests allowed
+    - `X-RateLimit-Remaining` - Requests remaining in current window
+    - `X-RateLimit-Reset` - Time when the rate limit resets
+
+    ## Error Handling
+
+    The API uses conventional HTTP response codes and returns errors in a consistent format.
+
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.com
+    url: https://docs.rideflow.com
+  license:
+    name: Proprietary
+    url: https://rideflow.com/terms
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local Development
+  - url: https://api-staging.rideflow.com/api/v1
+    description: Staging Environment
+  - url: https://api.rideflow.com/api/v1
+    description: Production Environment
+
+tags:
+  - name: Authentication
+    description: User authentication and session management
+  - name: Users
+    description: User profile and preference management
+  - name: Rides
+    description: Ride booking, tracking, and history
+  - name: Drivers
+    description: Driver management and operations
+  - name: Payments
+    description: Payment processing and transaction management
+  - name: Admin
+    description: Administrative operations and monitoring
+  - name: Health
+    description: Service health checks
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT token obtained from authentication endpoints.
+        Include in Authorization header as: `Bearer <token>`
+
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        API Key for server-to-server authentication.
+        Contact support to obtain an API key.
+
+  responses:
+    BadRequest:
+      description: Bad request - Invalid input parameters
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: Invalid request parameters
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+
+    Unauthorized:
+      description: Unauthorized - Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: UNAUTHORIZED
+                  message:
+                    type: string
+                    example: Authentication required
+
+    Forbidden:
+      description: Forbidden - Insufficient permissions
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: Insufficient permissions
+
+    NotFound:
+      description: Not found - Resource does not exist
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: Resource not found
+
+    TooManyRequests:
+      description: Too many requests - Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: RATE_LIMIT_EXCEEDED
+                  message:
+                    type: string
+                    example: Too many requests. Please try again later.
+              retryAfter:
+                type: integer
+                description: Seconds until rate limit resets
+                example: 60
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: INTERNAL_ERROR
+                  message:
+                    type: string
+                    example: An unexpected error occurred
+                  requestId:
+                    type: string
+                    description: Request ID for tracking
+                    example: req_1234567890
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        phone:
+          type: string
+          example: +1234567890
+        name:
+          type: string
+          example: John Doe
+        role:
+          type: string
+          enum: [rider, driver, admin]
+          example: rider
+        status:
+          type: string
+          enum: [active, suspended, disabled]
+          example: active
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Location:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 40.7128
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: -74.0060
+        address:
+          type: string
+          example: 123 Main St, New York, NY 10001
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          example: 250
+        pages:
+          type: integer
+          example: 13
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Check if the API is operational
+      security: []
+      responses:
+        '200':
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  timestamp:
+                    type: string
+                    format: date-time
+                  services:
+                    type: object
+                    properties:
+                      auth:
+                        type: string
+                        example: up
+                      rides:
+                        type: string
+                        example: up
+                      payments:
+                        type: string
+                        example: up
+
+externalDocs:
+  description: Find more info in our documentation
+  url: https://docs.rideflow.com

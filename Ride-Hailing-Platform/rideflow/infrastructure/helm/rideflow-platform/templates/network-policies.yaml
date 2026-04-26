@@ -1,0 +1,103 @@
+{{- if .Values.networkPolicies.enabled }}
+# Default deny all ingress and egress traffic for the namespace
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rideflow-platform.fullname" . }}-default-deny
+  labels:
+    {{- include "rideflow-platform.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+# Allow DNS resolution for all pods
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rideflow-platform.fullname" . }}-allow-dns
+  labels:
+    {{- include "rideflow-platform.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "rideflow-platform.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+# Per-service network policies: allow ingress from other rideflow services
+# and egress to other rideflow services plus external dependencies
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rideflow-platform.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "rideflow-platform.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "rideflow-platform.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow traffic from other rideflow services
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: rideflow
+      ports:
+        - protocol: TCP
+          port: {{ $svc.port }}
+    # Allow traffic from ALB ingress controller
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: {{ $svc.port }}
+  egress:
+    # Allow traffic to other rideflow services
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: rideflow
+    # Allow traffic to PostgreSQL (port 5432)
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Allow traffic to Redis (port 6379)
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 6379
+    # Allow traffic to Kafka (port 9092)
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 9092
+    # Allow HTTPS outbound (external APIs: Stripe, etc.)
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+{{- end }}
+{{- end }}
+{{- end }}

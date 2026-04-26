@@ -1,0 +1,94 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Testing
+test-results/
+playwright-report/
+.playwright/
+
+# Turbo
+.turbo/
+
+# TypeScript
+*.tsbuildinfo
+
+# Docker
+.docker/
+
+# Terraform
+infrastructure/terraform/**/.terraform/
+infrastructure/terraform/**/*.tfstate
+infrastructure/terraform/**/*.tfstate.*
+infrastructure/terraform/**/*.tfplan
+infrastructure/terraform/**/crash.log
+infrastructure/terraform/**/*.tfvars
+!infrastructure/terraform/**/*.tfvars.example
+
+# Kubernetes secrets
+infrastructure/kubernetes/**/secrets/*.yaml
+!infrastructure/kubernetes/**/secrets/*.example.yaml
+
+# SSL certificates
+infrastructure/docker/nginx/ssl/*.key
+infrastructure/docker/nginx/ssl/*.crt
+infrastructure/docker/nginx/ssl/*.pem
+
+# Firebase
+firebase-admin-sdk.json
+*-firebase-adminsdk-*.json
+
+# Mobile
+apps/mobile-app/ios/Pods/
+apps/mobile-app/android/.gradle/
+apps/mobile-app/android/app/build/
+*.apk
+*.aab
+*.ipa
+*.xcworkspace/
+*.xcuserdata/
+
+# Generated files
+src/generated/
+**/generated/
+
+# Cache
+.cache/
+.parcel-cache/
+
+# Misc
+*.pem
+*.p12
+.vercel
+.netlify

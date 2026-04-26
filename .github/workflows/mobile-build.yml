@@ -1,0 +1,523 @@
+# ===========================================
+# RideFlow Mobile Build Pipeline
+# ===========================================
+name: Mobile Build
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+      - 'release/**'
+    paths:
+      - 'apps/mobile-app/**'
+      - '.github/workflows/mobile-build.yml'
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'apps/mobile-app/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Build environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - dev
+          - staging
+          - production
+      platform:
+        description: 'Target platform'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - android
+          - ios
+          - both
+
+env:
+  FLUTTER_VERSION: '3.16.0'
+  JAVA_VERSION: '17'
+  RUBY_VERSION: '3.2'
+
+jobs:
+  # ===========================================
+  # DETECT CHANGES & SETUP
+  # ===========================================
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.env.outputs.environment }}
+      build_android: ${{ steps.platform.outputs.android }}
+      build_ios: ${{ steps.platform.outputs.ios }}
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine environment
+        id: env
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "environment=${{ inputs.environment }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "environment=staging" >> $GITHUB_OUTPUT
+          else
+            echo "environment=dev" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine platforms
+        id: platform
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            PLATFORM="${{ inputs.platform }}"
+          else
+            PLATFORM="both"
+          fi
+
+          if [[ "$PLATFORM" == "android" || "$PLATFORM" == "both" ]]; then
+            echo "android=true" >> $GITHUB_OUTPUT
+          else
+            echo "android=false" >> $GITHUB_OUTPUT
+          fi
+
+          if [[ "$PLATFORM" == "ios" || "$PLATFORM" == "both" ]]; then
+            echo "ios=true" >> $GITHUB_OUTPUT
+          else
+            echo "ios=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Extract version from pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(grep '^version:' apps/mobile-app/flutter/pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
+          BUILD_NUMBER=$(grep '^version:' apps/mobile-app/flutter/pubspec.yaml | sed 's/version: //' | cut -d'+' -f2)
+          # Increment build number based on run number for unique builds
+          BUILD_NUMBER=$((BUILD_NUMBER + ${{ github.run_number }}))
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "build_number=$BUILD_NUMBER" >> $GITHUB_OUTPUT
+
+  # ===========================================
+  # FLUTTER ANALYZE & TEST
+  # ===========================================
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Analyze code
+        working-directory: apps/mobile-app/flutter
+        run: flutter analyze --fatal-infos
+
+      - name: Check formatting
+        working-directory: apps/mobile-app/flutter
+        run: dart format --set-exit-if-changed .
+
+  test:
+    runs-on: ubuntu-latest
+    needs: analyze
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Run unit tests
+        working-directory: apps/mobile-app/flutter
+        run: flutter test --coverage --reporter github
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: apps/mobile-app/flutter/coverage/lcov.info
+          flags: mobile
+          fail_ci_if_error: false
+
+  # ===========================================
+  # BUILD ANDROID APK/AAB
+  # ===========================================
+  build-android:
+    runs-on: ubuntu-latest
+    needs: [setup, test]
+    if: needs.setup.outputs.build_android == 'true'
+    env:
+      ENVIRONMENT: ${{ needs.setup.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Decode keystore
+        if: env.ENVIRONMENT != 'dev'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > apps/mobile-app/flutter/android/app/upload-keystore.jks
+          cat << EOF > apps/mobile-app/flutter/android/key.properties
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Build APK (Debug)
+        if: env.ENVIRONMENT == 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build apk --debug \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ needs.setup.outputs.build_number }} \
+            --dart-define=ENV=${{ env.ENVIRONMENT }}
+
+      - name: Build APK (Release)
+        if: env.ENVIRONMENT != 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build apk --release \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ needs.setup.outputs.build_number }} \
+            --dart-define=ENV=${{ env.ENVIRONMENT }} \
+            --obfuscate \
+            --split-debug-info=build/debug-info
+
+      - name: Build App Bundle (Release)
+        if: env.ENVIRONMENT != 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build appbundle --release \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ needs.setup.outputs.build_number }} \
+            --dart-define=ENV=${{ env.ENVIRONMENT }} \
+            --obfuscate \
+            --split-debug-info=build/debug-info
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ env.ENVIRONMENT }}-${{ needs.setup.outputs.version }}
+          path: |
+            apps/mobile-app/flutter/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14
+
+      - name: Upload AAB artifact
+        if: env.ENVIRONMENT != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-aab-${{ env.ENVIRONMENT }}-${{ needs.setup.outputs.version }}
+          path: |
+            apps/mobile-app/flutter/build/app/outputs/bundle/release/*.aab
+          retention-days: 14
+
+      - name: Upload debug symbols
+        if: env.ENVIRONMENT != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-symbols-${{ needs.setup.outputs.version }}
+          path: apps/mobile-app/flutter/build/debug-info/
+          retention-days: 90
+
+  # ===========================================
+  # BUILD iOS IPA
+  # ===========================================
+  build-ios:
+    runs-on: macos-latest
+    needs: [setup, test]
+    if: needs.setup.outputs.build_ios == 'true'
+    env:
+      ENVIRONMENT: ${{ needs.setup.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+          working-directory: apps/mobile-app/flutter/ios
+
+      - name: Install CocoaPods
+        run: |
+          cd apps/mobile-app/flutter/ios
+          pod install --repo-update
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Install Apple Certificate
+        if: env.ENVIRONMENT != 'dev'
+        env:
+          P12_CERTIFICATE_BASE64: ${{ secrets.IOS_P12_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+        run: |
+          # Create variables
+          CERTIFICATE_PATH=$RUNNER_TEMP/certificate.p12
+          PP_PATH=$RUNNER_TEMP/profile.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+
+          # Decode certificates
+          echo -n "$P12_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+          echo -n "$PROVISIONING_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+
+          # Create keychain
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          # Import certificate
+          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security list-keychain -d user -s $KEYCHAIN_PATH
+
+          # Apply provisioning profile
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
+
+      - name: Build iOS (Debug)
+        if: env.ENVIRONMENT == 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build ios --debug \
+            --no-codesign \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ needs.setup.outputs.build_number }} \
+            --dart-define=ENV=${{ env.ENVIRONMENT }}
+
+      - name: Build iOS (Release)
+        if: env.ENVIRONMENT != 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build ipa --release \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ needs.setup.outputs.build_number }} \
+            --dart-define=ENV=${{ env.ENVIRONMENT }} \
+            --obfuscate \
+            --split-debug-info=build/debug-info \
+            --export-options-plist=ios/ExportOptions.plist
+
+      - name: Upload IPA artifact
+        if: env.ENVIRONMENT != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-${{ env.ENVIRONMENT }}-${{ needs.setup.outputs.version }}
+          path: apps/mobile-app/flutter/build/ios/ipa/*.ipa
+          retention-days: 14
+
+      - name: Upload dSYM files
+        if: env.ENVIRONMENT != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-dsym-${{ needs.setup.outputs.version }}
+          path: |
+            apps/mobile-app/flutter/build/ios/archive/*.dSYM
+            apps/mobile-app/flutter/build/debug-info/
+          retention-days: 90
+
+      - name: Clean up keychain
+        if: always() && env.ENVIRONMENT != 'dev'
+        run: |
+          security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+
+  # ===========================================
+  # DEPLOY TO PLAY STORE (Internal/Beta)
+  # ===========================================
+  deploy-android:
+    runs-on: ubuntu-latest
+    needs: [setup, build-android]
+    if: |
+      needs.setup.outputs.environment == 'staging' &&
+      (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    environment:
+      name: play-store-${{ needs.setup.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download AAB artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-aab-${{ needs.setup.outputs.environment }}-${{ needs.setup.outputs.version }}
+          path: artifacts/
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+          working-directory: apps/mobile-app/flutter/android
+
+      - name: Deploy to Play Store (Internal)
+        env:
+          GOOGLE_PLAY_JSON_KEY: ${{ secrets.GOOGLE_PLAY_JSON_KEY }}
+        run: |
+          cd apps/mobile-app/flutter/android
+          echo "$GOOGLE_PLAY_JSON_KEY" > google-play-key.json
+
+          bundle exec fastlane supply \
+            --aab ../build/app/outputs/bundle/release/*.aab \
+            --track internal \
+            --json_key google-play-key.json \
+            --package_name com.rideflow.app \
+            --skip_upload_metadata \
+            --skip_upload_images \
+            --skip_upload_screenshots
+
+          rm google-play-key.json
+
+      - name: Notify Slack
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Android build deployed to Play Store Internal",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Android Build*\n\nVersion: `${{ needs.setup.outputs.version }}+${{ needs.setup.outputs.build_number }}`\nTrack: Internal Testing\nStatus: Deployed"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+
+  # ===========================================
+  # DEPLOY TO TESTFLIGHT
+  # ===========================================
+  deploy-ios:
+    runs-on: macos-latest
+    needs: [setup, build-ios]
+    if: |
+      needs.setup.outputs.environment == 'staging' &&
+      (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    environment:
+      name: testflight-${{ needs.setup.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-ipa-${{ needs.setup.outputs.environment }}-${{ needs.setup.outputs.version }}
+          path: artifacts/
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+          working-directory: apps/mobile-app/flutter/ios
+
+      - name: Deploy to TestFlight
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          cd apps/mobile-app/flutter/ios
+
+          # Decode API key
+          echo "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 --decode > AuthKey.p8
+
+          bundle exec fastlane pilot upload \
+            --ipa ../build/ios/ipa/*.ipa \
+            --api_key_path AuthKey.p8 \
+            --skip_waiting_for_build_processing \
+            --distribute_external false \
+            --notify_external_testers false
+
+          rm AuthKey.p8
+
+      - name: Notify Slack
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "iOS build deployed to TestFlight",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow iOS Build*\n\nVersion: `${{ needs.setup.outputs.version }}+${{ needs.setup.outputs.build_number }}`\nTarget: TestFlight\nStatus: Uploaded (Processing)"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true

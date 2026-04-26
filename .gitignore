@@ -1,0 +1,135 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+vendor/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.template
+!.env.aws.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Testing
+test-results/
+playwright-report/
+.playwright/
+
+# Turbo
+.turbo/
+
+# TypeScript
+*.tsbuildinfo
+
+# Docker
+.docker/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+
+# Kubernetes secrets (actual secrets, not examples)
+**/secrets/*.yaml
+!**/secrets/*.example.yaml
+
+# SSL certificates and keys
+*.key
+*.crt
+*.pem
+*.p12
+!*.pem.example
+
+# Firebase
+firebase-admin-sdk.json
+*-firebase-adminsdk-*.json
+
+# Mobile
+ios/Pods/
+android/.gradle/
+android/app/build/
+*.apk
+*.aab
+*.ipa
+*.xcworkspace/
+*.xcuserdata/
+
+# Generated files
+src/generated/
+**/generated/
+prisma/generated/
+
+# Cache
+.cache/
+.parcel-cache/
+
+# Misc
+.vercel
+.netlify
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+*.egg-info/
+.eggs/
+venv/
+.venv/
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# AWS
+.aws/credentials
+.claude/settings.local.json
+
+# AI Layer
+ai/data/raw/*
+!ai/data/raw/.gitkeep
+ai/evals/traces/*
+!ai/evals/traces/.gitkeep
+**/secrets*
+!**/secrets/*.example*
+.claude/settings.local.json

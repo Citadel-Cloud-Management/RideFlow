@@ -1,0 +1,110 @@
+# ===========================================
+# RideFlow Common ConfigMaps
+# ===========================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rideflow-common-config
+  namespace: rideflow
+data:
+  # Service URLs (resolved via Kubernetes DNS)
+  # Core Services
+  AUTH_SERVICE_URL: "http://auth-service:3001"
+  USER_SERVICE_URL: "http://user-service:3002"
+  DRIVER_SERVICE_URL: "http://driver-service:3003"
+  PAYMENT_SERVICE_URL: "http://payment-service:3004"
+  NOTIFICATION_SERVICE_URL: "http://notification-service:3005"
+  RIDE_SERVICE_URL: "http://ride-service:3010"
+
+  # Matching & Pricing Services
+  MATCHING_SERVICE_URL: "http://matching-service:3007"
+  PRICING_SERVICE_URL: "http://pricing-service:3008"
+  NEGOTIATION_SERVICE_URL: "http://negotiation-service:3011"
+  POOLING_SERVICE_URL: "http://pooling-service:3012"
+
+  # Business Services
+  SUBSCRIPTION_SERVICE_URL: "http://subscription-service:3013"
+  LOYALTY_SERVICE_URL: "http://loyalty-service:3014"
+  ADMIN_SERVICE_URL: "http://admin-service:3015"
+  DRIVER_FINANCE_SERVICE_URL: "http://driver-finance-service:3016"
+
+  # Specialized Services
+  AI_SERVICE_URL: "http://ai-service:3017"
+  ANALYTICS_SERVICE_URL: "http://analytics-service:3006"
+  MAPS_SERVICE_URL: "http://maps-service:3018"
+  SAFETY_SERVICE_URL: "http://safety-service:3019"
+  SUSTAINABILITY_SERVICE_URL: "http://sustainability-service:3020"
+
+  # Logging configuration
+  LOG_FORMAT: "json"
+  LOG_LEVEL: "info"
+
+  # Application settings
+  NODE_ENV: "production"
+  TZ: "UTC"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rideflow-feature-flags
+  namespace: rideflow
+data:
+  FEATURE_SURGE_PRICING: "true"
+  FEATURE_SCHEDULED_RIDES: "true"
+  FEATURE_MULTI_STOP: "true"
+  FEATURE_RIDE_SHARING: "false"
+  FEATURE_PREMIUM_VEHICLES: "true"
+  FEATURE_DRIVER_REWARDS: "true"
+  FEATURE_REFERRAL_PROGRAM: "true"
+  FEATURE_IN_APP_CHAT: "true"
+  FEATURE_LIVE_TRACKING: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: rideflow
+data:
+  nginx.conf: |
+    worker_processes auto;
+    error_log /var/log/nginx/error.log warn;
+    pid /var/run/nginx.pid;
+
+    events {
+        worker_connections 4096;
+        use epoll;
+        multi_accept on;
+    }
+
+    http {
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+
+        log_format json escape=json '{'
+            '"time":"$time_iso8601",'
+            '"remote_addr":"$remote_addr",'
+            '"method":"$request_method",'
+            '"uri":"$uri",'
+            '"status":$status,'
+            '"body_bytes_sent":$body_bytes_sent,'
+            '"request_time":$request_time,'
+            '"upstream_response_time":"$upstream_response_time"'
+        '}';
+
+        access_log /var/log/nginx/access.log json;
+
+        sendfile on;
+        tcp_nopush on;
+        tcp_nodelay on;
+        keepalive_timeout 65;
+        types_hash_max_size 2048;
+        server_tokens off;
+
+        gzip on;
+        gzip_vary on;
+        gzip_proxied any;
+        gzip_comp_level 6;
+        gzip_types text/plain text/css application/json application/javascript;
+
+        include /etc/nginx/conf.d/*.conf;
+    }

@@ -1,0 +1,210 @@
+{
+  "policies": {
+    "CodePipelinePolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:GetBucketVersioning",
+            "s3:PutObject",
+            "s3:PutObjectAcl"
+          ],
+          "Resource": [
+            "arn:aws:s3:::rideflow-codepipeline-artifacts-*",
+            "arn:aws:s3:::rideflow-codepipeline-artifacts-*/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "codebuild:BatchGetBuilds",
+            "codebuild:StartBuild"
+          ],
+          "Resource": [
+            "arn:aws:codebuild:*:*:project/rideflow-*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "codestar-connections:UseConnection"
+          ],
+          "Resource": [
+            "arn:aws:codestar-connections:*:*:connection/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "sns:Publish"
+          ],
+          "Resource": [
+            "arn:aws:sns:*:*:rideflow-*"
+          ]
+        }
+      ]
+    },
+    "CodeBuildPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": [
+            "logs:CreateLogGroup",
+            "logs:CreateLogStream",
+            "logs:PutLogEvents"
+          ],
+          "Resource": [
+            "arn:aws:logs:*:*:log-group:/aws/codebuild/rideflow-*",
+            "arn:aws:logs:*:*:log-group:/aws/codebuild/rideflow-*:*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:PutObject"
+          ],
+          "Resource": [
+            "arn:aws:s3:::rideflow-codepipeline-artifacts-*/*",
+            "arn:aws:s3:::rideflow-codebuild-cache-*/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "ecr:GetAuthorizationToken"
+          ],
+          "Resource": "*"
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "ecr:BatchCheckLayerAvailability",
+            "ecr:GetDownloadUrlForLayer",
+            "ecr:BatchGetImage",
+            "ecr:PutImage",
+            "ecr:InitiateLayerUpload",
+            "ecr:UploadLayerPart",
+            "ecr:CompleteLayerUpload",
+            "ecr:DescribeRepositories",
+            "ecr:CreateRepository",
+            "ecr:StartImageScan"
+          ],
+          "Resource": [
+            "arn:aws:ecr:*:*:repository/rideflow/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "ssm:GetParameters",
+            "ssm:GetParameter"
+          ],
+          "Resource": [
+            "arn:aws:ssm:*:*:parameter/rideflow/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "codebuild:CreateReportGroup",
+            "codebuild:CreateReport",
+            "codebuild:UpdateReport",
+            "codebuild:BatchPutTestCases",
+            "codebuild:BatchPutCodeCoverages"
+          ],
+          "Resource": [
+            "arn:aws:codebuild:*:*:report-group/rideflow-*"
+          ]
+        }
+      ]
+    },
+    "CodeBuildDeployPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": [
+            "logs:CreateLogGroup",
+            "logs:CreateLogStream",
+            "logs:PutLogEvents"
+          ],
+          "Resource": [
+            "arn:aws:logs:*:*:log-group:/aws/codebuild/rideflow-deploy-*",
+            "arn:aws:logs:*:*:log-group:/aws/codebuild/rideflow-deploy-*:*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": [
+            "arn:aws:s3:::rideflow-codepipeline-artifacts-*/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "eks:DescribeCluster",
+            "eks:ListClusters"
+          ],
+          "Resource": [
+            "arn:aws:eks:*:*:cluster/rideflow-*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "ssm:GetParameters",
+            "ssm:GetParameter"
+          ],
+          "Resource": [
+            "arn:aws:ssm:*:*:parameter/rideflow/*"
+          ]
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "sts:AssumeRole"
+          ],
+          "Resource": [
+            "arn:aws:iam::*:role/RideFlowEKSAccessRole"
+          ]
+        }
+      ]
+    }
+  },
+  "trustPolicies": {
+    "CodePipelineTrustPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "codepipeline.amazonaws.com"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    },
+    "CodeBuildTrustPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "codebuild.amazonaws.com"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    }
+  }
+}

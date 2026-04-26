@@ -1,0 +1,30 @@
+# ===========================================
+# RideFlow Kustomize Base Configuration (AWS EKS)
+# ===========================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secrets.yaml
+  - rbac.yaml
+  - ingress.yaml
+  - services/api-gateway.yaml
+  - services/auth-service.yaml
+  - services/ride-service.yaml
+  - storage-class.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: rideflow
+  app.kubernetes.io/managed-by: kustomize
+
+images:
+  - name: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/api-gateway
+    newTag: latest
+  - name: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/auth-service
+    newTag: latest
+  - name: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/ride-service
+    newTag: latest

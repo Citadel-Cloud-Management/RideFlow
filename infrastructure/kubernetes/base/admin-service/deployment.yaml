@@ -1,0 +1,102 @@
+# ===========================================
+# Admin Service Deployment
+# Administrative dashboard and operations
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-service
+  namespace: rideflow
+  labels:
+    app: admin-service
+    tier: backend
+    app.kubernetes.io/name: admin-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: admin-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: admin-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3013"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: admin-service-sa
+      containers:
+        - name: admin-service
+          image: rideflowacr.azurecr.io/admin-service:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3013
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+            - secretRef:
+                name: auth-secrets
+          env:
+            - name: PORT
+              value: "3013"
+            - name: SERVICE_NAME
+              value: "admin-service"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3013
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3013
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - admin-service
+                topologyKey: kubernetes.io/hostname

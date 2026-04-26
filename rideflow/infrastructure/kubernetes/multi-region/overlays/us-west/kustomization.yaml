@@ -1,0 +1,51 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+bases:
+  - ../../base
+
+namePrefix: us-west-
+
+commonLabels:
+  region: us-west-2
+  region-type: secondary
+  failover-mode: hot-standby
+
+commonAnnotations:
+  region.rideflow.io/name: "us-west-2"
+  region.rideflow.io/location: "us-west-2"
+  region.rideflow.io/priority: "2"
+  region.rideflow.io/role: "secondary"
+
+configMapGenerator:
+  - name: regional-config
+    literals:
+      - REGION_NAME=us-west-2
+      - REGION_LOCATION=us-west-2
+      - REGION_PRIORITY=2
+      - REGION_ROLE=secondary
+      - FAILOVER_MODE=hot-standby
+      - POSTGRES_HOST=rideflow-prod-secondary.cluster-xxx.us-west-2.rds.amazonaws.com
+      - REDIS_HOST=rideflow-prod-secondary.xxx.usw2.cache.amazonaws.com
+      - EKS_CLUSTER_NAME=rideflow-prod-secondary-eks
+      - AWS_REGION=us-west-2
+      - ENABLE_WRITES=false
+      - ENABLE_READS=true
+      - TRAFFIC_WEIGHT=50
+
+patchesStrategicMerge:
+  - replica-count.yaml
+  - resource-limits.yaml
+
+images:
+  - name: 992382449461.dkr.ecr.us-west-2.amazonaws.com/rideflow/api-gateway
+    newTag: us-west-latest
+  - name: 992382449461.dkr.ecr.us-west-2.amazonaws.com/rideflow/auth-service
+    newTag: us-west-latest
+  - name: 992382449461.dkr.ecr.us-west-2.amazonaws.com/rideflow/ride-service
+    newTag: us-west-latest
+  - name: 992382449461.dkr.ecr.us-west-2.amazonaws.com/rideflow/health-monitor
+    newTag: latest

@@ -1,0 +1,39 @@
+{
+  "name": "prometheus",
+  "enabled": false,
+  "reason": "Disabled. RideFlow uses Amazon CloudWatch as the primary monitoring solution for infrastructure metrics, alarms, and dashboards. Prometheus metrics are exported from services but collected by CloudWatch Container Insights.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-prometheus"]
+  },
+  "capabilities": {
+    "query": false,
+    "alerts": false,
+    "targets": false,
+    "rules": false
+  },
+  "config": {
+    "host": "not-configured",
+    "port": 9090,
+    "notes": "Application-level Prometheus metrics are exposed at /metrics endpoints on each service. These are scraped by CloudWatch Container Insights via the CloudWatch agent with Prometheus support. Grafana dashboards query CloudWatch rather than Prometheus directly."
+  },
+  "alternatives": {
+    "primary": "Amazon CloudWatch",
+    "features": {
+      "metrics": "CloudWatch Metrics with custom namespaces (RideFlow/*)",
+      "logs": "CloudWatch Logs with log groups per service (/ecs/rideflow/*)",
+      "alarms": "CloudWatch Alarms for error rates, latency, and resource utilization",
+      "dashboards": "CloudWatch Dashboards for service health overview",
+      "traces": "AWS X-Ray for distributed tracing across services",
+      "containerInsights": "EKS Container Insights for pod/node metrics"
+    },
+    "accessPattern": "aws cloudwatch get-metric-statistics --namespace RideFlow --metric-name <metric>",
+    "dashboardIds": [
+      "rideflow-service-health",
+      "rideflow-business-metrics",
+      "rideflow-infrastructure",
+      "rideflow-eks-cluster"
+    ]
+  }
+}

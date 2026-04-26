@@ -1,0 +1,35 @@
+{
+  "name": "vault",
+  "enabled": false,
+  "reason": "Disabled. RideFlow uses AWS Secrets Manager for secret management instead of HashiCorp Vault. Secrets are accessed via the AWS SDK and External Secrets Operator (ESO) in EKS.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-vault"]
+  },
+  "capabilities": {
+    "readSecrets": false,
+    "writeSecrets": false,
+    "listSecrets": false,
+    "generateCredentials": false
+  },
+  "config": {
+    "host": "not-configured",
+    "port": 8200,
+    "authMethod": "none",
+    "secretPaths": [],
+    "notes": "AWS Secrets Manager is used instead. Secrets are managed via: aws secretsmanager get-secret-value --secret-id rideflow/<secret-name>. In EKS, secrets are synced via ExternalSecrets CRD with ClusterSecretStore 'aws-secrets-manager'."
+  },
+  "alternatives": {
+    "primary": "AWS Secrets Manager",
+    "accessPattern": "ExternalSecrets Operator (ESO) syncs secrets from AWS Secrets Manager into Kubernetes Secrets",
+    "secretPaths": [
+      "rideflow/jwt-secret",
+      "rideflow/database-url",
+      "rideflow/redis-url",
+      "rideflow/stripe-secret-key",
+      "rideflow/google-oauth-credentials",
+      "rideflow/kafka-credentials"
+    ]
+  }
+}

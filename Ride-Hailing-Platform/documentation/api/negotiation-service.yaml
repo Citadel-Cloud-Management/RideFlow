@@ -1,0 +1,586 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Negotiation Service API
+  description: |
+    Fare negotiation service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Fare suggestions based on market conditions
+    - Negotiation creation and management
+    - Driver offer submission
+    - Counter-offer system
+    - Offer acceptance and ride booking
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/negotiations
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/negotiations
+    description: Staging server
+  - url: http://localhost:3017/api/v1/negotiations
+    description: Local development
+
+tags:
+  - name: Rider
+    description: Rider negotiation endpoints
+  - name: Driver
+    description: Driver offer endpoints
+  - name: Health
+    description: Service health
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: negotiation-service
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /fare-suggestion:
+    post:
+      tags: [Rider]
+      summary: Get fare suggestion for a route
+      operationId: getFareSuggestion
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareSuggestionRequest'
+      responses:
+        '200':
+          description: Fare suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FareSuggestionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /:
+    post:
+      tags: [Rider]
+      summary: Create a new negotiation
+      operationId: createNegotiation
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNegotiationRequest'
+      responses:
+        '201':
+          description: Negotiation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Active negotiation already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /active:
+    get:
+      tags: [Rider]
+      summary: Get rider's active negotiation
+      operationId: getActiveNegotiation
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active negotiation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+
+  /{negotiationId}:
+    get:
+      tags: [Rider]
+      summary: Get negotiation by ID
+      operationId: getNegotiation
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NegotiationId'
+      responses:
+        '200':
+          description: Negotiation details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{negotiationId}/cancel:
+    post:
+      tags: [Rider]
+      summary: Cancel negotiation
+      operationId: cancelNegotiation
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NegotiationId'
+      responses:
+        '200':
+          description: Negotiation cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /{negotiationId}/offers:
+    post:
+      tags: [Driver]
+      summary: Driver submits an offer
+      operationId: submitOffer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NegotiationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitOfferRequest'
+      responses:
+        '201':
+          description: Offer submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Already has pending offer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /{negotiationId}/offers/{offerId}/accept:
+    post:
+      tags: [Rider]
+      summary: Accept a driver's offer
+      operationId: acceptOffer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NegotiationId'
+        - $ref: '#/components/parameters/OfferId'
+      responses:
+        '200':
+          description: Offer accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptOfferResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{negotiationId}/offers/{offerId}/counter:
+    post:
+      tags: [Rider, Driver]
+      summary: Submit counter-offer
+      operationId: submitCounterOffer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NegotiationId'
+        - $ref: '#/components/parameters/OfferId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CounterOfferRequest'
+      responses:
+        '201':
+          description: Counter-offer submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferResponse'
+        '400':
+          description: Maximum counter-offers reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /offers/{offerId}/withdraw:
+    post:
+      tags: [Driver]
+      summary: Driver withdraws their offer
+      operationId: withdrawOffer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OfferId'
+      responses:
+        '200':
+          description: Offer withdrawn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    NegotiationId:
+      name: negotiationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OfferId:
+      name: offerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        address:
+          type: string
+
+    FareSuggestionRequest:
+      type: object
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl]
+          default: economy
+
+    FareSuggestionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            fareSuggestion:
+              type: object
+              properties:
+                suggestedFare:
+                  type: number
+                minFare:
+                  type: number
+                maxFare:
+                  type: number
+                marketFare:
+                  type: number
+                distance:
+                  type: number
+                  description: Distance in km
+                duration:
+                  type: integer
+                  description: Duration in minutes
+                currency:
+                  type: string
+                surgeActive:
+                  type: boolean
+                surgeMultiplier:
+                  type: number
+
+    CreateNegotiationRequest:
+      type: object
+      required: [pickup, dropoff, proposedFare]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl]
+          default: economy
+        proposedFare:
+          type: number
+        currency:
+          type: string
+          default: NGN
+        notes:
+          type: string
+          maxLength: 500
+        maxWaitTimeSeconds:
+          type: integer
+          default: 300
+
+    NegotiationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            negotiation:
+              $ref: '#/components/schemas/Negotiation'
+
+    Negotiation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+        proposedFare:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [open, accepted, expired, cancelled]
+        notes:
+          type: string
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        acceptedOfferId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        driverName:
+          type: string
+        driverPhoto:
+          type: string
+        driverRating:
+          type: number
+        offeredFare:
+          type: number
+        message:
+          type: string
+        status:
+          type: string
+          enum: [pending, accepted, rejected, withdrawn, expired, countered]
+        eta:
+          type: integer
+          description: ETA in minutes
+        vehicleInfo:
+          type: object
+          properties:
+            make:
+              type: string
+            model:
+              type: string
+            color:
+              type: string
+            licensePlate:
+              type: string
+        counterOffers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CounterOffer'
+        createdAt:
+          type: string
+          format: date-time
+
+    CounterOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        fromType:
+          type: string
+          enum: [rider, driver]
+        amount:
+          type: number
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    SubmitOfferRequest:
+      type: object
+      required: [offeredFare]
+      properties:
+        offeredFare:
+          type: number
+        message:
+          type: string
+          maxLength: 200
+
+    OfferResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            offer:
+              $ref: '#/components/schemas/Offer'
+
+    CounterOfferRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: number
+        message:
+          type: string
+          maxLength: 200
+
+    AcceptOfferResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            negotiation:
+              $ref: '#/components/schemas/Negotiation'
+            rideId:
+              type: string
+              format: uuid
+            driver:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                photo:
+                  type: string
+                rating:
+                  type: number
+                eta:
+                  type: integer
+        message:
+          type: string
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Not authorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

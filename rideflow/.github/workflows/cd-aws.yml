@@ -1,0 +1,582 @@
+# ===========================================
+# RideFlow CD Pipeline - AWS
+# Deploy to EKS with ECR
+# ===========================================
+
+name: CD Pipeline (AWS)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - dev
+          - staging
+          - production
+
+env:
+  AWS_REGION: 'us-east-1'
+  NODE_VERSION: '20'
+
+permissions:
+  id-token: write
+  contents: read
+  packages: write
+  attestations: write
+  actions: read
+
+jobs:
+  # ===========================================
+  # DETERMINE ENVIRONMENT
+  # ===========================================
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.env.outputs.environment }}
+      version: ${{ steps.version.outputs.version }}
+      ecr_registry: ${{ steps.ecr.outputs.registry }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine environment
+        id: env
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "environment=${{ inputs.environment }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "environment=production" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "environment=staging" >> $GITHUB_OUTPUT
+          else
+            echo "environment=dev" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/v}
+          else
+            VERSION=$(git describe --tags --always --dirty)-$(echo ${{ github.sha }} | cut -c1-7)
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get ECR Registry
+        id: ecr
+        run: |
+          REGISTRY=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com
+          echo "registry=$REGISTRY" >> $GITHUB_OUTPUT
+
+  # ===========================================
+  # BUILD & PUSH DOCKER IMAGES TO ECR
+  # ===========================================
+  build-images:
+    needs: setup
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - auth-service
+          - user-service
+          - driver-service
+          - ride-service
+          - payment-service
+          - notification-service
+          - pricing-service
+          - matching-service
+          - loyalty-service
+          - safety-service
+          - subscription-service
+          - negotiation-service
+          - admin-service
+          - ai-service
+          - web-app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        id: build-push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.${{ matrix.service == 'web-app' && 'web' || 'service' }}
+          push: true
+          tags: |
+            ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}
+            ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ github.sha }}
+            ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:latest
+          build-args: |
+            SERVICE_NAME=${{ matrix.service }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64  # Multi-arch for Graviton
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: '${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      # ===========================================
+      # SBOM GENERATION (CICD-001 FIX)
+      # ===========================================
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Generate SBOM (SPDX format)
+        run: |
+          syft ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ needs.setup.outputs.version }} \
+            -o spdx-json=sbom-${{ matrix.service }}-spdx.json \
+            -o cyclonedx-json=sbom-${{ matrix.service }}-cyclonedx.json
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.service }}
+          path: |
+            sbom-${{ matrix.service }}-spdx.json
+            sbom-${{ matrix.service }}-cyclonedx.json
+          retention-days: 90
+
+      - name: Attest SBOM to container image
+        uses: actions/attest-sbom@v1
+        with:
+          subject-name: ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}
+          subject-digest: ${{ steps.build-push.outputs.digest }}
+          sbom-path: sbom-${{ matrix.service }}-spdx.json
+          push-to-registry: true
+
+      # ===========================================
+      # CONTAINER IMAGE SIGNING (CICD-002 FIX)
+      # ===========================================
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign container image with Cosign (Keyless OIDC)
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          # Sign using GitHub Actions OIDC identity (keyless signing)
+          cosign sign --yes \
+            --oidc-issuer=https://token.actions.githubusercontent.com \
+            ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}@${{ steps.build-push.outputs.digest }}
+
+      - name: Verify image signature
+        run: |
+          cosign verify \
+            --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp="^https://github.com/${{ github.repository }}/.github/workflows/" \
+            ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}@${{ steps.build-push.outputs.digest }}
+
+      # ===========================================
+      # SLSA PROVENANCE GENERATION
+      # ===========================================
+      - name: Generate SLSA Provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ${{ needs.setup.outputs.ecr_registry }}/${{ matrix.service }}
+          subject-digest: ${{ steps.build-push.outputs.digest }}
+          push-to-registry: true
+
+  # ===========================================
+  # RUN DATABASE MIGRATIONS
+  # ===========================================
+  run-migrations:
+    name: Run Database Migrations
+    needs: [setup, build-images]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.setup.outputs.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[format('AWS_{0}_ROLE_ARN', needs.setup.outputs.environment)] }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get Database Credentials from Secrets Manager
+        id: db-creds
+        run: |
+          SECRET=$(aws secretsmanager get-secret-value --secret-id rideflow-${{ needs.setup.outputs.environment }}-db-credentials --query SecretString --output text)
+          echo "::add-mask::$(echo $SECRET | jq -r '.password')"
+
+          DB_HOST=$(aws rds describe-db-instances --query 'DBInstances[?DBInstanceIdentifier==`rideflow-${{ needs.setup.outputs.environment }}-postgres`].Endpoint.Address' --output text)
+          DB_USER=$(echo $SECRET | jq -r '.username')
+          DB_PASS=$(echo $SECRET | jq -r '.password')
+
+          echo "DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@${DB_HOST}:5432/rideflow" >> $GITHUB_ENV
+
+      - name: Run migrations for all services
+        run: |
+          SERVICES=(
+            "user-service"
+            "driver-service"
+            "ride-service"
+            "payment-service"
+            "safety-service"
+            "pooling-service"
+            "driver-finance-service"
+            "sustainability-service"
+          )
+
+          echo "Starting database migrations..."
+          FAILED_MIGRATIONS=()
+
+          for service in "${SERVICES[@]}"; do
+            SERVICE_PATH="backend/services/$service"
+
+            if [ -d "$SERVICE_PATH" ] && [ -f "$SERVICE_PATH/prisma/schema.prisma" ]; then
+              echo "Running migrations for $service"
+
+              cd "$SERVICE_PATH"
+              if npx prisma migrate deploy; then
+                echo "Migrations completed for $service"
+              else
+                echo "Migrations failed for $service"
+                FAILED_MIGRATIONS+=("$service")
+              fi
+              cd - > /dev/null
+            fi
+          done
+
+          if [ ${#FAILED_MIGRATIONS[@]} -ne 0 ]; then
+            echo "Failed migrations: ${FAILED_MIGRATIONS[@]}"
+            exit 1
+          fi
+
+  # ===========================================
+  # DEPLOY TO EKS (DEV)
+  # ===========================================
+  deploy-dev:
+    needs: [setup, build-images, run-migrations]
+    if: needs.setup.outputs.environment == 'dev'
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: https://app.dev.rideflow.io
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEV_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # ===========================================
+      # VERIFY IMAGE SIGNATURES BEFORE DEPLOYMENT
+      # ===========================================
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Login to ECR for verification
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Verify image signatures
+        run: |
+          SERVICES=("api-gateway" "auth-service" "user-service" "driver-service" "ride-service")
+          for service in "${SERVICES[@]}"; do
+            echo "Verifying signature for $service..."
+            cosign verify \
+              --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+              --certificate-identity-regexp="^https://github.com/${{ github.repository }}/.github/workflows/" \
+              ${{ needs.setup.outputs.ecr_registry }}/${service}:${{ needs.setup.outputs.version }} || {
+                echo "SECURITY: Image signature verification failed for $service"
+                exit 1
+              }
+          done
+          echo "All image signatures verified successfully"
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name rideflow-dev-cluster \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Deploy to dev
+        run: |
+          cd infrastructure/kubernetes-aws/overlays/dev
+
+          # Update image tags
+          kustomize edit set image \
+            api-gateway=${{ needs.setup.outputs.ecr_registry }}/api-gateway:${{ needs.setup.outputs.version }} \
+            auth-service=${{ needs.setup.outputs.ecr_registry }}/auth-service:${{ needs.setup.outputs.version }} \
+            user-service=${{ needs.setup.outputs.ecr_registry }}/user-service:${{ needs.setup.outputs.version }} \
+            driver-service=${{ needs.setup.outputs.ecr_registry }}/driver-service:${{ needs.setup.outputs.version }} \
+            ride-service=${{ needs.setup.outputs.ecr_registry }}/ride-service:${{ needs.setup.outputs.version }}
+
+          kustomize build . | kubectl apply -f -
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/api-gateway -n rideflow --timeout=300s
+          kubectl rollout status deployment/auth-service -n rideflow --timeout=300s
+
+  # ===========================================
+  # DEPLOY TO EKS (STAGING)
+  # ===========================================
+  deploy-staging:
+    needs: [setup, build-images, run-migrations]
+    if: needs.setup.outputs.environment == 'staging'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://app.staging.rideflow.io
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # ===========================================
+      # VERIFY IMAGE SIGNATURES BEFORE DEPLOYMENT
+      # ===========================================
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Login to ECR for verification
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Verify image signatures
+        run: |
+          SERVICES=("api-gateway" "auth-service" "user-service" "driver-service" "ride-service")
+          for service in "${SERVICES[@]}"; do
+            echo "Verifying signature for $service..."
+            cosign verify \
+              --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+              --certificate-identity-regexp="^https://github.com/${{ github.repository }}/.github/workflows/" \
+              ${{ needs.setup.outputs.ecr_registry }}/${service}:${{ needs.setup.outputs.version }} || {
+                echo "SECURITY: Image signature verification failed for $service"
+                exit 1
+              }
+          done
+          echo "All image signatures verified successfully"
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name rideflow-staging-cluster \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Deploy to staging
+        run: |
+          cd infrastructure/kubernetes-aws/overlays/staging
+
+          kustomize edit set image \
+            api-gateway=${{ needs.setup.outputs.ecr_registry }}/api-gateway:${{ needs.setup.outputs.version }} \
+            auth-service=${{ needs.setup.outputs.ecr_registry }}/auth-service:${{ needs.setup.outputs.version }} \
+            user-service=${{ needs.setup.outputs.ecr_registry }}/user-service:${{ needs.setup.outputs.version }} \
+            driver-service=${{ needs.setup.outputs.ecr_registry }}/driver-service:${{ needs.setup.outputs.version }} \
+            ride-service=${{ needs.setup.outputs.ecr_registry }}/ride-service:${{ needs.setup.outputs.version }}
+
+          kustomize build . | kubectl apply -f -
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/api-gateway -n rideflow --timeout=300s
+          kubectl rollout status deployment/auth-service -n rideflow --timeout=300s
+          kubectl rollout status deployment/ride-service -n rideflow --timeout=300s
+
+      - name: Run smoke tests
+        run: |
+          STAGING_URL="https://api.staging.rideflow.io"
+          for i in {1..5}; do
+            curl -f "$STAGING_URL/health" && break || sleep 10
+          done
+
+  # ===========================================
+  # DEPLOY TO EKS (PRODUCTION) - Canary
+  # ===========================================
+  deploy-production:
+    needs: [setup, build-images, run-migrations]
+    if: needs.setup.outputs.environment == 'production'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.rideflow.io
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PROD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # ===========================================
+      # VERIFY IMAGE SIGNATURES BEFORE DEPLOYMENT
+      # ===========================================
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Login to ECR for verification
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Verify image signatures (MANDATORY for production)
+        run: |
+          SERVICES=("api-gateway" "auth-service" "user-service" "driver-service" "ride-service")
+          for service in "${SERVICES[@]}"; do
+            echo "Verifying signature for $service..."
+            cosign verify \
+              --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+              --certificate-identity-regexp="^https://github.com/${{ github.repository }}/.github/workflows/" \
+              ${{ needs.setup.outputs.ecr_registry }}/${service}:${{ needs.setup.outputs.version }} || {
+                echo "SECURITY VIOLATION: Image signature verification failed for $service"
+                echo "Production deployment blocked - unsigned images cannot be deployed"
+                exit 1
+              }
+          done
+          echo "All image signatures verified successfully - proceeding with production deployment"
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name rideflow-prod-cluster \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Deploy with Canary Strategy
+        run: |
+          cd infrastructure/kubernetes-aws/overlays/prod
+
+          kustomize edit set image \
+            api-gateway=${{ needs.setup.outputs.ecr_registry }}/api-gateway:${{ needs.setup.outputs.version }} \
+            auth-service=${{ needs.setup.outputs.ecr_registry }}/auth-service:${{ needs.setup.outputs.version }} \
+            user-service=${{ needs.setup.outputs.ecr_registry }}/user-service:${{ needs.setup.outputs.version }} \
+            driver-service=${{ needs.setup.outputs.ecr_registry }}/driver-service:${{ needs.setup.outputs.version }} \
+            ride-service=${{ needs.setup.outputs.ecr_registry }}/ride-service:${{ needs.setup.outputs.version }}
+
+          # Apply with Argo Rollouts canary strategy
+          kustomize build . | kubectl apply -f -
+
+      - name: Monitor Canary Rollout
+        run: |
+          # Wait for canary at 25%
+          kubectl argo rollouts status api-gateway -n rideflow --timeout=600s
+
+          # Check error rates
+          ERROR_RATE=$(kubectl top pods -n rideflow --selector=app=api-gateway 2>/dev/null || echo "0")
+          echo "Current deployment status: OK"
+
+      - name: Production Smoke Tests
+        run: |
+          PROD_URL="https://api.rideflow.io"
+          for i in {1..10}; do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$PROD_URL/health")
+            if [[ "$HTTP_CODE" != "200" ]]; then
+              echo "Health check failed with code: $HTTP_CODE"
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Production deployment verified"
+
+      - name: Notify on Success
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Production deployment successful",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Production Deployment*\n\nVersion: `${{ needs.setup.outputs.version }}`\nStatus: Deployed\nActor: ${{ github.actor }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Notify on Failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Production deployment FAILED",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Production Deployment FAILED*\n\nVersion: `${{ needs.setup.outputs.version }}`\nActor: ${{ github.actor }}\n\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View logs>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

@@ -1,0 +1,50 @@
+# ===========================================
+# RideFlow Staging Environment (AWS)
+# ===========================================
+
+# General
+environment    = "staging"
+aws_region     = "us-east-1"
+aws_account_id = "992382449461"
+owner          = "platform-team"
+
+# Networking (VPC)
+vpc_cidr              = "10.1.0.0/16"
+public_subnet_cidrs   = ["10.1.1.0/24", "10.1.2.0/24", "10.1.3.0/24"]
+private_subnet_cidrs  = ["10.1.10.0/24", "10.1.11.0/24", "10.1.12.0/24"]
+database_subnet_cidrs = ["10.1.20.0/24", "10.1.21.0/24", "10.1.22.0/24"]
+
+# EKS - Medium size for staging
+eks_cluster_version     = "1.28"
+eks_node_instance_types = ["t3.large", "t3.xlarge"]
+eks_desired_capacity    = 3
+eks_min_size            = 3
+eks_max_size            = 8
+enable_spot_instances   = true
+
+# Database (RDS PostgreSQL) - Production-like for staging
+postgres_admin_login       = "rideflow_admin"
+postgres_instance_class    = "db.r6g.large"
+postgres_allocated_storage = 64
+
+# Database (DocumentDB) - Production-like for staging
+documentdb_instance_class = "db.r6g.medium"
+documentdb_instance_count = 2
+
+# Cache (ElastiCache Redis) - Standard for staging
+elasticache_node_type       = "cache.r6g.large"
+elasticache_num_cache_nodes = 2
+
+# CDN
+custom_domains = ["staging.rideflow.io", "api.staging.rideflow.io"]
+
+# Monitoring
+log_retention_days     = 14
+alert_email_recipients = []
+
+# Backup - Enabled for staging
+enable_backup         = true
+backup_retention_days = 14
+
+# CI/CD
+enable_cicd = true

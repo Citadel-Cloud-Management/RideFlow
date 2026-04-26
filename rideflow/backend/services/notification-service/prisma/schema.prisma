@@ -1,0 +1,492 @@
+// This is your Prisma schema file for the Notification Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum NotificationType {
+  PUSH
+  SMS
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+enum NotificationCategory {
+  RIDE_REQUEST
+  RIDE_UPDATE
+  DRIVER_UPDATE
+  PAYMENT
+  PROMOTION
+  SYSTEM
+  SAFETY
+  CHAT
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+  WEB
+}
+
+// ===========================================
+// NOTIFICATION MODEL
+// ===========================================
+model Notification {
+  id                String              @id @default(uuid())
+  user_id           String
+
+  // Notification Details
+  type              NotificationType
+  category          NotificationCategory @default(SYSTEM)
+  priority          NotificationPriority @default(NORMAL)
+  status            NotificationStatus   @default(PENDING)
+
+  // Content
+  title             String?
+  body              String
+  data              Json?               // Additional payload data
+  image_url         String?
+
+  // Targeting
+  template_id       String?             // Reference to NotificationTemplate
+  template_data     Json?               // Data used to render template
+
+  // Delivery Details
+  sent_at           DateTime?
+  delivered_at      DateTime?
+  read_at           DateTime?
+  failed_at         DateTime?
+  failure_reason    String?
+  retry_count       Int                 @default(0)
+  max_retries       Int                 @default(3)
+
+  // Provider Response
+  provider_id       String?             // External message ID from provider
+  provider_response Json?
+
+  // Scheduling
+  scheduled_at      DateTime?
+  expires_at        DateTime?
+
+  // Reference
+  reference_type    String?             // 'ride', 'payment', 'promo', etc.
+  reference_id      String?             // ID of the referenced entity
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Relations
+  template          NotificationTemplate? @relation(fields: [template_id], references: [id])
+
+  // Indexes
+  @@index([user_id])
+  @@index([status])
+  @@index([type])
+  @@index([category])
+  @@index([created_at])
+  @@index([scheduled_at])
+  @@index([reference_type, reference_id])
+
+  @@map("notifications")
+}
+
+// ===========================================
+// NOTIFICATION TEMPLATE MODEL
+// ===========================================
+model NotificationTemplate {
+  id                String              @id @default(uuid())
+
+  // Template Identification
+  name              String              @unique
+  slug              String              @unique
+  description       String?
+
+  // Template Type
+  type              NotificationType
+  category          NotificationCategory @default(SYSTEM)
+
+  // Content Templates
+  title_template    String?             // Handlebars/Mustache template
+  body_template     String              // Handlebars/Mustache template
+  html_template     String?             @db.Text  // For email HTML content
+  subject_template  String?             // For email subject
+
+  // Default Settings
+  default_priority  NotificationPriority @default(NORMAL)
+  default_sound     String?             // Custom sound file
+  default_icon      String?
+  default_image     String?
+
+  // Android Specific
+  android_channel   String?             // Android notification channel
+  android_color     String?             // Notification color
+
+  // iOS Specific
+  ios_badge_count   Int?
+  ios_category      String?             // iOS notification category for actions
+
+  // Scheduling
+  ttl_seconds       Int?                // Time-to-live for push notifications
+
+  // Status
+  is_active         Boolean             @default(true)
+
+  // Localization (JSON map of locale -> { title, body, subject })
+  localizations     Json?
+
+  // Variables Schema (JSON Schema for validation)
+  variables_schema  Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+  created_by        String?
+
+  // Relations
+  notifications     Notification[]
+
+  // Indexes
+  @@index([type])
+  @@index([category])
+  @@index([is_active])
+
+  @@map("notification_templates")
+}
+
+// ===========================================
+// USER PREFERENCE MODEL
+// ===========================================
+model UserPreference {
+  id                String              @id @default(uuid())
+  user_id           String              @unique
+
+  // Channel Preferences
+  push_enabled      Boolean             @default(true)
+  sms_enabled       Boolean             @default(true)
+  email_enabled     Boolean             @default(true)
+  in_app_enabled    Boolean             @default(true)
+
+  // Category Preferences
+  ride_updates      Boolean             @default(true)
+  driver_updates    Boolean             @default(true)
+  payment_updates   Boolean             @default(true)
+  promotions        Boolean             @default(false)
+  safety_alerts     Boolean             @default(true)
+  system_updates    Boolean             @default(true)
+  chat_messages     Boolean             @default(true)
+
+  // Quiet Hours
+  quiet_hours_enabled    Boolean        @default(false)
+  quiet_hours_start      String?        // "22:00" format
+  quiet_hours_end        String?        // "07:00" format
+  quiet_hours_timezone   String?        // "Africa/Lagos"
+
+  // Frequency Limits
+  max_push_per_hour      Int?
+  max_sms_per_day        Int?
+  max_email_per_day      Int?
+
+  // Language
+  preferred_language     String         @default("en")
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([user_id])
+
+  @@map("user_preferences")
+}
+
+// ===========================================
+// PUSH TOKEN MODEL
+// ===========================================
+model PushToken {
+  id                String              @id @default(uuid())
+  user_id           String
+
+  // Token Details
+  token             String              @unique
+  platform          DevicePlatform
+  device_id         String?             // Unique device identifier
+  device_name       String?             // Human-readable device name
+  device_model      String?             // e.g., "iPhone 14 Pro"
+  os_version        String?             // e.g., "iOS 17.0"
+  app_version       String?             // App version that registered token
+
+  // Status
+  is_active         Boolean             @default(true)
+  is_valid          Boolean             @default(true)
+  invalid_reason    String?             // Why token was marked invalid
+
+  // Last Activity
+  last_used_at      DateTime?
+  last_validated_at DateTime?
+
+  // Metadata
+  metadata          Json?               // Additional device info
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+  expires_at        DateTime?           // Token expiration (90 days default)
+
+  // Indexes
+  @@index([user_id])
+  @@index([platform])
+  @@index([is_active, is_valid])
+  @@index([last_used_at])
+
+  @@map("push_tokens")
+}
+
+// ===========================================
+// EMAIL LOG MODEL
+// ===========================================
+model EmailLog {
+  id                String              @id @default(uuid())
+  user_id           String?
+  notification_id   String?
+
+  // Email Details
+  to_email          String
+  from_email        String
+  subject           String
+  body_text         String?             @db.Text
+  body_html         String?             @db.Text
+
+  // Template Used
+  template_id       String?
+  template_name     String?
+  template_data     Json?
+
+  // Status
+  status            NotificationStatus  @default(PENDING)
+  sent_at           DateTime?
+  delivered_at      DateTime?
+  opened_at         DateTime?
+  clicked_at        DateTime?
+  bounced_at        DateTime?
+  complained_at     DateTime?           // Spam complaint
+
+  // Provider Info
+  provider          String?             // 'smtp', 'sendgrid', 'ses', etc.
+  provider_message_id String?
+  provider_response Json?
+
+  // Error Handling
+  error_code        String?
+  error_message     String?
+  retry_count       Int                 @default(0)
+
+  // Tracking
+  open_count        Int                 @default(0)
+  click_count       Int                 @default(0)
+  links_clicked     Json?               // Array of clicked links
+
+  // Attachments
+  has_attachments   Boolean             @default(false)
+  attachments       Json?               // Array of attachment info
+
+  // Headers
+  headers           Json?               // Custom email headers
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([user_id])
+  @@index([to_email])
+  @@index([status])
+  @@index([template_name])
+  @@index([created_at])
+  @@index([provider_message_id])
+
+  @@map("email_logs")
+}
+
+// ===========================================
+// SMS LOG MODEL
+// ===========================================
+model SmsLog {
+  id                String              @id @default(uuid())
+  user_id           String?
+  notification_id   String?
+
+  // SMS Details
+  to_phone          String
+  from_phone        String?
+  message           String              @db.Text
+  message_type      String              @default("transactional") // 'transactional', 'promotional'
+
+  // Status
+  status            NotificationStatus  @default(PENDING)
+  sent_at           DateTime?
+  delivered_at      DateTime?
+  failed_at         DateTime?
+
+  // Provider Info
+  provider          String?             // 'twilio', 'termii', etc.
+  provider_message_id String?
+  provider_response Json?
+
+  // Cost Tracking
+  segments          Int                 @default(1)
+  cost              Decimal?            @db.Decimal(10, 4)
+  currency          String              @default("NGN")
+
+  // Error Handling
+  error_code        String?
+  error_message     String?
+  retry_count       Int                 @default(0)
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([user_id])
+  @@index([to_phone])
+  @@index([status])
+  @@index([message_type])
+  @@index([created_at])
+  @@index([provider_message_id])
+
+  @@map("sms_logs")
+}
+
+// ===========================================
+// NOTIFICATION BATCH MODEL
+// ===========================================
+model NotificationBatch {
+  id                String              @id @default(uuid())
+
+  // Batch Details
+  name              String?
+  description       String?
+  type              NotificationType
+
+  // Template
+  template_id       String?
+  template_data     Json?
+
+  // Targeting
+  target_query      Json?               // Query to select users
+  target_user_ids   Json?               // Explicit list of user IDs
+  total_recipients  Int                 @default(0)
+
+  // Progress
+  status            String              @default("pending") // 'pending', 'processing', 'completed', 'failed', 'cancelled'
+  processed_count   Int                 @default(0)
+  sent_count        Int                 @default(0)
+  failed_count      Int                 @default(0)
+
+  // Scheduling
+  scheduled_at      DateTime?
+  started_at        DateTime?
+  completed_at      DateTime?
+
+  // Metadata
+  created_by        String?
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([status])
+  @@index([scheduled_at])
+  @@index([created_at])
+
+  @@map("notification_batches")
+}
+
+// ===========================================
+// DEVICE TOKEN MODEL
+// ===========================================
+model DeviceToken {
+  id                String              @id @default(uuid())
+  user_id           String
+
+  // Token Details
+  token             String              @unique
+  platform          DevicePlatform
+  device_id         String?             // Unique device identifier
+  device_name       String?             // Human-readable device name
+
+  // Status
+  active            Boolean             @default(true)
+
+  // Last Activity
+  last_used         DateTime?
+
+  // Metadata
+  metadata          Json?
+
+  // Audit
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+
+  // Indexes
+  @@index([user_id])
+  @@index([platform])
+  @@index([active])
+  @@index([last_used])
+
+  @@map("device_tokens")
+}
+
+// ===========================================
+// NOTIFICATION LOG MODEL
+// ===========================================
+model NotificationLog {
+  id                String              @id @default(uuid())
+  notification_id   String
+
+  // Log Details
+  status            NotificationStatus
+  error             String?
+  attempt_count     Int                 @default(1)
+
+  // Provider Response
+  provider_response Json?
+
+  // Timestamp
+  timestamp         DateTime            @default(now())
+
+  // Indexes
+  @@index([notification_id])
+  @@index([status])
+  @@index([timestamp])
+
+  @@map("notification_logs")
+}

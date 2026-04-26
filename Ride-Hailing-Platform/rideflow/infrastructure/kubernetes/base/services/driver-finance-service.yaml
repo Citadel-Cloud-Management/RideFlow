@@ -1,0 +1,161 @@
+# ===========================================
+# Driver Finance Service Kubernetes Manifests
+# Driver earnings, payouts, financial tracking
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: driver-finance-service
+  namespace: rideflow
+  labels:
+    app: driver-finance-service
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: driver-finance-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: driver-finance-service
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3017"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: rideflow-services
+      containers:
+        - name: driver-finance-service
+          image: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/driver-finance-service:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3017
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+            - secretRef:
+                name: payment-secrets
+          env:
+            - name: PORT
+              value: "3017"
+            - name: SERVICE_NAME
+              value: "driver-finance-service"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3017
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3017
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - driver-finance-service
+                topologyKey: kubernetes.io/hostname
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: driver-finance-service
+  namespace: rideflow
+  labels:
+    app: driver-finance-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3017
+      targetPort: 3017
+      protocol: TCP
+      name: http
+  selector:
+    app: driver-finance-service
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: driver-finance-service-hpa
+  namespace: rideflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: driver-finance-service
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: driver-finance-service-pdb
+  namespace: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: driver-finance-service

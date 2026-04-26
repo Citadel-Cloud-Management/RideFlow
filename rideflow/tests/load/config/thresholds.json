@@ -1,0 +1,149 @@
+{
+  "sla": {
+    "description": "Service Level Agreement thresholds for RideFlow API",
+    "thresholds": {
+      "http_req_duration": {
+        "p95": 500,
+        "p99": 1000,
+        "description": "HTTP request duration in milliseconds"
+      },
+      "http_req_failed": {
+        "rate": 0.01,
+        "description": "HTTP request failure rate (1%)"
+      },
+      "http_req_waiting": {
+        "p95": 400,
+        "description": "Time to first byte in milliseconds"
+      }
+    }
+  },
+  "endpoints": {
+    "auth": {
+      "login": {
+        "p95": 300,
+        "p99": 500,
+        "error_rate": 0.005
+      },
+      "token_refresh": {
+        "p95": 200,
+        "p99": 400,
+        "error_rate": 0.005
+      },
+      "logout": {
+        "p95": 200,
+        "p99": 400,
+        "error_rate": 0.01
+      }
+    },
+    "rides": {
+      "estimate": {
+        "p95": 400,
+        "p99": 800,
+        "error_rate": 0.01
+      },
+      "create": {
+        "p95": 500,
+        "p99": 1000,
+        "error_rate": 0.005
+      },
+      "track": {
+        "p95": 200,
+        "p99": 400,
+        "error_rate": 0.01
+      },
+      "cancel": {
+        "p95": 300,
+        "p99": 600,
+        "error_rate": 0.01
+      }
+    },
+    "drivers": {
+      "location_update": {
+        "p95": 100,
+        "p99": 200,
+        "error_rate": 0.02
+      },
+      "availability": {
+        "p95": 150,
+        "p99": 300,
+        "error_rate": 0.01
+      }
+    },
+    "payments": {
+      "process": {
+        "p95": 600,
+        "p99": 1200,
+        "error_rate": 0.001
+      },
+      "refund": {
+        "p95": 500,
+        "p99": 1000,
+        "error_rate": 0.001
+      }
+    }
+  },
+  "websocket": {
+    "connection_time": {
+      "p95": 500,
+      "p99": 1000
+    },
+    "message_latency": {
+      "p95": 100,
+      "p99": 200
+    }
+  },
+  "scenarios": {
+    "smoke": {
+      "vus": 10,
+      "duration": "1m",
+      "thresholds": {
+        "http_req_duration_p95": 400,
+        "http_req_failed_rate": 0.005
+      }
+    },
+    "load": {
+      "vus": 100,
+      "duration": "10m",
+      "thresholds": {
+        "http_req_duration_p95": 500,
+        "http_req_failed_rate": 0.01
+      }
+    },
+    "stress": {
+      "max_vus": 500,
+      "stages": [
+        { "duration": "2m", "target": 100 },
+        { "duration": "5m", "target": 100 },
+        { "duration": "2m", "target": 200 },
+        { "duration": "5m", "target": 200 },
+        { "duration": "2m", "target": 300 },
+        { "duration": "5m", "target": 300 },
+        { "duration": "2m", "target": 500 },
+        { "duration": "5m", "target": 500 },
+        { "duration": "5m", "target": 0 }
+      ],
+      "thresholds": {
+        "http_req_duration_p95": 800,
+        "http_req_failed_rate": 0.05
+      }
+    },
+    "spike": {
+      "max_vus": 1000,
+      "stages": [
+        { "duration": "30s", "target": 100 },
+        { "duration": "1m", "target": 100 },
+        { "duration": "10s", "target": 1000 },
+        { "duration": "3m", "target": 1000 },
+        { "duration": "10s", "target": 100 },
+        { "duration": "3m", "target": 100 },
+        { "duration": "10s", "target": 1000 },
+        { "duration": "3m", "target": 1000 },
+        { "duration": "1m", "target": 0 }
+      ],
+      "thresholds": {
+        "http_req_duration_p95": 1500,
+        "http_req_failed_rate": 0.1
+      }
+    }
+  }
+}

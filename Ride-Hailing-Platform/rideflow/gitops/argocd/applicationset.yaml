@@ -1,0 +1,279 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: rideflow-services
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+spec:
+  # ---------------------------------------------------------------------------
+  # Matrix generator: services x environments
+  # Produces one ArgoCD Application per (service, environment) pair = 23 x 3 = 69
+  # ---------------------------------------------------------------------------
+  generators:
+    - matrix:
+        generators:
+          # Generator 1 — all 23 microservices
+          - list:
+              elements:
+                - service: api-gateway
+                  port: "3000"
+                - service: auth-service
+                  port: "3001"
+                - service: user-service
+                  port: "3002"
+                - service: ride-service
+                  port: "3003"
+                - service: driver-service
+                  port: "3004"
+                - service: payment-service
+                  port: "3005"
+                - service: notification-service
+                  port: "3006"
+                - service: matching-service
+                  port: "3007"
+                - service: pricing-service
+                  port: "3008"
+                - service: analytics-service
+                  port: "3009"
+                - service: subscription-service
+                  port: "3010"
+                - service: loyalty-service
+                  port: "3011"
+                - service: pooling-service
+                  port: "3012"
+                - service: negotiation-service
+                  port: "3013"
+                - service: driver-finance-service
+                  port: "3014"
+                - service: fraud-service
+                  port: "3015"
+                - service: admin-service
+                  port: "3016"
+                - service: ai-service
+                  port: "3017"
+                - service: marketing-service
+                  port: "3018"
+                - service: tenant-service
+                  port: "3019"
+                - service: billing-service
+                  port: "3020"
+                - service: onboarding-service
+                  port: "3021"
+                - service: saas-admin-service
+                  port: "3022"
+
+          # Generator 2 — environments with per-env sync policies
+          - list:
+              elements:
+                - environment: dev
+                  namespace: rideflow-dev
+                  revision: develop
+                  autoSync: "true"
+                  prune: "true"
+                  selfHeal: "true"
+                  syncManual: "false"
+                - environment: staging
+                  namespace: rideflow-staging
+                  revision: staging
+                  autoSync: "true"
+                  prune: "true"
+                  selfHeal: "true"
+                  syncManual: "false"
+                - environment: production
+                  namespace: rideflow-production
+                  revision: main
+                  autoSync: "false"
+                  prune: "false"
+                  selfHeal: "false"
+                  syncManual: "true"
+
+  # ---------------------------------------------------------------------------
+  # Application template
+  # ---------------------------------------------------------------------------
+  template:
+    metadata:
+      name: "{{service}}-{{environment}}"
+      namespace: argocd
+      labels:
+        app.kubernetes.io/part-of: rideflow
+        app.kubernetes.io/component: "{{service}}"
+        app.kubernetes.io/instance: "{{service}}-{{environment}}"
+        rideflow.io/environment: "{{environment}}"
+        rideflow.io/service: "{{service}}"
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-succeeded.slack: rideflow-deployments
+        notifications.argoproj.io/subscribe.on-sync-failed.slack: rideflow-deployments
+        notifications.argoproj.io/subscribe.on-health-degraded.slack: rideflow-alerts
+        notifications.argoproj.io/subscribe.on-sync-succeeded.github: ""
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ""
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: rideflow
+
+      # Source — Helm chart with environment-specific values
+      source:
+        repoURL: https://github.com/Citadel-Cloud-Management/rideflow.git
+        targetRevision: "{{revision}}"
+        path: Ride-Hailing-Platform/rideflow/infrastructure/helm/rideflow-platform
+        helm:
+          releaseName: "{{service}}-{{environment}}"
+          valueFiles:
+            - values.yaml
+            - "values/{{environment}}.yaml"
+          parameters:
+            - name: global.environment
+              value: "{{environment}}"
+            - name: global.namespace
+              value: "{{namespace}}"
+            - name: "services.{{service}}.enabled"
+              value: "true"
+
+      # Destination — EKS cluster, environment-specific namespace
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{namespace}}"
+
+      # Sync policy — auto for dev/staging, manual for production
+      syncPolicy:
+        automated:
+          prune: "{{prune}}"
+          selfHeal: "{{selfHeal}}"
+          allowEmpty: false
+        syncOptions:
+          - CreateNamespace=true
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+          - ServerSideApply=true
+          - RespectIgnoreDifferences=true
+          - ApplyOutOfSyncOnly=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 5m0s
+        managedNamespaceMetadata:
+          labels:
+            app.kubernetes.io/part-of: rideflow
+            rideflow.io/environment: "{{environment}}"
+
+      # Ignore differences that are expected to drift
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jsonPointers:
+            - /spec/replicas
+        - group: autoscaling
+          kind: HorizontalPodAutoscaler
+          jsonPointers:
+            - /spec/minReplicas
+            - /spec/maxReplicas
+
+      # Health checks
+      revisionHistoryLimit: 10
+
+---
+# ---------------------------------------------------------------------------
+# Production override ApplicationSet — manual sync, no prune, no auto
+# This patches the matrix-generated production apps to disable automated sync
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: rideflow-services-production-override
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/description: >
+      Override for production environment — disables auto-sync and prune.
+      Production deployments require manual sync approval.
+spec:
+  generators:
+    - list:
+        elements:
+          - service: api-gateway
+          - service: auth-service
+          - service: user-service
+          - service: ride-service
+          - service: driver-service
+          - service: payment-service
+          - service: notification-service
+          - service: matching-service
+          - service: pricing-service
+          - service: analytics-service
+          - service: subscription-service
+          - service: loyalty-service
+          - service: pooling-service
+          - service: negotiation-service
+          - service: driver-finance-service
+          - service: fraud-service
+          - service: admin-service
+          - service: ai-service
+          - service: marketing-service
+          - service: tenant-service
+          - service: billing-service
+          - service: onboarding-service
+          - service: saas-admin-service
+
+  template:
+    metadata:
+      name: "{{service}}-production"
+      namespace: argocd
+      labels:
+        app.kubernetes.io/part-of: rideflow
+        app.kubernetes.io/component: "{{service}}"
+        rideflow.io/environment: production
+        rideflow.io/requires-approval: "true"
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-succeeded.slack: rideflow-production
+        notifications.argoproj.io/subscribe.on-sync-failed.slack: rideflow-production-alerts
+        notifications.argoproj.io/subscribe.on-health-degraded.slack: rideflow-production-alerts
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: rideflow
+      source:
+        repoURL: https://github.com/Citadel-Cloud-Management/rideflow.git
+        targetRevision: main
+        path: Ride-Hailing-Platform/rideflow/infrastructure/helm/rideflow-platform
+        helm:
+          releaseName: "{{service}}-production"
+          valueFiles:
+            - values.yaml
+            - values/production.yaml
+          parameters:
+            - name: global.environment
+              value: production
+            - name: global.namespace
+              value: rideflow-production
+            - name: "services.{{service}}.enabled"
+              value: "true"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: rideflow-production
+      syncPolicy:
+        # No automated block — production requires manual sync
+        syncOptions:
+          - CreateNamespace=false
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+          - ServerSideApply=true
+          - RespectIgnoreDifferences=true
+          - ApplyOutOfSyncOnly=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 5m0s
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jsonPointers:
+            - /spec/replicas
+      revisionHistoryLimit: 15

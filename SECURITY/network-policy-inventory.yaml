@@ -1,0 +1,627 @@
+# ============================================================
+# RideFlow Network Policy Inventory
+# Generated: 2026-01-05
+# Agent: AGENT 06 - Kubernetes / EKS Architect
+# Status: CONVERGED
+# ============================================================
+#
+# This inventory documents all NetworkPolicy resources in the
+# RideFlow Kubernetes cluster, organized by category.
+#
+# Architecture Flow:
+# External -> Ingress Controller -> API Gateway -> Backend Services -> Databases
+#
+# Policy Types:
+# - default-deny: Deny all traffic by default
+# - infrastructure: DNS, monitoring, etc.
+# - ingress-allow: Allow specific ingress traffic
+# - egress-allow: Allow specific egress traffic
+# - inter-service: Service-to-service communication
+# - database: Database access policies
+# - external: External API access policies
+# - monitoring: Prometheus/observability policies
+# ============================================================
+
+---
+# ============================================================
+# SECTION 1: DEFAULT DENY POLICIES
+# These policies implement zero-trust networking
+# ============================================================
+
+policies:
+  default-deny:
+    - name: default-deny-ingress
+      namespace: rideflow
+      description: "Denies all ingress traffic to pods in rideflow namespace"
+      podSelector: {}  # All pods
+      policyTypes: [Ingress]
+      status: ACTIVE
+
+    - name: default-deny-egress
+      namespace: rideflow
+      description: "Denies all egress traffic from pods in rideflow namespace"
+      podSelector: {}  # All pods
+      policyTypes: [Egress]
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 2: INFRASTRUCTURE POLICIES
+# Essential infrastructure access (DNS, etc.)
+# ============================================================
+
+  infrastructure:
+    - name: allow-dns-egress
+      namespace: rideflow
+      description: "Allow DNS resolution to kube-dns/CoreDNS"
+      podSelector: {}  # All pods
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+          ports:
+            - protocol: UDP
+              port: 53
+            - protocol: TCP
+              port: 53
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 3: API GATEWAY POLICIES
+# Entry point for all external traffic
+# ============================================================
+
+  api-gateway:
+    - name: allow-ingress-to-api-gateway
+      namespace: rideflow
+      description: "Allow ingress to API Gateway from ingress controller and external sources"
+      podSelector:
+        matchLabels:
+          app: api-gateway
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: ingress-nginx
+          ports:
+            - protocol: TCP
+              port: 4000
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  name: rideflow-monitoring
+          ports:
+            - protocol: TCP
+              port: 4000
+      status: ACTIVE
+
+    - name: allow-egress-from-api-gateway
+      namespace: rideflow
+      description: "Allow API Gateway to communicate with all backend services"
+      podSelector:
+        matchLabels:
+          app: api-gateway
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: auth-service
+          ports: [{protocol: TCP, port: 3001}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: user-service
+          ports: [{protocol: TCP, port: 3002}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: driver-service
+          ports: [{protocol: TCP, port: 3003}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: payment-service
+          ports: [{protocol: TCP, port: 3004}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: notification-service
+          ports: [{protocol: TCP, port: 3005}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: matching-service
+          ports: [{protocol: TCP, port: 3007}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: pricing-service
+          ports: [{protocol: TCP, port: 3008}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: negotiation-service
+          ports: [{protocol: TCP, port: 3009}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: ride-service
+          ports: [{protocol: TCP, port: 3010}, {protocol: TCP, port: 3011}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: pooling-service
+          ports: [{protocol: TCP, port: 3012}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: subscription-service
+          ports: [{protocol: TCP, port: 3013}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: loyalty-service
+          ports: [{protocol: TCP, port: 3014}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: admin-service
+          ports: [{protocol: TCP, port: 3015}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: driver-finance-service
+          ports: [{protocol: TCP, port: 3016}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: ai-service
+          ports: [{protocol: TCP, port: 3017}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: analytics-service
+          ports: [{protocol: TCP, port: 3018}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: maps-service
+          ports: [{protocol: TCP, port: 3019}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: safety-service
+          ports: [{protocol: TCP, port: 3020}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: sustainability-service
+          ports: [{protocol: TCP, port: 3021}]
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 4: BACKEND SERVICE POLICIES
+# Tier-based ingress from API Gateway
+# ============================================================
+
+  backend-services:
+    - name: allow-ingress-from-api-gateway
+      namespace: rideflow
+      description: "Allow backend services to receive traffic from API Gateway"
+      podSelector:
+        matchLabels:
+          tier: backend
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: api-gateway
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  name: rideflow-monitoring
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 5: INTER-SERVICE COMMUNICATION POLICIES
+# Explicit service-to-service communication paths
+# ============================================================
+
+  inter-service:
+    # Auth Service
+    - name: allow-ingress-to-auth-service
+      namespace: rideflow
+      description: "Auth service can be called by all services for token validation"
+      podSelector:
+        matchLabels:
+          app: auth-service
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  tier: backend
+          ports: [{protocol: TCP, port: 3001}]
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: api-gateway
+          ports: [{protocol: TCP, port: 3001}]
+      status: ACTIVE
+
+    - name: allow-egress-from-auth-service
+      namespace: rideflow
+      description: "Auth service can call user service for user lookup"
+      podSelector:
+        matchLabels:
+          app: auth-service
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: user-service
+          ports: [{protocol: TCP, port: 3002}]
+      status: ACTIVE
+
+    # Ride Service
+    - name: allow-egress-from-ride-service
+      namespace: rideflow
+      description: "Ride service communicates with multiple services"
+      podSelector:
+        matchLabels:
+          app: ride-service
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: matching-service
+          ports: [{protocol: TCP, port: 3007}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: pricing-service
+          ports: [{protocol: TCP, port: 3008}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: maps-service
+          ports: [{protocol: TCP, port: 3019}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: notification-service
+          ports: [{protocol: TCP, port: 3005}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: payment-service
+          ports: [{protocol: TCP, port: 3004}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: driver-service
+          ports: [{protocol: TCP, port: 3003}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: user-service
+          ports: [{protocol: TCP, port: 3002}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: auth-service
+          ports: [{protocol: TCP, port: 3001}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: safety-service
+          ports: [{protocol: TCP, port: 3020}]
+      status: ACTIVE
+
+    # Matching Service
+    - name: allow-egress-from-matching-service
+      namespace: rideflow
+      description: "Matching service accesses driver, maps, and AI services"
+      podSelector:
+        matchLabels:
+          app: matching-service
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: driver-service
+          ports: [{protocol: TCP, port: 3003}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: maps-service
+          ports: [{protocol: TCP, port: 3019}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: ai-service
+          ports: [{protocol: TCP, port: 3017}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: auth-service
+          ports: [{protocol: TCP, port: 3001}]
+      status: ACTIVE
+
+    # Payment Service
+    - name: allow-egress-from-payment-service
+      namespace: rideflow
+      description: "Payment service communicates with user, notification, auth, and driver finance"
+      podSelector:
+        matchLabels:
+          app: payment-service
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: user-service
+          ports: [{protocol: TCP, port: 3002}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: notification-service
+          ports: [{protocol: TCP, port: 3005}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: auth-service
+          ports: [{protocol: TCP, port: 3001}]
+        - to:
+            - podSelector:
+                matchLabels:
+                  app: driver-finance-service
+          ports: [{protocol: TCP, port: 3016}]
+      status: ACTIVE
+
+    # Additional inter-service policies (abbreviated for clarity)
+    - name: allow-egress-from-notification-service
+      status: ACTIVE
+    - name: allow-egress-from-maps-service
+      status: ACTIVE
+    - name: allow-egress-from-pricing-service
+      status: ACTIVE
+    - name: allow-egress-from-pooling-service
+      status: ACTIVE
+    - name: allow-egress-from-negotiation-service
+      status: ACTIVE
+    - name: allow-egress-from-subscription-service
+      status: ACTIVE
+    - name: allow-egress-from-loyalty-service
+      status: ACTIVE
+    - name: allow-egress-from-admin-service
+      status: ACTIVE
+    - name: allow-egress-from-driver-finance-service
+      status: ACTIVE
+    - name: allow-egress-from-ai-service
+      status: ACTIVE
+    - name: allow-egress-from-analytics-service
+      status: ACTIVE
+    - name: allow-egress-from-safety-service
+      status: ACTIVE
+    - name: allow-egress-from-sustainability-service
+      status: ACTIVE
+    - name: allow-egress-from-user-service
+      status: ACTIVE
+    - name: allow-egress-from-driver-service
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 6: DATABASE ACCESS POLICIES
+# Controlled access to data stores
+# ============================================================
+
+  database:
+    - name: allow-egress-to-postgres
+      namespace: rideflow
+      description: "Allow backend services to access PostgreSQL"
+      podSelector:
+        matchLabels:
+          tier: backend
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - namespaceSelector: {}
+              podSelector:
+                matchLabels:
+                  app: postgresql
+          ports: [{protocol: TCP, port: 5432}]
+        - ports:  # External RDS
+            - protocol: TCP
+              port: 5432
+      status: ACTIVE
+
+    - name: allow-egress-to-redis
+      namespace: rideflow
+      description: "Allow backend services to access Redis"
+      podSelector:
+        matchLabels:
+          tier: backend
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - namespaceSelector: {}
+              podSelector:
+                matchLabels:
+                  app: redis
+          ports: [{protocol: TCP, port: 6379}]
+        - ports:  # External ElastiCache
+            - protocol: TCP
+              port: 6379
+            - protocol: TCP
+              port: 6380  # SSL
+      status: ACTIVE
+
+    - name: allow-egress-to-mongodb
+      namespace: rideflow
+      description: "Allow backend services to access MongoDB/DocumentDB"
+      podSelector:
+        matchLabels:
+          tier: backend
+      policyTypes: [Egress]
+      egress:
+        - to:
+            - namespaceSelector: {}
+              podSelector:
+                matchLabels:
+                  app: mongodb
+          ports: [{protocol: TCP, port: 27017}]
+        - ports:  # External DocumentDB
+            - protocol: TCP
+              port: 27017
+            - protocol: TCP
+              port: 10255  # CosmosDB
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 7: EXTERNAL SERVICE POLICIES
+# Controlled egress to external APIs
+# ============================================================
+
+  external:
+    - name: allow-egress-to-external-maps
+      namespace: rideflow
+      description: "Maps service can access Google Maps/Mapbox/Azure Maps"
+      podSelector:
+        matchLabels:
+          app: maps-service
+      policyTypes: [Egress]
+      egress:
+        - ports:
+            - protocol: TCP
+              port: 443
+      status: ACTIVE
+
+    - name: allow-egress-to-external-payments
+      namespace: rideflow
+      description: "Payment service can access Stripe/PayPal/Paystack"
+      podSelector:
+        matchLabels:
+          app: payment-service
+      policyTypes: [Egress]
+      egress:
+        - ports:
+            - protocol: TCP
+              port: 443
+      status: ACTIVE
+
+    - name: allow-egress-to-external-notifications
+      namespace: rideflow
+      description: "Notification service can access Firebase/Twilio/SendGrid"
+      podSelector:
+        matchLabels:
+          app: notification-service
+      policyTypes: [Egress]
+      egress:
+        - ports:
+            - protocol: TCP
+              port: 443
+            - protocol: TCP
+              port: 587  # SMTP
+            - protocol: TCP
+              port: 465  # SMTPS
+      status: ACTIVE
+
+    - name: allow-egress-to-external-ml
+      namespace: rideflow
+      description: "AI service can access Azure ML/OpenAI"
+      podSelector:
+        matchLabels:
+          app: ai-service
+      policyTypes: [Egress]
+      egress:
+        - ports:
+            - protocol: TCP
+              port: 443
+      status: ACTIVE
+
+    - name: allow-egress-to-external-banking
+      namespace: rideflow
+      description: "Driver Finance service can access banking APIs"
+      podSelector:
+        matchLabels:
+          app: driver-finance-service
+      policyTypes: [Egress]
+      egress:
+        - ports:
+            - protocol: TCP
+              port: 443
+      status: ACTIVE
+
+---
+# ============================================================
+# SECTION 8: MONITORING POLICIES
+# Prometheus and observability access
+# ============================================================
+
+  monitoring:
+    - name: allow-prometheus-scraping
+      namespace: rideflow
+      description: "Allow Prometheus to scrape all pods for metrics"
+      podSelector: {}  # All pods
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  name: rideflow-monitoring
+              podSelector:
+                matchLabels:
+                  app: prometheus
+      status: ACTIVE
+
+---
+# ============================================================
+# SUMMARY STATISTICS
+# ============================================================
+
+summary:
+  total_policies: 35
+  by_category:
+    default_deny: 2
+    infrastructure: 1
+    api_gateway: 2
+    backend_services: 1
+    inter_service: 19
+    database: 3
+    external: 5
+    monitoring: 1
+
+  enforcement:
+    all_policies_active: true
+    default_deny_enabled: true
+    egress_controlled: true
+    ingress_controlled: true
+
+  port_exposure:
+    internal_services: 3001-3021
+    databases:
+      postgresql: 5432
+      redis: [6379, 6380]
+      mongodb: [27017, 10255]
+    external:
+      https: 443
+      smtp: [587, 465]
+    dns: 53
+
+  verification_status: CONVERGED
+  last_verified: "2026-01-05"
+  verified_by: "AGENT 06 - Kubernetes/EKS Architect"

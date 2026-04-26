@@ -1,0 +1,1469 @@
+openapi: 3.0.3
+info:
+  title: RideFlow User Service API
+  description: |
+    User management service for the RideFlow ride-hailing platform.
+
+    This service handles:
+    - User profile management
+    - Favorite locations
+    - Saved addresses
+    - User preferences
+    - Notification settings
+    - Emergency contacts
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3002/api/v1
+    description: Local development server
+
+tags:
+  - name: Users
+    description: User management endpoints
+  - name: Profile
+    description: User profile operations
+  - name: Favorites
+    description: Favorite/saved locations
+  - name: Addresses
+    description: User addresses
+  - name: Preferences
+    description: User preferences
+  - name: Notifications
+    description: Notification settings
+  - name: Emergency Contacts
+    description: Emergency contact management
+
+security:
+  - bearerAuth: []
+
+paths:
+  /users/me:
+    get:
+      tags:
+        - Users
+      summary: Get current user
+      description: Returns the currently authenticated user's information
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Current user information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  email: "john.doe@example.com"
+                  phone: "+1234567890"
+                  firstName: "John"
+                  lastName: "Doe"
+                  role: "rider"
+                  avatarUrl: "https://cdn.rideflow.com/avatars/user123.jpg"
+                  rating: 4.8
+                  totalRides: 150
+                  createdAt: "2024-01-15T10:30:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users:
+    get:
+      tags:
+        - Users
+      summary: List users (admin)
+      description: Returns a paginated list of users. Admin only.
+      operationId: listUsers
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          description: Filter by user role
+          schema:
+            type: string
+            enum: [rider, driver, admin]
+        - name: status
+          in: query
+          description: Filter by account status
+          schema:
+            type: string
+            enum: [active, suspended, pending]
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /users/search:
+    get:
+      tags:
+        - Users
+      summary: Search users (admin)
+      description: Search for users by various criteria. Admin only.
+      operationId: searchUsers
+      parameters:
+        - name: q
+          in: query
+          description: Search query (name, email, phone)
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /users/{id}:
+    get:
+      tags:
+        - Users
+      summary: Get user by ID
+      description: Returns a specific user's information
+      operationId: getUser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: User information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Users
+      summary: Update user
+      description: Updates a user's information
+      operationId: updateUser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+            example:
+              firstName: "John"
+              lastName: "Smith"
+              email: "john.smith@example.com"
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Users
+      summary: Delete user
+      description: Soft deletes a user account
+      operationId: deleteUser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: User deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "User account deleted successfully"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{id}/profile:
+    get:
+      tags:
+        - Profile
+      summary: Get user profile
+      description: Returns a user's profile information
+      operationId: getProfile
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+              example:
+                success: true
+                data:
+                  userId: "550e8400-e29b-41d4-a716-446655440000"
+                  bio: "Frequent traveler and tech enthusiast"
+                  avatarUrl: "https://cdn.rideflow.com/avatars/user123.jpg"
+                  dateOfBirth: "1990-05-15"
+                  gender: "male"
+                  language: "en"
+                  timezone: "America/New_York"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Profile
+      summary: Update user profile
+      description: Updates a user's profile information
+      operationId: updateProfile
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{id}/avatar:
+    post:
+      tags:
+        - Profile
+      summary: Upload avatar
+      description: Uploads a new avatar image for the user
+      operationId: uploadAvatar
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+                  description: Avatar image file (JPEG, PNG, max 5MB)
+      responses:
+        '200':
+          description: Avatar uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvatarResponse'
+              example:
+                success: true
+                data:
+                  avatarUrl: "https://cdn.rideflow.com/avatars/user123-new.jpg"
+        '400':
+          description: Invalid file format or size
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/complete:
+    post:
+      tags:
+        - Profile
+      summary: Complete profile
+      description: Complete profile for new users after OAuth registration
+      operationId: completeProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteProfileRequest'
+            example:
+              phone: "+1234567890"
+              firstName: "John"
+              lastName: "Doe"
+              role: "rider"
+      responses:
+        '200':
+          description: Profile completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/favorites:
+    get:
+      tags:
+        - Favorites
+      summary: Get favorite locations
+      description: Returns a user's saved favorite locations
+      operationId: getFavorites
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: List of favorite locations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoritesListResponse'
+              example:
+                success: true
+                data:
+                  - id: "fav-001"
+                    name: "Home"
+                    icon: "home"
+                    address: "123 Main St, New York, NY 10001"
+                    latitude: 40.7128
+                    longitude: -74.0060
+                    placeId: "ChIJOwg_06VPwokRYv534QaPC8g"
+                  - id: "fav-002"
+                    name: "Work"
+                    icon: "briefcase"
+                    address: "456 Corporate Ave, New York, NY 10002"
+                    latitude: 40.7580
+                    longitude: -73.9855
+                    placeId: "ChIJpTvG15VPwokRXZk0N0lVZJw"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    post:
+      tags:
+        - Favorites
+      summary: Add favorite location
+      description: Adds a new favorite location for the user
+      operationId: addFavorite
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFavoriteRequest'
+            example:
+              name: "Gym"
+              icon: "fitness"
+              address: "789 Fitness Blvd, New York, NY 10003"
+              latitude: 40.7489
+              longitude: -73.9680
+              placeId: "ChIJd8BlQ2BZwokRjMg_YBw9w5A"
+      responses:
+        '201':
+          description: Favorite location added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/favorites/{favoriteId}:
+    put:
+      tags:
+        - Favorites
+      summary: Update favorite location
+      description: Updates an existing favorite location
+      operationId: updateFavorite
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/FavoriteIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFavoriteRequest'
+      responses:
+        '200':
+          description: Favorite location updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Favorites
+      summary: Remove favorite location
+      description: Removes a favorite location
+      operationId: removeFavorite
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/FavoriteIdParam'
+      responses:
+        '200':
+          description: Favorite location removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{id}/addresses:
+    get:
+      tags:
+        - Addresses
+      summary: Get addresses
+      description: Returns a user's saved addresses
+      operationId: getAddresses
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: List of addresses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressesListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Addresses
+      summary: Add address
+      description: Adds a new address for the user
+      operationId: addAddress
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAddressRequest'
+            example:
+              label: "Home"
+              street: "123 Main St"
+              city: "New York"
+              state: "NY"
+              zipCode: "10001"
+              country: "US"
+              isDefault: true
+      responses:
+        '201':
+          description: Address added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/addresses/{addressId}:
+    put:
+      tags:
+        - Addresses
+      summary: Update address
+      description: Updates an existing address
+      operationId: updateAddress
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/AddressIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAddressRequest'
+      responses:
+        '200':
+          description: Address updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Addresses
+      summary: Remove address
+      description: Removes an address
+      operationId: removeAddress
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/AddressIdParam'
+      responses:
+        '200':
+          description: Address removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{id}/preferences:
+    get:
+      tags:
+        - Preferences
+      summary: Get user preferences
+      description: Returns a user's preferences
+      operationId: getPreferences
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferencesResponse'
+              example:
+                success: true
+                data:
+                  language: "en"
+                  currency: "USD"
+                  distanceUnit: "miles"
+                  quietRide: false
+                  musicPreference: "pop"
+                  temperaturePreference: "cool"
+                  accessibilityNeeds: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    put:
+      tags:
+        - Preferences
+      summary: Set user preferences
+      description: Updates a user's preferences
+      operationId: setPreferences
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePreferencesRequest'
+      responses:
+        '200':
+          description: Preferences updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferencesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/preferences/{key}:
+    delete:
+      tags:
+        - Preferences
+      summary: Remove preference
+      description: Removes a specific preference
+      operationId: removePreference
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - name: key
+          in: path
+          required: true
+          description: Preference key to remove
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preference removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{id}/notifications:
+    get:
+      tags:
+        - Notifications
+      summary: Get notification settings
+      description: Returns a user's notification settings
+      operationId: getNotificationSettings
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Notification settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettingsResponse'
+              example:
+                success: true
+                data:
+                  push:
+                    enabled: true
+                    rideUpdates: true
+                    promotions: false
+                    news: true
+                  email:
+                    enabled: true
+                    rideReceipts: true
+                    promotions: false
+                    newsletter: false
+                  sms:
+                    enabled: true
+                    rideUpdates: true
+                    emergencyOnly: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    put:
+      tags:
+        - Notifications
+      summary: Update notification settings
+      description: Updates a user's notification settings
+      operationId: updateNotificationSettings
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNotificationSettingsRequest'
+      responses:
+        '200':
+          description: Notification settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/emergency-contacts:
+    get:
+      tags:
+        - Emergency Contacts
+      summary: Get emergency contacts
+      description: Returns a user's emergency contacts
+      operationId: getEmergencyContacts
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: List of emergency contacts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContactsListResponse'
+              example:
+                success: true
+                data:
+                  - id: "ec-001"
+                    name: "Jane Doe"
+                    relationship: "spouse"
+                    phone: "+1234567891"
+                    isPrimary: true
+                  - id: "ec-002"
+                    name: "Bob Smith"
+                    relationship: "friend"
+                    phone: "+1234567892"
+                    isPrimary: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Emergency Contacts
+      summary: Add emergency contact
+      description: Adds a new emergency contact
+      operationId: addEmergencyContact
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEmergencyContactRequest'
+            example:
+              name: "Jane Doe"
+              relationship: "spouse"
+              phone: "+1234567891"
+              isPrimary: true
+      responses:
+        '201':
+          description: Emergency contact added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContactResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{id}/emergency-contacts/{contactId}:
+    put:
+      tags:
+        - Emergency Contacts
+      summary: Update emergency contact
+      description: Updates an existing emergency contact
+      operationId: updateEmergencyContact
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/ContactIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEmergencyContactRequest'
+      responses:
+        '200':
+          description: Emergency contact updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContactResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Emergency Contacts
+      summary: Remove emergency contact
+      description: Removes an emergency contact
+      operationId: removeEmergencyContact
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/ContactIdParam'
+      responses:
+        '200':
+          description: Emergency contact removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+
+  parameters:
+    UserIdParam:
+      name: id
+      in: path
+      required: true
+      description: User's unique identifier
+      schema:
+        type: string
+        format: uuid
+
+    FavoriteIdParam:
+      name: favoriteId
+      in: path
+      required: true
+      description: Favorite location's unique identifier
+      schema:
+        type: string
+
+    AddressIdParam:
+      name: addressId
+      in: path
+      required: true
+      description: Address unique identifier
+      schema:
+        type: string
+
+    ContactIdParam:
+      name: contactId
+      in: path
+      required: true
+      description: Emergency contact's unique identifier
+      schema:
+        type: string
+
+    PageParam:
+      name: page
+      in: query
+      description: Page number for pagination
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    LimitParam:
+      name: limit
+      in: query
+      description: Number of items per page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          type: string
+          enum: [rider, driver, admin]
+        avatarUrl:
+          type: string
+          format: uri
+        rating:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 5
+        totalRides:
+          type: integer
+        status:
+          type: string
+          enum: [active, suspended, pending]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Profile:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        bio:
+          type: string
+          maxLength: 500
+        avatarUrl:
+          type: string
+          format: uri
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [male, female, other, prefer_not_to_say]
+        language:
+          type: string
+        timezone:
+          type: string
+
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        icon:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        placeId:
+          type: string
+
+    Address:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        street:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zipCode:
+          type: string
+        country:
+          type: string
+        isDefault:
+          type: boolean
+
+    EmergencyContact:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        isPrimary:
+          type: boolean
+
+    NotificationSettings:
+      type: object
+      properties:
+        push:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideUpdates:
+              type: boolean
+            promotions:
+              type: boolean
+            news:
+              type: boolean
+        email:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideReceipts:
+              type: boolean
+            promotions:
+              type: boolean
+            newsletter:
+              type: boolean
+        sms:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideUpdates:
+              type: boolean
+            emergencyOnly:
+              type: boolean
+
+    Preferences:
+      type: object
+      properties:
+        language:
+          type: string
+        currency:
+          type: string
+        distanceUnit:
+          type: string
+          enum: [miles, kilometers]
+        quietRide:
+          type: boolean
+        musicPreference:
+          type: string
+        temperaturePreference:
+          type: string
+          enum: [cold, cool, warm, hot]
+        accessibilityNeeds:
+          type: array
+          items:
+            type: string
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        bio:
+          type: string
+          maxLength: 500
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [male, female, other, prefer_not_to_say]
+        language:
+          type: string
+        timezone:
+          type: string
+
+    CompleteProfileRequest:
+      type: object
+      required:
+        - phone
+        - firstName
+        - lastName
+      properties:
+        phone:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          type: string
+          enum: [rider, driver]
+
+    CreateFavoriteRequest:
+      type: object
+      required:
+        - name
+        - address
+        - latitude
+        - longitude
+      properties:
+        name:
+          type: string
+        icon:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        placeId:
+          type: string
+
+    UpdateFavoriteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        icon:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+
+    CreateAddressRequest:
+      type: object
+      required:
+        - street
+        - city
+        - country
+      properties:
+        label:
+          type: string
+        street:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zipCode:
+          type: string
+        country:
+          type: string
+        isDefault:
+          type: boolean
+
+    UpdateAddressRequest:
+      type: object
+      properties:
+        label:
+          type: string
+        street:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zipCode:
+          type: string
+        country:
+          type: string
+        isDefault:
+          type: boolean
+
+    UpdatePreferencesRequest:
+      type: object
+      properties:
+        language:
+          type: string
+        currency:
+          type: string
+        distanceUnit:
+          type: string
+          enum: [miles, kilometers]
+        quietRide:
+          type: boolean
+        musicPreference:
+          type: string
+        temperaturePreference:
+          type: string
+        accessibilityNeeds:
+          type: array
+          items:
+            type: string
+
+    UpdateNotificationSettingsRequest:
+      type: object
+      properties:
+        push:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideUpdates:
+              type: boolean
+            promotions:
+              type: boolean
+            news:
+              type: boolean
+        email:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideReceipts:
+              type: boolean
+            promotions:
+              type: boolean
+            newsletter:
+              type: boolean
+        sms:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            rideUpdates:
+              type: boolean
+            emergencyOnly:
+              type: boolean
+
+    CreateEmergencyContactRequest:
+      type: object
+      required:
+        - name
+        - phone
+      properties:
+        name:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        isPrimary:
+          type: boolean
+
+    UpdateEmergencyContactRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        isPrimary:
+          type: boolean
+
+    UserResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/User'
+
+    UsersListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    ProfileResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Profile'
+
+    AvatarResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            avatarUrl:
+              type: string
+              format: uri
+
+    FavoriteResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Favorite'
+
+    FavoritesListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Favorite'
+
+    AddressResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Address'
+
+    AddressesListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+
+    PreferencesResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Preferences'
+
+    NotificationSettingsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/NotificationSettings'
+
+    EmergencyContactResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/EmergencyContact'
+
+    EmergencyContactsListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmergencyContact'
+
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          default: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+
+  responses:
+    BadRequest:
+      description: Bad request - validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Invalid request parameters"
+
+    Unauthorized:
+      description: Unauthorized - missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "UNAUTHORIZED"
+              message: "Authentication required"
+
+    Forbidden:
+      description: Forbidden - insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "FORBIDDEN"
+              message: "You do not have permission to access this resource"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "NOT_FOUND"
+              message: "Resource not found"

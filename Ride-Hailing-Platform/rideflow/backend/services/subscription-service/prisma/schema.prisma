@@ -1,0 +1,491 @@
+// Prisma schema for Subscription Service
+// Handles subscription plans, user subscriptions, billing, and features
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// SUBSCRIPTION PLAN MODEL
+// ===========================================
+
+model SubscriptionPlan {
+  id                    String            @id @default(uuid())
+  code                  String            @unique // rider_pass, rider_plus, rider_unlimited, driver_pro
+  name                  String
+  description           String
+  userType              UserType          @map("user_type")
+  monthlyPrice          Int               @map("monthly_price") // In cents
+  yearlyPrice           Int               @map("yearly_price")  // In cents
+  currency              String            @default("usd")
+  isActive              Boolean           @default(true) @map("is_active")
+  isPopular             Boolean           @default(false) @map("is_popular")
+  sortOrder             Int               @default(0) @map("sort_order")
+
+  // Stripe integration
+  stripeProductId       String?           @unique @map("stripe_product_id")
+  stripePriceIdMonthly  String?           @unique @map("stripe_price_id_monthly")
+  stripePriceIdYearly   String?           @unique @map("stripe_price_id_yearly")
+
+  // Trial configuration
+  trialDays             Int               @default(0) @map("trial_days")
+
+  // Metadata
+  metadata              Json?
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  features              PlanFeature[]
+  subscriptions         UserSubscription[]
+  priceHistory          PlanPriceHistory[]
+
+  @@index([code])
+  @@index([userType])
+  @@index([isActive])
+  @@map("subscription_plans")
+}
+
+enum UserType {
+  rider
+  driver
+
+  @@map("user_type")
+}
+
+// ===========================================
+// FEATURE MODEL
+// ===========================================
+
+model Feature {
+  id                String        @id @default(uuid())
+  code              String        @unique
+  name              String
+  description       String?
+  category          FeatureCategory
+  valueType         FeatureValueType @map("value_type")
+  unit              String?       // percentage, rides, miles, etc.
+  isActive          Boolean       @default(true) @map("is_active")
+  sortOrder         Int           @default(0) @map("sort_order")
+  icon              String?
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  planFeatures      PlanFeature[]
+
+  @@index([code])
+  @@index([category])
+  @@map("features")
+}
+
+enum FeatureCategory {
+  discount
+  ride_benefits
+  support
+  matching
+  analytics
+  protection
+
+  @@map("feature_category")
+}
+
+enum FeatureValueType {
+  boolean
+  number
+  percentage
+  unlimited
+
+  @@map("feature_value_type")
+}
+
+// ===========================================
+// PLAN FEATURE (Many-to-Many with Value)
+// ===========================================
+
+model PlanFeature {
+  id                String          @id @default(uuid())
+  planId            String          @map("plan_id")
+  featureId         String          @map("feature_id")
+  value             Json            // true/false, number, or null for unlimited
+  displayValue      String?         @map("display_value") // "10%", "Unlimited", "2 per month"
+  isHighlighted     Boolean         @default(false) @map("is_highlighted")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  plan              SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  feature           Feature          @relation(fields: [featureId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, featureId])
+  @@index([planId])
+  @@index([featureId])
+  @@map("plan_features")
+}
+
+// ===========================================
+// USER SUBSCRIPTION MODEL
+// ===========================================
+
+model UserSubscription {
+  id                    String              @id @default(uuid())
+  userId                String              @map("user_id")
+  userType              UserType            @map("user_type")
+  planId                String              @map("plan_id")
+  status                SubscriptionStatus  @default(active)
+  billingInterval       BillingInterval     @map("billing_interval")
+
+  // Stripe integration
+  stripeCustomerId      String              @map("stripe_customer_id")
+  stripeSubscriptionId  String              @unique @map("stripe_subscription_id")
+  stripePriceId         String              @map("stripe_price_id")
+  stripePaymentMethodId String?             @map("stripe_payment_method_id")
+
+  // Billing period
+  currentPeriodStart    DateTime            @map("current_period_start")
+  currentPeriodEnd      DateTime            @map("current_period_end")
+  billingCycleAnchor    DateTime?           @map("billing_cycle_anchor")
+
+  // Cancellation
+  cancelAtPeriodEnd     Boolean             @default(false) @map("cancel_at_period_end")
+  cancelledAt           DateTime?           @map("cancelled_at")
+  cancellationReason    String?             @map("cancellation_reason")
+  cancelledBy           String?             @map("cancelled_by") // user, admin, system
+
+  // Trial
+  trialStart            DateTime?           @map("trial_start")
+  trialEnd              DateTime?           @map("trial_end")
+
+  // Pause functionality
+  pausedAt              DateTime?           @map("paused_at")
+  pauseEndsAt           DateTime?           @map("pause_ends_at")
+  pauseReason           String?             @map("pause_reason")
+
+  // Metadata
+  metadata              Json?
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  plan                  SubscriptionPlan    @relation(fields: [planId], references: [id])
+  billingHistory        BillingHistory[]
+  usageRecords          SubscriptionUsage[]
+  planChanges           PlanChangeHistory[]
+
+  @@index([userId])
+  @@index([userId, status])
+  @@index([stripeCustomerId])
+  @@index([stripeSubscriptionId])
+  @@index([status])
+  @@index([currentPeriodEnd])
+  @@index([planId])
+  @@map("user_subscriptions")
+}
+
+enum SubscriptionStatus {
+  active
+  cancelled
+  past_due
+  unpaid
+  trialing
+  paused
+  incomplete
+
+  @@map("subscription_status")
+}
+
+enum BillingInterval {
+  month
+  year
+
+  @@map("billing_interval")
+}
+
+// ===========================================
+// BILLING HISTORY MODEL
+// ===========================================
+
+model BillingHistory {
+  id                    String              @id @default(uuid())
+  subscriptionId        String              @map("subscription_id")
+  userId                String              @map("user_id")
+
+  // Transaction details
+  type                  BillingType
+  amount                Int                 // In cents
+  currency              String              @default("usd")
+  status                PaymentStatus       @default(pending)
+
+  // Stripe integration
+  stripePaymentIntentId String?             @unique @map("stripe_payment_intent_id")
+  stripeInvoiceId       String?             @unique @map("stripe_invoice_id")
+  stripeChargeId        String?             @map("stripe_charge_id")
+  stripeRefundId        String?             @map("stripe_refund_id")
+
+  // Invoice details
+  invoiceNumber         String?             @unique @map("invoice_number")
+  invoiceUrl            String?             @map("invoice_url")
+  invoicePdfUrl         String?             @map("invoice_pdf_url")
+
+  // Period
+  periodStart           DateTime            @map("period_start")
+  periodEnd             DateTime            @map("period_end")
+
+  // Payment details
+  paymentMethod         String?             @map("payment_method") // card_visa_4242, bank_account
+  paymentMethodLast4    String?             @map("payment_method_last4")
+
+  // Proration
+  prorationAmount       Int?                @map("proration_amount")
+  prorationReason       String?             @map("proration_reason")
+
+  // Failure info
+  failureCode           String?             @map("failure_code")
+  failureMessage        String?             @map("failure_message")
+  nextRetryAt           DateTime?           @map("next_retry_at")
+  retryCount            Int                 @default(0) @map("retry_count")
+
+  // Dates
+  paidAt                DateTime?           @map("paid_at")
+  refundedAt            DateTime?           @map("refunded_at")
+  refundAmount          Int?                @map("refund_amount")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  subscription          UserSubscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@index([userId])
+  @@index([stripeInvoiceId])
+  @@index([stripePaymentIntentId])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@map("billing_history")
+}
+
+enum BillingType {
+  subscription_payment
+  proration_charge
+  proration_credit
+  refund
+  trial_ended
+  upgrade
+  downgrade
+  renewal
+
+  @@map("billing_type")
+}
+
+enum PaymentStatus {
+  pending
+  processing
+  succeeded
+  failed
+  refunded
+  partially_refunded
+  cancelled
+  disputed
+
+  @@map("payment_status")
+}
+
+// ===========================================
+// SUBSCRIPTION USAGE MODEL
+// ===========================================
+
+model SubscriptionUsage {
+  id                    String            @id @default(uuid())
+  subscriptionId        String            @map("subscription_id")
+  userId                String            @map("user_id")
+  period                String            // YYYY-MM format
+
+  // Rider metrics
+  ridesCompleted        Int               @default(0) @map("rides_completed")
+  totalSavings          Int               @default(0) @map("total_savings") // In cents
+  surgeSavings          Int               @default(0) @map("surge_savings")
+  discountSavings       Int               @default(0) @map("discount_savings")
+  cancellationsSaved    Int               @default(0) @map("cancellations_saved")
+  unlimitedRidesUsed    Int               @default(0) @map("unlimited_rides_used")
+  freeRidesRemaining    Int               @default(0) @map("free_rides_remaining")
+
+  // Driver metrics
+  priorityMatchesReceived Int             @default(0) @map("priority_matches_received")
+  analyticsViews        Int               @default(0) @map("analytics_views")
+  earningsPredictionsUsed Int             @default(0) @map("earnings_predictions_used")
+
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  subscription          UserSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, period])
+  @@index([subscriptionId])
+  @@index([userId])
+  @@index([period])
+  @@index([userId, period])
+  @@map("subscription_usage")
+}
+
+// ===========================================
+// PLAN CHANGE HISTORY MODEL
+// ===========================================
+
+model PlanChangeHistory {
+  id                    String            @id @default(uuid())
+  subscriptionId        String            @map("subscription_id")
+  userId                String            @map("user_id")
+
+  // Change details
+  changeType            PlanChangeType    @map("change_type")
+  oldPlanCode           String            @map("old_plan_code")
+  newPlanCode           String            @map("new_plan_code")
+  oldBillingInterval    BillingInterval   @map("old_billing_interval")
+  newBillingInterval    BillingInterval   @map("new_billing_interval")
+
+  // Proration
+  prorationAmount       Int               @default(0) @map("proration_amount")
+  amountCharged         Int?              @map("amount_charged")
+  amountCredited        Int?              @map("amount_credited")
+
+  // Timing
+  effectiveAt           DateTime          @map("effective_at")
+  scheduledFor          DateTime?         @map("scheduled_for") // For downgrades at period end
+
+  // Metadata
+  reason                String?
+  initiatedBy           String?           @map("initiated_by") // user, admin, system
+  stripeScheduleId      String?           @map("stripe_schedule_id")
+  metadata              Json?
+  createdAt             DateTime          @default(now()) @map("created_at")
+
+  subscription          UserSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@index([userId])
+  @@index([changeType])
+  @@index([effectiveAt])
+  @@index([createdAt])
+  @@map("plan_change_history")
+}
+
+enum PlanChangeType {
+  upgrade
+  downgrade
+  same_tier
+  interval_change
+  reactivation
+
+  @@map("plan_change_type")
+}
+
+// ===========================================
+// PLAN PRICE HISTORY MODEL
+// ===========================================
+
+model PlanPriceHistory {
+  id                String            @id @default(uuid())
+  planId            String            @map("plan_id")
+  oldMonthlyPrice   Int               @map("old_monthly_price")
+  newMonthlyPrice   Int               @map("new_monthly_price")
+  oldYearlyPrice    Int               @map("old_yearly_price")
+  newYearlyPrice    Int               @map("new_yearly_price")
+  reason            String?
+  changedBy         String            @map("changed_by")
+  effectiveAt       DateTime          @default(now()) @map("effective_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+
+  plan              SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@index([effectiveAt])
+  @@map("plan_price_history")
+}
+
+// ===========================================
+// STRIPE CUSTOMER MAPPING
+// ===========================================
+
+model StripeCustomer {
+  id                String    @id @default(uuid())
+  userId            String    @unique @map("user_id")
+  stripeCustomerId  String    @unique @map("stripe_customer_id")
+  email             String?
+  name              String?
+  phone             String?
+  defaultPaymentMethodId String? @map("default_payment_method_id")
+  currency          String    @default("usd")
+  metadata          Json?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@index([stripeCustomerId])
+  @@map("stripe_customers")
+}
+
+// ===========================================
+// COUPON MODEL (Subscription Discounts)
+// ===========================================
+
+model SubscriptionCoupon {
+  id                String          @id @default(uuid())
+  code              String          @unique
+  name              String
+  description       String?
+  discountType      DiscountType    @map("discount_type")
+  discountValue     Int             @map("discount_value") // Percentage or cents
+  durationMonths    Int?            @map("duration_months") // null = forever
+  maxRedemptions    Int?            @map("max_redemptions")
+  currentRedemptions Int            @default(0) @map("current_redemptions")
+  applicablePlans   String[]        @map("applicable_plans") // Plan codes
+  minPlanTier       String?         @map("min_plan_tier")
+  stripeCouponId    String?         @unique @map("stripe_coupon_id")
+  isActive          Boolean         @default(true) @map("is_active")
+  startsAt          DateTime        @default(now()) @map("starts_at")
+  expiresAt         DateTime?       @map("expires_at")
+  createdBy         String          @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  redemptions       CouponRedemption[]
+
+  @@index([code])
+  @@index([isActive])
+  @@index([expiresAt])
+  @@map("subscription_coupons")
+}
+
+enum DiscountType {
+  percentage
+  fixed_amount
+
+  @@map("discount_type")
+}
+
+// ===========================================
+// COUPON REDEMPTION MODEL
+// ===========================================
+
+model CouponRedemption {
+  id                String              @id @default(uuid())
+  couponId          String              @map("coupon_id")
+  userId            String              @map("user_id")
+  subscriptionId    String?             @map("subscription_id")
+  discountApplied   Int                 @map("discount_applied")
+  redeemedAt        DateTime            @default(now()) @map("redeemed_at")
+
+  coupon            SubscriptionCoupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@index([couponId])
+  @@index([userId])
+  @@index([redeemedAt])
+  @@map("coupon_redemptions")
+}

@@ -1,0 +1,987 @@
+# ===========================================
+# RideFlow Backup Restore Testing Pipeline
+# ===========================================
+# SRE-001 FIX: Backup restore test results visible in CI
+#
+# This workflow validates backup integrity and recoverability
+# by performing automated PITR tests and full restore validation.
+# ===========================================
+
+name: Backup Restore Testing
+
+on:
+  # Weekly scheduled backup validation
+  schedule:
+    # Run PITR test every Monday at 3:00 AM UTC
+    - cron: '0 3 * * 1'
+    # Run full restore test first Sunday of month at 2:00 AM UTC
+    - cron: '0 2 1-7 * 0'
+
+  # Manual trigger for ad-hoc testing
+  workflow_dispatch:
+    inputs:
+      test_type:
+        description: 'Type of backup test to run'
+        required: true
+        default: 'pitr'
+        type: choice
+        options:
+          - pitr
+          - full-restore
+          - cross-region
+          - all
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'prod'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      recovery_hours_ago:
+        description: 'Hours ago for PITR recovery point (default: random 1-24)'
+        required: false
+        type: number
+      notify_on_success:
+        description: 'Send notification on successful test'
+        required: false
+        default: true
+        type: boolean
+
+env:
+  AWS_REGION: us-east-1
+  DR_REGION: us-west-2
+  BACKUP_BUCKET: rideflow-backups
+  TEST_RESULTS_BUCKET: rideflow-backup-test-results
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  # ===========================================
+  # DETERMINE TEST TYPE
+  # ===========================================
+  determine-test:
+    runs-on: ubuntu-latest
+    outputs:
+      run_pitr: ${{ steps.determine.outputs.run_pitr }}
+      run_full: ${{ steps.determine.outputs.run_full }}
+      run_cross_region: ${{ steps.determine.outputs.run_cross_region }}
+      environment: ${{ steps.determine.outputs.environment }}
+    steps:
+      - name: Determine test type
+        id: determine
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENVIRONMENT="${{ inputs.environment }}"
+            case "${{ inputs.test_type }}" in
+              pitr)
+                echo "run_pitr=true" >> $GITHUB_OUTPUT
+                echo "run_full=false" >> $GITHUB_OUTPUT
+                echo "run_cross_region=false" >> $GITHUB_OUTPUT
+                ;;
+              full-restore)
+                echo "run_pitr=false" >> $GITHUB_OUTPUT
+                echo "run_full=true" >> $GITHUB_OUTPUT
+                echo "run_cross_region=false" >> $GITHUB_OUTPUT
+                ;;
+              cross-region)
+                echo "run_pitr=false" >> $GITHUB_OUTPUT
+                echo "run_full=false" >> $GITHUB_OUTPUT
+                echo "run_cross_region=true" >> $GITHUB_OUTPUT
+                ;;
+              all)
+                echo "run_pitr=true" >> $GITHUB_OUTPUT
+                echo "run_full=true" >> $GITHUB_OUTPUT
+                echo "run_cross_region=true" >> $GITHUB_OUTPUT
+                ;;
+            esac
+          elif [[ "${{ github.event.schedule }}" == "0 3 * * 1" ]]; then
+            # Weekly PITR test on Mondays
+            ENVIRONMENT="prod"
+            echo "run_pitr=true" >> $GITHUB_OUTPUT
+            echo "run_full=false" >> $GITHUB_OUTPUT
+            echo "run_cross_region=false" >> $GITHUB_OUTPUT
+          else
+            # Monthly full restore test (first Sunday)
+            ENVIRONMENT="prod"
+            echo "run_pitr=true" >> $GITHUB_OUTPUT
+            echo "run_full=true" >> $GITHUB_OUTPUT
+            echo "run_cross_region=true" >> $GITHUB_OUTPUT
+          fi
+          echo "environment=$ENVIRONMENT" >> $GITHUB_OUTPUT
+
+  # ===========================================
+  # PITR (Point-in-Time Recovery) TEST
+  # ===========================================
+  pitr-test:
+    needs: determine-test
+    if: needs.determine-test.outputs.run_pitr == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.determine-test.outputs.environment }}
+    outputs:
+      test_result: ${{ steps.validate.outputs.result }}
+      recovery_time_seconds: ${{ steps.metrics.outputs.recovery_time }}
+      data_loss_seconds: ${{ steps.validate.outputs.data_loss_seconds }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BACKUP_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client jq
+
+      - name: Determine recovery point
+        id: recovery-point
+        run: |
+          if [[ -n "${{ inputs.recovery_hours_ago }}" ]]; then
+            HOURS_AGO="${{ inputs.recovery_hours_ago }}"
+          else
+            # Random between 1 and 24 hours
+            HOURS_AGO=$((RANDOM % 24 + 1))
+          fi
+
+          RECOVERY_TIME=$(date -u -d "${HOURS_AGO} hours ago" +"%Y-%m-%dT%H:%M:%SZ")
+          echo "recovery_time=$RECOVERY_TIME" >> $GITHUB_OUTPUT
+          echo "hours_ago=$HOURS_AGO" >> $GITHUB_OUTPUT
+          echo "Recovery target: $RECOVERY_TIME ($HOURS_AGO hours ago)"
+
+      - name: Get source database info
+        id: source-db
+        run: |
+          ENV="${{ needs.determine-test.outputs.environment }}"
+          DB_INSTANCE="rideflow-${ENV}-postgres"
+
+          # Get database details
+          DB_INFO=$(aws rds describe-db-instances \
+            --db-instance-identifier "$DB_INSTANCE" \
+            --query 'DBInstances[0]' \
+            --output json)
+
+          echo "source_db=$DB_INSTANCE" >> $GITHUB_OUTPUT
+          echo "db_endpoint=$(echo $DB_INFO | jq -r '.Endpoint.Address')" >> $GITHUB_OUTPUT
+          echo "db_port=$(echo $DB_INFO | jq -r '.Endpoint.Port')" >> $GITHUB_OUTPUT
+
+          # Verify PITR is available
+          EARLIEST_RESTORE=$(echo $DB_INFO | jq -r '.LatestRestorableTime')
+          echo "earliest_restore=$EARLIEST_RESTORE" >> $GITHUB_OUTPUT
+
+      - name: Start PITR test
+        id: start-pitr
+        run: |
+          START_TIME=$(date +%s)
+          echo "start_time=$START_TIME" >> $GITHUB_OUTPUT
+
+          TEST_DB="rideflow-pitr-test-$(date +%Y%m%d%H%M%S)"
+          echo "test_db=$TEST_DB" >> $GITHUB_OUTPUT
+
+          echo "Creating PITR restore: $TEST_DB"
+          echo "Recovery point: ${{ steps.recovery-point.outputs.recovery_time }}"
+
+          aws rds restore-db-instance-to-point-in-time \
+            --source-db-instance-identifier "${{ steps.source-db.outputs.source_db }}" \
+            --target-db-instance-identifier "$TEST_DB" \
+            --restore-time "${{ steps.recovery-point.outputs.recovery_time }}" \
+            --db-instance-class db.t3.medium \
+            --vpc-security-group-ids ${{ secrets.TEST_SECURITY_GROUP_ID }} \
+            --no-multi-az \
+            --publicly-accessible \
+            --tags Key=Purpose,Value=backup-test Key=AutoDelete,Value=true Key=Environment,Value=test
+
+      - name: Wait for database availability
+        id: wait-db
+        run: |
+          TEST_DB="${{ steps.start-pitr.outputs.test_db }}"
+          echo "Waiting for database $TEST_DB to be available..."
+
+          MAX_WAIT=3600  # 60 minutes max
+          WAITED=0
+
+          while [ $WAITED -lt $MAX_WAIT ]; do
+            STATUS=$(aws rds describe-db-instances \
+              --db-instance-identifier "$TEST_DB" \
+              --query 'DBInstances[0].DBInstanceStatus' \
+              --output text 2>/dev/null || echo "pending")
+
+            echo "Status: $STATUS (waited ${WAITED}s)"
+
+            if [ "$STATUS" == "available" ]; then
+              ENDPOINT=$(aws rds describe-db-instances \
+                --db-instance-identifier "$TEST_DB" \
+                --query 'DBInstances[0].Endpoint.Address' \
+                --output text)
+              echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
+              echo "Database is available at $ENDPOINT"
+              break
+            fi
+
+            sleep 30
+            WAITED=$((WAITED + 30))
+          done
+
+          if [ $WAITED -ge $MAX_WAIT ]; then
+            echo "::error::Database did not become available within $MAX_WAIT seconds"
+            exit 1
+          fi
+
+      - name: Calculate recovery time
+        id: metrics
+        run: |
+          START_TIME=${{ steps.start-pitr.outputs.start_time }}
+          END_TIME=$(date +%s)
+          RECOVERY_TIME=$((END_TIME - START_TIME))
+
+          echo "recovery_time=$RECOVERY_TIME" >> $GITHUB_OUTPUT
+          echo "Recovery completed in $RECOVERY_TIME seconds"
+
+          # Check against RTO target (1 hour = 3600 seconds)
+          RTO_TARGET=3600
+          if [ $RECOVERY_TIME -le $RTO_TARGET ]; then
+            echo "rto_met=true" >> $GITHUB_OUTPUT
+            echo "RTO Target Met: $RECOVERY_TIME <= $RTO_TARGET seconds"
+          else
+            echo "rto_met=false" >> $GITHUB_OUTPUT
+            echo "::warning::RTO Target Exceeded: $RECOVERY_TIME > $RTO_TARGET seconds"
+          fi
+
+      - name: Validate data integrity
+        id: validate
+        env:
+          PGPASSWORD: ${{ secrets.DB_TEST_PASSWORD }}
+        run: |
+          ENDPOINT="${{ steps.wait-db.outputs.endpoint }}"
+
+          echo "Validating data integrity on $ENDPOINT..."
+
+          # Run validation queries
+          VALIDATION=$(psql \
+            -h "$ENDPOINT" \
+            -U rideflow_admin \
+            -d rideflow_core \
+            -t -A -c "
+              SELECT json_build_object(
+                'users_count', (SELECT COUNT(*) FROM users),
+                'rides_count', (SELECT COUNT(*) FROM rides),
+                'payments_count', (SELECT COUNT(*) FROM payments),
+                'drivers_count', (SELECT COUNT(*) FROM drivers),
+                'latest_ride', (SELECT MAX(created_at) FROM rides),
+                'latest_payment', (SELECT MAX(created_at) FROM payments),
+                'orphaned_rides', (SELECT COUNT(*) FROM rides r LEFT JOIN users u ON r.user_id = u.id WHERE u.id IS NULL),
+                'orphaned_payments', (SELECT COUNT(*) FROM payments p LEFT JOIN rides r ON p.ride_id = r.id WHERE r.id IS NULL)
+              );
+            ")
+
+          echo "validation_result=$VALIDATION" >> $GITHUB_OUTPUT
+          echo "Validation Result: $VALIDATION"
+
+          # Parse results
+          ORPHANED_RIDES=$(echo $VALIDATION | jq -r '.orphaned_rides')
+          ORPHANED_PAYMENTS=$(echo $VALIDATION | jq -r '.orphaned_payments')
+          LATEST_RIDE=$(echo $VALIDATION | jq -r '.latest_ride')
+
+          # Check data integrity
+          if [ "$ORPHANED_RIDES" -eq 0 ] && [ "$ORPHANED_PAYMENTS" -eq 0 ]; then
+            echo "result=PASS" >> $GITHUB_OUTPUT
+            echo "Data integrity: PASS"
+          else
+            echo "result=FAIL" >> $GITHUB_OUTPUT
+            echo "::error::Data integrity check failed - orphaned records found"
+          fi
+
+          # Calculate data loss (time between recovery point and latest data)
+          RECOVERY_POINT="${{ steps.recovery-point.outputs.recovery_time }}"
+          if [ "$LATEST_RIDE" != "null" ]; then
+            LATEST_EPOCH=$(date -d "$LATEST_RIDE" +%s 2>/dev/null || echo "0")
+            RECOVERY_EPOCH=$(date -d "$RECOVERY_POINT" +%s)
+            DATA_LOSS=$((RECOVERY_EPOCH - LATEST_EPOCH))
+            if [ $DATA_LOSS -lt 0 ]; then DATA_LOSS=0; fi
+            echo "data_loss_seconds=$DATA_LOSS" >> $GITHUB_OUTPUT
+          else
+            echo "data_loss_seconds=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate test report
+        id: report
+        run: |
+          REPORT_FILE="pitr-test-report-$(date +%Y%m%d%H%M%S).json"
+
+          cat > "$REPORT_FILE" << EOF
+          {
+            "test_type": "PITR",
+            "test_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "environment": "${{ needs.determine-test.outputs.environment }}",
+            "source_database": "${{ steps.source-db.outputs.source_db }}",
+            "recovery_point": "${{ steps.recovery-point.outputs.recovery_time }}",
+            "recovery_hours_ago": ${{ steps.recovery-point.outputs.hours_ago }},
+            "test_database": "${{ steps.start-pitr.outputs.test_db }}",
+            "metrics": {
+              "recovery_time_seconds": ${{ steps.metrics.outputs.recovery_time }},
+              "rto_target_seconds": 3600,
+              "rto_met": ${{ steps.metrics.outputs.rto_met }},
+              "data_loss_seconds": ${{ steps.validate.outputs.data_loss_seconds }}
+            },
+            "validation": ${{ steps.validate.outputs.validation_result }},
+            "result": "${{ steps.validate.outputs.result }}",
+            "workflow_run_id": "${{ github.run_id }}",
+            "workflow_run_url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+
+          echo "report_file=$REPORT_FILE" >> $GITHUB_OUTPUT
+          cat "$REPORT_FILE"
+
+      - name: Upload test report to S3
+        run: |
+          aws s3 cp "${{ steps.report.outputs.report_file }}" \
+            "s3://${{ env.TEST_RESULTS_BUCKET }}/pitr-tests/${{ steps.report.outputs.report_file }}"
+
+      - name: Upload test report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pitr-test-report
+          path: ${{ steps.report.outputs.report_file }}
+          retention-days: 90
+
+      - name: Cleanup test database
+        if: always()
+        run: |
+          TEST_DB="${{ steps.start-pitr.outputs.test_db }}"
+          if [ -n "$TEST_DB" ]; then
+            echo "Cleaning up test database: $TEST_DB"
+            aws rds delete-db-instance \
+              --db-instance-identifier "$TEST_DB" \
+              --skip-final-snapshot \
+              --delete-automated-backups || true
+          fi
+
+      - name: Add to job summary
+        run: |
+          echo "## PITR Backup Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | ${{ needs.determine-test.outputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Recovery Point | ${{ steps.recovery-point.outputs.recovery_time }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Recovery Time | ${{ steps.metrics.outputs.recovery_time }} seconds |" >> $GITHUB_STEP_SUMMARY
+          echo "| RTO Target | 3600 seconds |" >> $GITHUB_STEP_SUMMARY
+          echo "| RTO Met | ${{ steps.metrics.outputs.rto_met }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Data Integrity | ${{ steps.validate.outputs.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          if [ "${{ steps.validate.outputs.result }}" == "PASS" ]; then
+            echo "> **Result: PASSED**" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "> **Result: FAILED**" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # ===========================================
+  # FULL RESTORE TEST
+  # ===========================================
+  full-restore-test:
+    needs: determine-test
+    if: needs.determine-test.outputs.run_full == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.determine-test.outputs.environment }}
+    outputs:
+      test_result: ${{ steps.validate.outputs.result }}
+      restore_time_seconds: ${{ steps.metrics.outputs.restore_time }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BACKUP_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client jq
+
+      - name: Find latest backup
+        id: find-backup
+        run: |
+          ENV="${{ needs.determine-test.outputs.environment }}"
+
+          # Find latest automated backup
+          LATEST_SNAPSHOT=$(aws rds describe-db-snapshots \
+            --db-instance-identifier "rideflow-${ENV}-postgres" \
+            --snapshot-type automated \
+            --query 'sort_by(DBSnapshots, &SnapshotCreateTime)[-1]' \
+            --output json)
+
+          SNAPSHOT_ID=$(echo $LATEST_SNAPSHOT | jq -r '.DBSnapshotIdentifier')
+          SNAPSHOT_TIME=$(echo $LATEST_SNAPSHOT | jq -r '.SnapshotCreateTime')
+
+          echo "snapshot_id=$SNAPSHOT_ID" >> $GITHUB_OUTPUT
+          echo "snapshot_time=$SNAPSHOT_TIME" >> $GITHUB_OUTPUT
+          echo "Latest snapshot: $SNAPSHOT_ID (created: $SNAPSHOT_TIME)"
+
+      - name: Restore from snapshot
+        id: restore
+        run: |
+          START_TIME=$(date +%s)
+          echo "start_time=$START_TIME" >> $GITHUB_OUTPUT
+
+          TEST_DB="rideflow-full-restore-test-$(date +%Y%m%d%H%M%S)"
+          echo "test_db=$TEST_DB" >> $GITHUB_OUTPUT
+
+          echo "Restoring from snapshot: ${{ steps.find-backup.outputs.snapshot_id }}"
+
+          aws rds restore-db-instance-from-db-snapshot \
+            --db-instance-identifier "$TEST_DB" \
+            --db-snapshot-identifier "${{ steps.find-backup.outputs.snapshot_id }}" \
+            --db-instance-class db.t3.medium \
+            --vpc-security-group-ids ${{ secrets.TEST_SECURITY_GROUP_ID }} \
+            --no-multi-az \
+            --publicly-accessible \
+            --tags Key=Purpose,Value=backup-test Key=AutoDelete,Value=true Key=Environment,Value=test
+
+      - name: Wait for restore completion
+        id: wait
+        run: |
+          TEST_DB="${{ steps.restore.outputs.test_db }}"
+          MAX_WAIT=3600
+          WAITED=0
+
+          while [ $WAITED -lt $MAX_WAIT ]; do
+            STATUS=$(aws rds describe-db-instances \
+              --db-instance-identifier "$TEST_DB" \
+              --query 'DBInstances[0].DBInstanceStatus' \
+              --output text 2>/dev/null || echo "pending")
+
+            echo "Status: $STATUS (waited ${WAITED}s)"
+
+            if [ "$STATUS" == "available" ]; then
+              ENDPOINT=$(aws rds describe-db-instances \
+                --db-instance-identifier "$TEST_DB" \
+                --query 'DBInstances[0].Endpoint.Address' \
+                --output text)
+              echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
+              break
+            fi
+
+            sleep 30
+            WAITED=$((WAITED + 30))
+          done
+
+      - name: Calculate restore metrics
+        id: metrics
+        run: |
+          START_TIME=${{ steps.restore.outputs.start_time }}
+          END_TIME=$(date +%s)
+          RESTORE_TIME=$((END_TIME - START_TIME))
+
+          echo "restore_time=$RESTORE_TIME" >> $GITHUB_OUTPUT
+          echo "Restore completed in $RESTORE_TIME seconds"
+
+          # RTO target for full restore: 4 hours
+          RTO_TARGET=14400
+          if [ $RESTORE_TIME -le $RTO_TARGET ]; then
+            echo "rto_met=true" >> $GITHUB_OUTPUT
+          else
+            echo "rto_met=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Validate restored database
+        id: validate
+        env:
+          PGPASSWORD: ${{ secrets.DB_TEST_PASSWORD }}
+        run: |
+          ENDPOINT="${{ steps.wait.outputs.endpoint }}"
+
+          # Get table counts
+          TABLES_RESULT=$(psql \
+            -h "$ENDPOINT" \
+            -U rideflow_admin \
+            -d rideflow_core \
+            -t -A -c "
+              SELECT json_build_object(
+                'table_count', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'),
+                'total_rows', (SELECT SUM(n_live_tup) FROM pg_stat_user_tables),
+                'users', (SELECT COUNT(*) FROM users),
+                'rides', (SELECT COUNT(*) FROM rides),
+                'payments', (SELECT COUNT(*) FROM payments),
+                'drivers', (SELECT COUNT(*) FROM drivers)
+              );
+            ")
+
+          echo "validation_result=$TABLES_RESULT" >> $GITHUB_OUTPUT
+          echo "Validation: $TABLES_RESULT"
+
+          # Check referential integrity
+          INTEGRITY=$(psql \
+            -h "$ENDPOINT" \
+            -U rideflow_admin \
+            -d rideflow_core \
+            -t -A -c "
+              SELECT COUNT(*) FROM rides r
+              LEFT JOIN users u ON r.user_id = u.id
+              WHERE u.id IS NULL;
+            ")
+
+          if [ "$INTEGRITY" -eq 0 ]; then
+            echo "result=PASS" >> $GITHUB_OUTPUT
+          else
+            echo "result=FAIL" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate test report
+        id: report
+        run: |
+          REPORT_FILE="full-restore-report-$(date +%Y%m%d%H%M%S).json"
+
+          cat > "$REPORT_FILE" << EOF
+          {
+            "test_type": "Full Restore",
+            "test_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "environment": "${{ needs.determine-test.outputs.environment }}",
+            "source_snapshot": "${{ steps.find-backup.outputs.snapshot_id }}",
+            "snapshot_time": "${{ steps.find-backup.outputs.snapshot_time }}",
+            "test_database": "${{ steps.restore.outputs.test_db }}",
+            "metrics": {
+              "restore_time_seconds": ${{ steps.metrics.outputs.restore_time }},
+              "rto_target_seconds": 14400,
+              "rto_met": ${{ steps.metrics.outputs.rto_met }}
+            },
+            "validation": ${{ steps.validate.outputs.validation_result }},
+            "result": "${{ steps.validate.outputs.result }}",
+            "workflow_run_id": "${{ github.run_id }}"
+          }
+          EOF
+
+          echo "report_file=$REPORT_FILE" >> $GITHUB_OUTPUT
+
+      - name: Upload test report
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-restore-test-report
+          path: ${{ steps.report.outputs.report_file }}
+          retention-days: 90
+
+      - name: Upload to S3
+        run: |
+          aws s3 cp "${{ steps.report.outputs.report_file }}" \
+            "s3://${{ env.TEST_RESULTS_BUCKET }}/full-restore-tests/${{ steps.report.outputs.report_file }}"
+
+      - name: Cleanup
+        if: always()
+        run: |
+          TEST_DB="${{ steps.restore.outputs.test_db }}"
+          if [ -n "$TEST_DB" ]; then
+            aws rds delete-db-instance \
+              --db-instance-identifier "$TEST_DB" \
+              --skip-final-snapshot \
+              --delete-automated-backups || true
+          fi
+
+      - name: Add to job summary
+        run: |
+          echo "## Full Restore Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Source Snapshot | ${{ steps.find-backup.outputs.snapshot_id }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Restore Time | ${{ steps.metrics.outputs.restore_time }} seconds |" >> $GITHUB_STEP_SUMMARY
+          echo "| RTO Target | 14400 seconds (4 hours) |" >> $GITHUB_STEP_SUMMARY
+          echo "| RTO Met | ${{ steps.metrics.outputs.rto_met }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Result | ${{ steps.validate.outputs.result }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================
+  # CROSS-REGION RESTORE TEST
+  # ===========================================
+  cross-region-test:
+    needs: determine-test
+    if: needs.determine-test.outputs.run_cross_region == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.determine-test.outputs.environment }}
+    outputs:
+      test_result: ${{ steps.validate.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (Primary)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BACKUP_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client jq
+
+      - name: Get cross-region backup info
+        id: backup-info
+        run: |
+          # List backups in DR vault
+          RECOVERY_POINTS=$(aws backup list-recovery-points-by-backup-vault \
+            --backup-vault-name "rideflow-dr-backup-vault" \
+            --region ${{ env.DR_REGION }} \
+            --query 'RecoveryPoints[?ResourceType==`RDS`] | sort_by(@, &CreationDate) | [-1]' \
+            --output json)
+
+          RECOVERY_POINT_ARN=$(echo $RECOVERY_POINTS | jq -r '.RecoveryPointArn')
+          CREATION_DATE=$(echo $RECOVERY_POINTS | jq -r '.CreationDate')
+
+          echo "recovery_point_arn=$RECOVERY_POINT_ARN" >> $GITHUB_OUTPUT
+          echo "creation_date=$CREATION_DATE" >> $GITHUB_OUTPUT
+          echo "Cross-region recovery point: $RECOVERY_POINT_ARN"
+
+      - name: Start cross-region restore
+        id: restore
+        run: |
+          START_TIME=$(date +%s)
+          echo "start_time=$START_TIME" >> $GITHUB_OUTPUT
+
+          TEST_DB="rideflow-xregion-test-$(date +%Y%m%d%H%M%S)"
+          echo "test_db=$TEST_DB" >> $GITHUB_OUTPUT
+
+          # Start restore job in DR region
+          RESTORE_JOB=$(aws backup start-restore-job \
+            --recovery-point-arn "${{ steps.backup-info.outputs.recovery_point_arn }}" \
+            --region ${{ env.DR_REGION }} \
+            --iam-role-arn ${{ secrets.AWS_BACKUP_RESTORE_ROLE_ARN }} \
+            --metadata "{\"DBInstanceIdentifier\":\"$TEST_DB\",\"DBInstanceClass\":\"db.t3.medium\"}" \
+            --output json)
+
+          RESTORE_JOB_ID=$(echo $RESTORE_JOB | jq -r '.RestoreJobId')
+          echo "restore_job_id=$RESTORE_JOB_ID" >> $GITHUB_OUTPUT
+          echo "Started restore job: $RESTORE_JOB_ID"
+
+      - name: Wait for restore completion
+        id: wait
+        run: |
+          RESTORE_JOB_ID="${{ steps.restore.outputs.restore_job_id }}"
+          MAX_WAIT=7200  # 2 hours for cross-region
+          WAITED=0
+
+          while [ $WAITED -lt $MAX_WAIT ]; do
+            STATUS=$(aws backup describe-restore-job \
+              --restore-job-id "$RESTORE_JOB_ID" \
+              --region ${{ env.DR_REGION }} \
+              --query 'Status' \
+              --output text)
+
+            echo "Restore status: $STATUS (waited ${WAITED}s)"
+
+            if [ "$STATUS" == "COMPLETED" ]; then
+              echo "status=success" >> $GITHUB_OUTPUT
+              break
+            elif [ "$STATUS" == "FAILED" ] || [ "$STATUS" == "ABORTED" ]; then
+              echo "status=failed" >> $GITHUB_OUTPUT
+              echo "::error::Cross-region restore failed"
+              exit 1
+            fi
+
+            sleep 60
+            WAITED=$((WAITED + 60))
+          done
+
+      - name: Calculate metrics
+        id: metrics
+        run: |
+          START_TIME=${{ steps.restore.outputs.start_time }}
+          END_TIME=$(date +%s)
+          RESTORE_TIME=$((END_TIME - START_TIME))
+
+          echo "restore_time=$RESTORE_TIME" >> $GITHUB_OUTPUT
+
+          # Cross-region RTO: 8 hours
+          RTO_TARGET=28800
+          if [ $RESTORE_TIME -le $RTO_TARGET ]; then
+            echo "rto_met=true" >> $GITHUB_OUTPUT
+          else
+            echo "rto_met=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Validate cross-region restore
+        id: validate
+        env:
+          PGPASSWORD: ${{ secrets.DB_TEST_PASSWORD }}
+        run: |
+          # Get endpoint of restored DB in DR region
+          TEST_DB="${{ steps.restore.outputs.test_db }}"
+
+          ENDPOINT=$(aws rds describe-db-instances \
+            --db-instance-identifier "$TEST_DB" \
+            --region ${{ env.DR_REGION }} \
+            --query 'DBInstances[0].Endpoint.Address' \
+            --output text)
+
+          echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
+
+          # Validate data
+          ROW_COUNT=$(psql \
+            -h "$ENDPOINT" \
+            -U rideflow_admin \
+            -d rideflow_core \
+            -t -A -c "SELECT COUNT(*) FROM users;")
+
+          if [ "$ROW_COUNT" -gt 0 ]; then
+            echo "result=PASS" >> $GITHUB_OUTPUT
+          else
+            echo "result=FAIL" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate report
+        id: report
+        run: |
+          REPORT_FILE="cross-region-report-$(date +%Y%m%d%H%M%S).json"
+
+          cat > "$REPORT_FILE" << EOF
+          {
+            "test_type": "Cross-Region Restore",
+            "test_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "source_region": "${{ env.AWS_REGION }}",
+            "target_region": "${{ env.DR_REGION }}",
+            "recovery_point": "${{ steps.backup-info.outputs.recovery_point_arn }}",
+            "metrics": {
+              "restore_time_seconds": ${{ steps.metrics.outputs.restore_time }},
+              "rto_target_seconds": 28800,
+              "rto_met": ${{ steps.metrics.outputs.rto_met }}
+            },
+            "result": "${{ steps.validate.outputs.result }}",
+            "workflow_run_id": "${{ github.run_id }}"
+          }
+          EOF
+
+          echo "report_file=$REPORT_FILE" >> $GITHUB_OUTPUT
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-region-test-report
+          path: ${{ steps.report.outputs.report_file }}
+          retention-days: 90
+
+      - name: Cleanup
+        if: always()
+        run: |
+          TEST_DB="${{ steps.restore.outputs.test_db }}"
+          if [ -n "$TEST_DB" ]; then
+            aws rds delete-db-instance \
+              --db-instance-identifier "$TEST_DB" \
+              --region ${{ env.DR_REGION }} \
+              --skip-final-snapshot \
+              --delete-automated-backups || true
+          fi
+
+  # ===========================================
+  # CONSOLIDATED RESULTS & NOTIFICATIONS
+  # ===========================================
+  notify-results:
+    needs: [determine-test, pitr-test, full-restore-test, cross-region-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all reports
+        uses: actions/download-artifact@v4
+        with:
+          path: reports
+        continue-on-error: true
+
+      - name: Determine overall result
+        id: overall
+        run: |
+          PITR_RESULT="${{ needs.pitr-test.outputs.test_result || 'SKIPPED' }}"
+          FULL_RESULT="${{ needs.full-restore-test.outputs.test_result || 'SKIPPED' }}"
+          XREGION_RESULT="${{ needs.cross-region-test.outputs.test_result || 'SKIPPED' }}"
+
+          # Check if any test failed
+          if [ "$PITR_RESULT" == "FAIL" ] || [ "$FULL_RESULT" == "FAIL" ] || [ "$XREGION_RESULT" == "FAIL" ]; then
+            echo "overall_result=FAIL" >> $GITHUB_OUTPUT
+            echo "status_color=danger" >> $GITHUB_OUTPUT
+          else
+            echo "overall_result=PASS" >> $GITHUB_OUTPUT
+            echo "status_color=good" >> $GITHUB_OUTPUT
+          fi
+
+          echo "pitr_result=$PITR_RESULT" >> $GITHUB_OUTPUT
+          echo "full_result=$FULL_RESULT" >> $GITHUB_OUTPUT
+          echo "xregion_result=$XREGION_RESULT" >> $GITHUB_OUTPUT
+
+      - name: Send Slack notification
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Backup Restore Test Results: ${{ steps.overall.outputs.overall_result }}",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Backup Restore Test Results"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\n${{ needs.determine-test.outputs.environment }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Overall Result:*\n${{ steps.overall.outputs.overall_result }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*PITR Test:*\n${{ steps.overall.outputs.pitr_result }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Recovery Time:*\n${{ needs.pitr-test.outputs.recovery_time_seconds || 'N/A' }}s"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Full Restore:*\n${{ steps.overall.outputs.full_result }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Restore Time:*\n${{ needs.full-restore-test.outputs.restore_time_seconds || 'N/A' }}s"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Cross-Region:*\n${{ steps.overall.outputs.xregion_result }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "actions",
+                  "elements": [
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "View Details"
+                      },
+                      "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                    }
+                  ]
+                }
+              ],
+              "attachments": [
+                {
+                  "color": "${{ steps.overall.outputs.status_color }}"
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SRE_WEBHOOK_URL }}
+        continue-on-error: true
+
+      - name: Send email notification
+        if: steps.overall.outputs.overall_result == 'FAIL' || inputs.notify_on_success == true
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: 587
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "Backup Restore Test: ${{ steps.overall.outputs.overall_result }} - ${{ needs.determine-test.outputs.environment }}"
+          to: sre-team@rideflow.io,dba-team@rideflow.io
+          from: alerts@rideflow.io
+          body: |
+            Backup Restore Test Results
+            ===========================
+
+            Environment: ${{ needs.determine-test.outputs.environment }}
+            Date: ${{ github.event.head_commit.timestamp || github.event.repository.updated_at }}
+
+            Test Results:
+            - PITR Test: ${{ steps.overall.outputs.pitr_result }}
+              - Recovery Time: ${{ needs.pitr-test.outputs.recovery_time_seconds || 'N/A' }} seconds
+              - Data Loss: ${{ needs.pitr-test.outputs.data_loss_seconds || 'N/A' }} seconds
+
+            - Full Restore Test: ${{ steps.overall.outputs.full_result }}
+              - Restore Time: ${{ needs.full-restore-test.outputs.restore_time_seconds || 'N/A' }} seconds
+
+            - Cross-Region Test: ${{ steps.overall.outputs.xregion_result }}
+
+            Overall Result: ${{ steps.overall.outputs.overall_result }}
+
+            View detailed results: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        continue-on-error: true
+
+      - name: Create issue on failure
+        if: steps.overall.outputs.overall_result == 'FAIL'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const today = new Date().toISOString().split('T')[0];
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Backup Restore Test Failed - ${today}`,
+              body: `## Backup Restore Test Failure
+
+              **Date:** ${today}
+              **Environment:** ${{ needs.determine-test.outputs.environment }}
+
+              ### Test Results
+              | Test | Result |
+              |------|--------|
+              | PITR | ${{ steps.overall.outputs.pitr_result }} |
+              | Full Restore | ${{ steps.overall.outputs.full_result }} |
+              | Cross-Region | ${{ steps.overall.outputs.xregion_result }} |
+
+              ### Action Required
+              1. Review the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+              2. Investigate the failure cause
+              3. Verify backup integrity
+              4. Update this issue with findings
+
+              ### SLA Impact
+              - RPO/RTO targets may not be achievable
+              - DR readiness is compromised
+
+              cc: @sre-team @dba-team
+              `,
+              labels: ['backup', 'sre', 'high-priority', 'automated']
+            });
+
+      - name: Generate final summary
+        run: |
+          echo "# Backup Restore Test Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Overall Result: ${{ steps.overall.outputs.overall_result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Test Type | Result | Metrics |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| PITR | ${{ steps.overall.outputs.pitr_result }} | Recovery: ${{ needs.pitr-test.outputs.recovery_time_seconds || 'N/A' }}s |" >> $GITHUB_STEP_SUMMARY
+          echo "| Full Restore | ${{ steps.overall.outputs.full_result }} | Restore: ${{ needs.full-restore-test.outputs.restore_time_seconds || 'N/A' }}s |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cross-Region | ${{ steps.overall.outputs.xregion_result }} | - |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### SLA Targets" >> $GITHUB_STEP_SUMMARY
+          echo "- PITR RTO: 1 hour (3600s)" >> $GITHUB_STEP_SUMMARY
+          echo "- Full Restore RTO: 4 hours (14400s)" >> $GITHUB_STEP_SUMMARY
+          echo "- Cross-Region RTO: 8 hours (28800s)" >> $GITHUB_STEP_SUMMARY

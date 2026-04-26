@@ -1,0 +1,38 @@
+apiVersion: 1
+
+providers:
+  - name: 'RideFlow Dashboards'
+    orgId: 1
+    folder: 'RideFlow'
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false
+
+  - name: 'RideFlow Service Dashboards'
+    orgId: 1
+    folder: 'RideFlow/Services'
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/dashboards/services
+      foldersFromFilesStructure: false
+
+  - name: 'RideFlow System Dashboards'
+    orgId: 1
+    folder: 'RideFlow/System'
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/dashboards/system
+      foldersFromFilesStructure: false

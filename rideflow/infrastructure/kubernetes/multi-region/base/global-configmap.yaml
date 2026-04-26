@@ -1,0 +1,57 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rideflow-global-config
+  namespace: rideflow
+  labels:
+    app: rideflow
+    config-type: global
+data:
+  # Multi-region configuration
+  MULTI_REGION_ENABLED: "true"
+  REGION_COUNT: "3"
+
+  # Primary region (active)
+  PRIMARY_REGION: "us-east"
+  PRIMARY_REGION_LOCATION: "eastus"
+  PRIMARY_REGION_PRIORITY: "1"
+
+  # Secondary region (hot standby)
+  SECONDARY_REGION: "us-west"
+  SECONDARY_REGION_LOCATION: "westus2"
+  SECONDARY_REGION_PRIORITY: "2"
+
+  # Tertiary region (warm standby)
+  TERTIARY_REGION: "eu-west"
+  TERTIARY_REGION_LOCATION: "westeurope"
+  TERTIARY_REGION_PRIORITY: "3"
+
+  # Global endpoints
+  TRAFFIC_MANAGER_ENDPOINT: "rideflow-prod-global.trafficmanager.net"
+  FRONTDOOR_ENDPOINT: "rideflow-prod-global-endpoint.azurefd.net"
+
+  # Disaster recovery settings
+  AUTOMATIC_FAILOVER: "true"
+  FAILOVER_HEALTH_CHECK_INTERVAL: "30"
+  FAILOVER_THRESHOLD: "3"
+  RTO_MINUTES: "15"
+  RPO_MINUTES: "5"
+
+  # Cross-region replication
+  DATABASE_REPLICATION_ENABLED: "true"
+  CACHE_REPLICATION_ENABLED: "true"
+
+  # Service mesh configuration
+  SERVICE_MESH_ENABLED: "true"
+  CROSS_CLUSTER_DISCOVERY: "true"
+
+  # Monitoring
+  DISTRIBUTED_TRACING_ENABLED: "true"
+  METRICS_AGGREGATION: "global"
+  LOG_AGGREGATION_ENDPOINT: "https://logs.rideflow.io"
+
+  # Feature flags for multi-region
+  ENABLE_REGIONAL_ROUTING: "true"
+  ENABLE_GEO_AFFINITY: "true"
+  ENABLE_ACTIVE_ACTIVE: "false"  # Set to true for active-active mode

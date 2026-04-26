@@ -1,0 +1,221 @@
+/**
+ * Service Template: {{SERVICE_NAME}}
+ *
+ * Service class with constructor DI, async methods, and error handling.
+ *
+ * Usage:
+ *   Replace {{SERVICE_NAME}}, {{RESOURCE}}, {{REPOSITORY_NAME}} with actual values.
+ *   Copy to: src/services/{{serviceName}}.ts
+ */
+
+import { Logger } from 'pino';
+import { {{REPOSITORY_NAME}} } from '../repositories/{{repositoryName}}';
+import { EventEmitter } from '../events/EventEmitter';
+import { CacheClient } from '../cache/CacheClient';
+import { AppError } from '../errors/AppError';
+
+// --- Types ---
+
+export interface Create{{RESOURCE}}Input {
+  name: string;
+  description?: string;
+  createdBy: string;
+}
+
+export interface Update{{RESOURCE}}Input {
+  name?: string;
+  description?: string;
+  updatedBy: string;
+}
+
+export interface FindManyOptions {
+  page: number;
+  limit: number;
+  sortBy: string;
+  sortOrder: 'asc' | 'desc';
+  search?: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+}
+
+// --- Service ---
+
+export class {{SERVICE_NAME}} {
+  private readonly repository: {{REPOSITORY_NAME}};
+  private readonly logger: Logger;
+  private readonly events: EventEmitter;
+  private readonly cache: CacheClient;
+
+  constructor(deps: {
+    repository: {{REPOSITORY_NAME}};
+    logger: Logger;
+    events: EventEmitter;
+    cache: CacheClient;
+  }) {
+    this.repository = deps.repository;
+    this.logger = deps.logger.child({ service: '{{SERVICE_NAME}}' });
+    this.events = deps.events;
+    this.cache = deps.cache;
+  }
+
+  async create(input: Create{{RESOURCE}}Input): Promise<{{RESOURCE}}> {
+    this.logger.info({ input: { name: input.name } }, 'Creating {{RESOURCE}}');
+
+    try {
+      const existing = await this.repository.findByName(input.name);
+      if (existing) {
+        throw new AppError('{{RESOURCE}} with this name already exists', 409);
+      }
+
+      const result = await this.repository.create({
+        name: input.name,
+        description: input.description ?? null,
+        createdBy: input.createdBy,
+      });
+
+      await this.events.emit('{{resource}}.created', {
+        id: result.id,
+        name: result.name,
+        createdBy: input.createdBy,
+      });
+
+      await this.cache.invalidatePattern('{{resource}}:list:*');
+
+      this.logger.info({ id: result.id }, '{{RESOURCE}} created successfully');
+      return result;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+
+      this.logger.error({ error, input: { name: input.name } }, 'Failed to create {{RESOURCE}}');
+      throw new AppError('Failed to create {{RESOURCE}}', 500);
+    }
+  }
+
+  async findById(id: string): Promise<{{RESOURCE}} | null> {
+    this.logger.debug({ id }, 'Finding {{RESOURCE}} by ID');
+
+    try {
+      const cacheKey = `{{resource}}:${id}`;
+      const cached = await this.cache.get<{{RESOURCE}}>(cacheKey);
+
+      if (cached) {
+        this.logger.debug({ id }, '{{RESOURCE}} found in cache');
+        return cached;
+      }
+
+      const result = await this.repository.findById(id);
+
+      if (result) {
+        await this.cache.set(cacheKey, result, 300); // 5 min TTL
+      }
+
+      return result;
+    } catch (error) {
+      this.logger.error({ error, id }, 'Failed to find {{RESOURCE}}');
+      throw new AppError('Failed to retrieve {{RESOURCE}}', 500);
+    }
+  }
+
+  async findMany(options: FindManyOptions): Promise<PaginatedResult<{{RESOURCE}}>> {
+    this.logger.debug({ options }, 'Finding {{RESOURCE}} list');
+
+    try {
+      const cacheKey = `{{resource}}:list:${JSON.stringify(options)}`;
+      const cached = await this.cache.get<PaginatedResult<{{RESOURCE}}>>(cacheKey);
+
+      if (cached) {
+        return cached;
+      }
+
+      const result = await this.repository.findMany({
+        skip: (options.page - 1) * options.limit,
+        take: options.limit,
+        orderBy: { [options.sortBy]: options.sortOrder },
+        where: options.search
+          ? {
+              OR: [
+                { name: { contains: options.search, mode: 'insensitive' } },
+                { description: { contains: options.search, mode: 'insensitive' } },
+              ],
+            }
+          : undefined,
+      });
+
+      await this.cache.set(cacheKey, result, 60); // 1 min TTL for lists
+
+      return result;
+    } catch (error) {
+      this.logger.error({ error, options }, 'Failed to list {{RESOURCE}}');
+      throw new AppError('Failed to list {{RESOURCE}}', 500);
+    }
+  }
+
+  async update(id: string, input: Update{{RESOURCE}}Input): Promise<{{RESOURCE}} | null> {
+    this.logger.info({ id, input: { name: input.name } }, 'Updating {{RESOURCE}}');
+
+    try {
+      const existing = await this.repository.findById(id);
+      if (!existing) {
+        return null;
+      }
+
+      const result = await this.repository.update(id, {
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.description !== undefined && { description: input.description }),
+        updatedBy: input.updatedBy,
+        updatedAt: new Date(),
+      });
+
+      await this.events.emit('{{resource}}.updated', {
+        id: result.id,
+        changes: input,
+        updatedBy: input.updatedBy,
+      });
+
+      await this.cache.delete(`{{resource}}:${id}`);
+      await this.cache.invalidatePattern('{{resource}}:list:*');
+
+      this.logger.info({ id }, '{{RESOURCE}} updated successfully');
+      return result;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+
+      this.logger.error({ error, id }, 'Failed to update {{RESOURCE}}');
+      throw new AppError('Failed to update {{RESOURCE}}', 500);
+    }
+  }
+
+  async softDelete(id: string, deletedBy: string): Promise<void> {
+    this.logger.info({ id, deletedBy }, 'Soft deleting {{RESOURCE}}');
+
+    try {
+      const existing = await this.repository.findById(id);
+      if (!existing) {
+        throw new AppError('{{RESOURCE}} not found', 404);
+      }
+
+      await this.repository.update(id, {
+        deletedAt: new Date(),
+        deletedBy,
+      });
+
+      await this.events.emit('{{resource}}.deleted', {
+        id,
+        deletedBy,
+      });
+
+      await this.cache.delete(`{{resource}}:${id}`);
+      await this.cache.invalidatePattern('{{resource}}:list:*');
+
+      this.logger.info({ id }, '{{RESOURCE}} soft deleted successfully');
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+
+      this.logger.error({ error, id }, 'Failed to delete {{RESOURCE}}');
+      throw new AppError('Failed to delete {{RESOURCE}}', 500);
+    }
+  }
+}

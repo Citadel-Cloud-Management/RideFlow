@@ -1,0 +1,24 @@
+{
+  "name": "github",
+  "enabled": true,
+  "reason": "GitHub integration for repository management, PR workflows, issue tracking, and CI/CD pipeline monitoring via GitHub Actions.",
+  "connection": {
+    "type": "stdio",
+    "command": "gh",
+    "args": ["mcp"]
+  },
+  "capabilities": {
+    "repositories": true,
+    "pullRequests": true,
+    "issues": true,
+    "actions": true,
+    "releases": true,
+    "codeSearch": true
+  },
+  "config": {
+    "defaultOrg": "rideflow",
+    "defaultRepo": "ride-hailing-platform",
+    "autoLinkIssues": true,
+    "prTemplate": ".github/PULL_REQUEST_TEMPLATE.md"
+  }
+}

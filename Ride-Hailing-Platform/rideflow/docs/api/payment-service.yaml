@@ -1,0 +1,712 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Payment Service API
+  description: |
+    Payment processing service for the RideFlow platform.
+    Handles payment methods, transactions, wallets, refunds,
+    and driver earnings transfers.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3005/api/v1
+    description: Local development
+
+tags:
+  - name: Payment Methods
+    description: User payment method management
+  - name: Transactions
+    description: Payment transactions
+  - name: Wallet
+    description: Wallet operations
+  - name: Driver Payments
+    description: Driver earnings and transfers
+  - name: Webhooks
+    description: Payment provider webhooks
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+
+  /payments/users/{userId}/payment-method:
+    get:
+      tags:
+        - Payment Methods
+      summary: Verify payment method
+      description: Verify if user has a valid payment method
+      operationId: verifyPaymentMethod
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment method verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                  methodType:
+                    type: string
+                  last4:
+                    type: string
+        '404':
+          description: No payment method found
+
+  /payments/users/{userId}/methods:
+    get:
+      tags:
+        - Payment Methods
+      summary: Get payment methods
+      description: Get user's saved payment methods
+      operationId: getPaymentMethods
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment methods retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  methods:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PaymentMethod'
+
+    post:
+      tags:
+        - Payment Methods
+      summary: Add payment method
+      description: Add a new payment method
+      operationId: addPaymentMethod
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPaymentMethodRequest'
+      responses:
+        '201':
+          description: Payment method added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethod'
+
+  /payments/users/{userId}/methods/{methodId}:
+    delete:
+      tags:
+        - Payment Methods
+      summary: Delete payment method
+      description: Remove a payment method
+      operationId: deletePaymentMethod
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: methodId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payment method deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /payments/wallets/{userId}/balance:
+    get:
+      tags:
+        - Wallet
+      summary: Get wallet balance
+      description: Get user's wallet balance
+      operationId: getWalletBalance
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Balance retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalance'
+
+  /payments/authorize:
+    post:
+      tags:
+        - Transactions
+      summary: Authorize payment
+      description: Authorize a payment for a ride
+      operationId: authorizePayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeRequest'
+      responses:
+        '200':
+          description: Payment authorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+
+  /payments/capture:
+    post:
+      tags:
+        - Transactions
+      summary: Capture payment
+      description: Capture an authorized payment
+      operationId: capturePayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+      responses:
+        '200':
+          description: Payment captured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+
+  /payments/void:
+    post:
+      tags:
+        - Transactions
+      summary: Void authorization
+      description: Void a payment authorization
+      operationId: voidAuthorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - transactionId
+                - rideId
+              properties:
+                transactionId:
+                  type: string
+                rideId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Authorization voided
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /payments/refund:
+    post:
+      tags:
+        - Transactions
+      summary: Process refund
+      description: Process a payment refund
+      operationId: processRefund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '200':
+          description: Refund processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResult'
+
+  /payments/cancellation-fee:
+    post:
+      tags:
+        - Transactions
+      summary: Charge cancellation fee
+      description: Charge a cancellation fee
+      operationId: chargeCancellationFee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationFeeRequest'
+      responses:
+        '200':
+          description: Fee charged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+
+  /payments/tip:
+    post:
+      tags:
+        - Transactions
+      summary: Process tip
+      description: Process a tip payment
+      operationId: processTip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TipRequest'
+      responses:
+        '200':
+          description: Tip processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+
+  /payments/calculate-earnings:
+    post:
+      tags:
+        - Driver Payments
+      summary: Calculate driver earnings
+      description: Calculate driver earnings for a ride
+      operationId: calculateDriverEarnings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EarningsCalculationRequest'
+      responses:
+        '200':
+          description: Earnings calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarningsBreakdown'
+
+  /payments/transfer:
+    post:
+      tags:
+        - Driver Payments
+      summary: Transfer to driver
+      description: Transfer earnings to driver
+      operationId: transferToDriver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '200':
+          description: Transfer completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResult'
+
+  /payments/users/{userId}/history:
+    get:
+      tags:
+        - Transactions
+      summary: Get payment history
+      description: Get user's payment history
+      operationId: getPaymentHistory
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: History retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentHistoryResponse'
+
+  /webhooks/stripe:
+    post:
+      tags:
+        - Webhooks
+      summary: Stripe webhook
+      description: Handle Stripe webhook events
+      operationId: stripeWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+
+  /webhooks/paystack:
+    post:
+      tags:
+        - Webhooks
+      summary: Paystack webhook
+      description: Handle Paystack webhook events
+      operationId: paystackWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+
+components:
+  schemas:
+    PaymentMethod:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [card, bank_account, mobile_money, wallet]
+        brand:
+          type: string
+        last4:
+          type: string
+        expiryMonth:
+          type: integer
+        expiryYear:
+          type: integer
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    AddPaymentMethodRequest:
+      type: object
+      required:
+        - type
+        - token
+      properties:
+        type:
+          type: string
+          enum: [card, bank_account, mobile_money]
+        token:
+          type: string
+          description: Payment provider token
+        setAsDefault:
+          type: boolean
+          default: false
+
+    WalletBalance:
+      type: object
+      properties:
+        balance:
+          type: number
+        currency:
+          type: string
+        pending:
+          type: number
+        available:
+          type: number
+
+    AuthorizeRequest:
+      type: object
+      required:
+        - userId
+        - rideId
+        - amount
+      properties:
+        userId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        currency:
+          type: string
+          default: NGN
+        paymentMethodId:
+          type: string
+
+    AuthorizationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        transactionId:
+          type: string
+        authorizationCode:
+          type: string
+        amount:
+          type: number
+        expiresAt:
+          type: string
+          format: date-time
+
+    CaptureRequest:
+      type: object
+      required:
+        - transactionId
+        - rideId
+        - amount
+      properties:
+        transactionId:
+          type: string
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        finalFare:
+          type: number
+        tip:
+          type: number
+          default: 0
+
+    PaymentResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        transactionId:
+          type: string
+        amount:
+          type: number
+        status:
+          type: string
+          enum: [completed, pending, failed]
+
+    RefundRequest:
+      type: object
+      required:
+        - transactionId
+        - amount
+        - reason
+      properties:
+        transactionId:
+          type: string
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        reason:
+          type: string
+
+    RefundResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        refundId:
+          type: string
+        amount:
+          type: number
+        status:
+          type: string
+
+    CancellationFeeRequest:
+      type: object
+      required:
+        - userId
+        - rideId
+        - amount
+      properties:
+        userId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+
+    TipRequest:
+      type: object
+      required:
+        - userId
+        - rideId
+        - driverId
+        - amount
+      properties:
+        userId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+
+    EarningsCalculationRequest:
+      type: object
+      required:
+        - rideId
+        - baseFare
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        baseFare:
+          type: number
+        tip:
+          type: number
+          default: 0
+        surgeMultiplier:
+          type: number
+          default: 1.0
+
+    EarningsBreakdown:
+      type: object
+      properties:
+        grossEarnings:
+          type: number
+        platformFee:
+          type: number
+        platformFeePercent:
+          type: number
+        tip:
+          type: number
+        netEarnings:
+          type: number
+
+    TransferRequest:
+      type: object
+      required:
+        - recipientId
+        - rideId
+        - amount
+      properties:
+        recipientId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        breakdown:
+          $ref: '#/components/schemas/EarningsBreakdown'
+
+    TransferResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        transferId:
+          type: string
+        amount:
+          type: number
+        status:
+          type: string
+
+    PaymentHistoryResponse:
+      type: object
+      properties:
+        transactions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+                enum: [payment, refund, tip, cancellation_fee]
+              amount:
+                type: number
+              currency:
+                type: string
+              status:
+                type: string
+              rideId:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer

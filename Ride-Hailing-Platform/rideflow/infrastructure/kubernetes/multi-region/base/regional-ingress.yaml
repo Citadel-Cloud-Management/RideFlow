@@ -1,0 +1,191 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rideflow-regional-ingress
+  namespace: rideflow
+  labels:
+    app: rideflow
+    scope: regional
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "rideflow-affinity"
+    nginx.ingress.kubernetes.io/session-cookie-expires: "172800"
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "172800"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    # Multi-region specific annotations
+    multi-region.rideflow.io/health-check-path: "/health"
+    multi-region.rideflow.io/failover-enabled: "true"
+    # CORS for cross-region requests
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: "true"
+spec:
+  tls:
+    - hosts:
+        - api.rideflow.io
+        - "*.rideflow.io"
+      secretName: rideflow-tls-cert
+  rules:
+    - host: api.rideflow.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: auth-service
+                port:
+                  number: 8081
+          - path: /rides
+            pathType: Prefix
+            backend:
+              service:
+                name: ride-service
+                port:
+                  number: 8082
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: regional-health-check
+                port:
+                  number: 8000
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: rideflow-multi-region-gateway
+  namespace: rideflow
+  labels:
+    app: rideflow
+    scope: multi-region
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*.rideflow.io"
+      tls:
+        httpsRedirect: true
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      tls:
+        mode: SIMPLE
+        credentialName: rideflow-tls-cert
+      hosts:
+        - "*.rideflow.io"
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: rideflow-multi-region-routes
+  namespace: rideflow
+  labels:
+    app: rideflow
+    scope: multi-region
+spec:
+  hosts:
+    - "api.rideflow.io"
+  gateways:
+    - rideflow-multi-region-gateway
+  http:
+    # Health check route (highest priority)
+    - match:
+        - uri:
+            prefix: /health
+      route:
+        - destination:
+            host: regional-health-check
+            port:
+              number: 8000
+      timeout: 5s
+
+    # API Gateway routes
+    - match:
+        - uri:
+            prefix: /api/v1
+      route:
+        - destination:
+            host: api-gateway
+            port:
+              number: 8080
+          weight: 100
+      retries:
+        attempts: 3
+        perTryTimeout: 2s
+        retryOn: 5xx,reset,connect-failure,refused-stream
+      timeout: 30s
+
+    # Auth service routes
+    - match:
+        - uri:
+            prefix: /auth
+      route:
+        - destination:
+            host: auth-service
+            port:
+              number: 8081
+          weight: 100
+      timeout: 15s
+
+    # Ride service routes
+    - match:
+        - uri:
+            prefix: /rides
+      route:
+        - destination:
+            host: ride-service
+            port:
+              number: 8082
+          weight: 100
+      timeout: 30s
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: rideflow-multi-region-lb
+  namespace: rideflow
+  labels:
+    app: rideflow
+    scope: multi-region
+spec:
+  host: "*.rideflow.svc.cluster.local"
+  trafficPolicy:
+    loadBalancer:
+      consistentHash:
+        httpHeaderName: "x-user-id"
+    connectionPool:
+      tcp:
+        maxConnections: 1000
+      http:
+        http1MaxPendingRequests: 100
+        http2MaxRequests: 1000
+        maxRequestsPerConnection: 2
+    outlierDetection:
+      consecutiveErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+      minHealthPercent: 40

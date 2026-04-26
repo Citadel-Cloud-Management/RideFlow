@@ -1,0 +1,345 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# ECS FARGATE DEPLOYMENT WORKFLOW
+# Deploys RideFlow services to AWS ECS using Fargate
+# ═══════════════════════════════════════════════════════════════════════════════
+name: ECS Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      service:
+        description: 'Service to deploy (or "all")'
+        required: true
+        default: 'all'
+        type: string
+      image_tag:
+        description: 'Image tag to deploy'
+        required: true
+        default: 'latest'
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - 'rideflow/backend/services/**'
+      - '.github/workflows/ecs-deploy.yml'
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REGISTRY: 992382449461.dkr.ecr.us-east-1.amazonaws.com
+  ECS_CLUSTER: rideflow-${{ github.event.inputs.environment || 'dev' }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # DETERMINE SERVICES TO DEPLOY
+  # ═══════════════════════════════════════════════════════════════════════════
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.services.outputs.matrix }}
+      environment: ${{ steps.env.outputs.environment }}
+    steps:
+      - name: Determine environment
+        id: env
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "environment=${{ inputs.environment }}" >> $GITHUB_OUTPUT
+          else
+            echo "environment=dev" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine services to deploy
+        id: services
+        run: |
+          SERVICE_INPUT="${{ inputs.service }}"
+
+          if [ "$SERVICE_INPUT" == "all" ] || [ -z "$SERVICE_INPUT" ]; then
+            SERVICES='["user-service","driver-service","payment-service","matching-service","notification-service","maps-service","analytics-service","pricing-service","loyalty-service","pooling-service","subscription-service","ai-service","sustainability-service","safety-service","admin-service","negotiation-service","driver-finance-service","ride-service","audit-service","fraud-service","file-service"]'
+          else
+            SERVICES="[\"$SERVICE_INPUT\"]"
+          fi
+
+          echo "matrix=$SERVICES" >> $GITHUB_OUTPUT
+          echo "Deploying services: $SERVICES"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # DEPLOY SERVICES TO ECS
+  # ═══════════════════════════════════════════════════════════════════════════
+  deploy:
+    needs: setup
+    runs-on: ubuntu-latest
+    environment: ${{ needs.setup.outputs.environment }}
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        service: ${{ fromJson(needs.setup.outputs.services) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get current task definition
+        id: task-def
+        run: |
+          TASK_DEF=$(aws ecs describe-task-definition \
+            --task-definition ${{ matrix.service }}-${{ needs.setup.outputs.environment }} \
+            --query 'taskDefinition' 2>/dev/null || echo "{}")
+
+          if [ "$TASK_DEF" == "{}" ]; then
+            echo "Task definition not found, will create new one"
+            echo "exists=false" >> $GITHUB_OUTPUT
+          else
+            echo "$TASK_DEF" > task-definition.json
+            echo "exists=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine image tag
+        id: image
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            TAG="${{ inputs.image_tag }}"
+          else
+            TAG="${{ github.sha }}"
+          fi
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "Using image tag: $TAG"
+
+      - name: Create/Update task definition
+        id: new-task-def
+        run: |
+          SERVICE="${{ matrix.service }}"
+          ENV="${{ needs.setup.outputs.environment }}"
+          IMAGE="${{ env.ECR_REGISTRY }}/rideflow/$SERVICE:${{ steps.image.outputs.tag }}"
+
+          # Get port from service name
+          case $SERVICE in
+            admin-service) PORT=3001 ;;
+            user-service) PORT=3002 ;;
+            driver-service) PORT=3003 ;;
+            notification-service) PORT=3004 ;;
+            payment-service) PORT=3005 ;;
+            matching-service) PORT=3006 ;;
+            negotiation-service) PORT=3007 ;;
+            driver-finance-service) PORT=3008 ;;
+            maps-service) PORT=3009 ;;
+            analytics-service) PORT=3010 ;;
+            pricing-service) PORT=3011 ;;
+            loyalty-service) PORT=3012 ;;
+            pooling-service) PORT=3013 ;;
+            subscription-service) PORT=3014 ;;
+            ai-service) PORT=3015 ;;
+            sustainability-service) PORT=3016 ;;
+            safety-service) PORT=3017 ;;
+            ride-service) PORT=3018 ;;
+            audit-service) PORT=3020 ;;
+            fraud-service) PORT=3021 ;;
+            file-service) PORT=3022 ;;
+            *) PORT=3000 ;;
+          esac
+
+          # Create task definition JSON
+          cat > new-task-definition.json << EOF
+          {
+            "family": "${SERVICE}-${ENV}",
+            "networkMode": "awsvpc",
+            "requiresCompatibilities": ["FARGATE"],
+            "cpu": "256",
+            "memory": "512",
+            "executionRoleArn": "arn:aws:iam::992382449461:role/rideflow-task-execution-role",
+            "taskRoleArn": "arn:aws:iam::992382449461:role/rideflow-task-role",
+            "containerDefinitions": [
+              {
+                "name": "${SERVICE}",
+                "image": "${IMAGE}",
+                "essential": true,
+                "portMappings": [
+                  {
+                    "containerPort": ${PORT},
+                    "protocol": "tcp"
+                  }
+                ],
+                "environment": [
+                  {"name": "NODE_ENV", "value": "${ENV}"},
+                  {"name": "PORT", "value": "${PORT}"},
+                  {"name": "SERVICE_NAME", "value": "${SERVICE}"}
+                ],
+                "logConfiguration": {
+                  "logDriver": "awslogs",
+                  "options": {
+                    "awslogs-group": "/ecs/${SERVICE}",
+                    "awslogs-region": "${AWS_REGION}",
+                    "awslogs-stream-prefix": "ecs",
+                    "awslogs-create-group": "true"
+                  }
+                },
+                "healthCheck": {
+                  "command": ["CMD-SHELL", "wget -q --spider http://localhost:${PORT}/health || exit 1"],
+                  "interval": 30,
+                  "timeout": 5,
+                  "retries": 3,
+                  "startPeriod": 60
+                }
+              }
+            ]
+          }
+          EOF
+
+          echo "Created task definition for $SERVICE"
+
+      - name: Register task definition
+        id: register
+        run: |
+          TASK_DEF_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://new-task-definition.json \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+
+          echo "arn=$TASK_DEF_ARN" >> $GITHUB_OUTPUT
+          echo "Registered task definition: $TASK_DEF_ARN"
+
+      - name: Check if service exists
+        id: service-check
+        run: |
+          SERVICE_EXISTS=$(aws ecs describe-services \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ matrix.service }} \
+            --query 'services[0].status' \
+            --output text 2>/dev/null || echo "MISSING")
+
+          if [ "$SERVICE_EXISTS" == "ACTIVE" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Update ECS service
+        if: steps.service-check.outputs.exists == 'true'
+        run: |
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ matrix.service }} \
+            --task-definition ${{ steps.register.outputs.arn }} \
+            --force-new-deployment
+
+          echo "Updated service ${{ matrix.service }}"
+
+      - name: Create ECS service
+        if: steps.service-check.outputs.exists == 'false'
+        run: |
+          echo "Service ${{ matrix.service }} does not exist yet."
+          echo "To create, run: terraform apply for the service module"
+          echo "Skipping service creation (managed by Terraform)"
+
+      - name: Wait for deployment stability
+        if: steps.service-check.outputs.exists == 'true'
+        run: |
+          echo "Waiting for service to stabilize..."
+          aws ecs wait services-stable \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ matrix.service }} \
+            --timeout 600 || true
+
+          # Get deployment status
+          STATUS=$(aws ecs describe-services \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ matrix.service }} \
+            --query 'services[0].deployments[0].rolloutState' \
+            --output text)
+
+          echo "Deployment status: $STATUS"
+
+          if [ "$STATUS" == "COMPLETED" ]; then
+            echo "Deployment successful!"
+          elif [ "$STATUS" == "FAILED" ]; then
+            echo "::error::Deployment failed!"
+            exit 1
+          else
+            echo "Deployment in progress: $STATUS"
+          fi
+
+      - name: Output deployment info
+        run: |
+          echo "## Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Service | ${{ matrix.service }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | ${{ needs.setup.outputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Image Tag | ${{ steps.image.outputs.tag }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Task Definition | ${{ steps.register.outputs.arn }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # POST-DEPLOYMENT VERIFICATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  verify:
+    needs: [setup, deploy]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify all services healthy
+        run: |
+          CLUSTER="rideflow-${{ needs.setup.outputs.environment }}"
+
+          echo "## Service Health Check" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Service | Running Tasks | Desired | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|---------------|---------|--------|" >> $GITHUB_STEP_SUMMARY
+
+          SERVICES=$(aws ecs list-services --cluster $CLUSTER --query 'serviceArns[]' --output text 2>/dev/null || echo "")
+
+          if [ -n "$SERVICES" ]; then
+            for SERVICE_ARN in $SERVICES; do
+              SERVICE_NAME=$(echo $SERVICE_ARN | rev | cut -d'/' -f1 | rev)
+
+              INFO=$(aws ecs describe-services \
+                --cluster $CLUSTER \
+                --services $SERVICE_NAME \
+                --query 'services[0].{running:runningCount,desired:desiredCount,status:status}' \
+                --output json 2>/dev/null || echo '{"running":0,"desired":0,"status":"UNKNOWN"}')
+
+              RUNNING=$(echo $INFO | jq -r '.running')
+              DESIRED=$(echo $INFO | jq -r '.desired')
+              STATUS=$(echo $INFO | jq -r '.status')
+
+              if [ "$RUNNING" -eq "$DESIRED" ] && [ "$STATUS" == "ACTIVE" ]; then
+                ICON="✅"
+              else
+                ICON="⚠️"
+              fi
+
+              echo "| $SERVICE_NAME | $RUNNING | $DESIRED | $ICON $STATUS |" >> $GITHUB_STEP_SUMMARY
+            done
+          else
+            echo "No services found in cluster $CLUSTER" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Summary
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "**Deployment completed at:** $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,825 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Maps Service API
+  description: |
+    Multi-provider maps service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Route calculation with multiple providers
+    - ETA estimation
+    - Distance matrix
+    - Geocoding and reverse geocoding
+    - Place search and autocomplete
+    - Traffic information
+    - Provider failover and load balancing
+
+    ## Supported Providers
+    - Google Maps
+    - Mapbox
+    - HERE Maps
+    - OpenStreetMap
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/maps
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/maps
+    description: Staging server
+  - url: http://localhost:3015/api/v1/maps
+    description: Local development
+
+tags:
+  - name: Routing
+    description: Route calculation endpoints
+  - name: Geocoding
+    description: Address lookup endpoints
+  - name: Places
+    description: Place search endpoints
+  - name: Traffic
+    description: Traffic information
+  - name: Admin
+    description: Provider management
+
+paths:
+  /route:
+    post:
+      tags: [Routing]
+      summary: Get route directions
+      operationId: getRoute
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteRequest'
+      responses:
+        '200':
+          description: Route directions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /eta:
+    post:
+      tags: [Routing]
+      summary: Get estimated time of arrival
+      operationId: getETA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ETARequest'
+      responses:
+        '200':
+          description: ETA result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ETAResponse'
+
+  /distance-matrix:
+    post:
+      tags: [Routing]
+      summary: Get distance matrix
+      operationId: getDistanceMatrix
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DistanceMatrixRequest'
+      responses:
+        '200':
+          description: Distance matrix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistanceMatrixResponse'
+
+  /geocode:
+    post:
+      tags: [Geocoding]
+      summary: Forward geocode (address to coordinates)
+      operationId: geocode
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeocodeRequest'
+      responses:
+        '200':
+          description: Geocoding results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeocodeResponse'
+
+  /reverse-geocode:
+    post:
+      tags: [Geocoding]
+      summary: Reverse geocode (coordinates to address)
+      operationId: reverseGeocode
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat:
+                  type: number
+                lng:
+                  type: number
+                provider:
+                  type: string
+                  enum: [google, mapbox, here, osm]
+      responses:
+        '200':
+          description: Reverse geocoding result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReverseGeocodeResponse'
+
+  /places/search:
+    post:
+      tags: [Places]
+      summary: Search for places
+      operationId: searchPlaces
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceSearchRequest'
+      responses:
+        '200':
+          description: Place search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceSearchResponse'
+
+  /places/{id}:
+    get:
+      tags: [Places]
+      summary: Get place details
+      operationId: getPlaceDetails
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: provider
+          in: query
+          schema:
+            type: string
+            enum: [google, mapbox, here, osm]
+      responses:
+        '200':
+          description: Place details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceDetails'
+
+  /autocomplete:
+    post:
+      tags: [Places]
+      summary: Place autocomplete
+      operationId: autocomplete
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutocompleteRequest'
+      responses:
+        '200':
+          description: Autocomplete predictions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutocompleteResponse'
+
+  /traffic:
+    post:
+      tags: [Traffic]
+      summary: Get traffic information
+      operationId: getTraffic
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat:
+                  type: number
+                lng:
+                  type: number
+                radius:
+                  type: number
+                  default: 5
+                  description: Radius in km
+                provider:
+                  type: string
+                  enum: [google, mapbox, here, osm]
+      responses:
+        '200':
+          description: Traffic information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficResponse'
+
+  /providers/status:
+    get:
+      tags: [Admin]
+      summary: Get provider status
+      operationId: getProviderStatus
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Provider status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderStatus'
+
+  /providers/primary:
+    put:
+      tags: [Admin]
+      summary: Set primary provider
+      operationId: setPrimaryProvider
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider:
+                  type: string
+                  enum: [google, mapbox, here, osm]
+      responses:
+        '200':
+          description: Primary provider set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /providers/{provider}/config:
+    put:
+      tags: [Admin]
+      summary: Configure provider
+      operationId: configureProvider
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, mapbox, here, osm]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                weight:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+      responses:
+        '200':
+          description: Provider configured
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+
+    RouteRequest:
+      type: object
+      required: [origin, destination]
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        waypoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        optimizeWaypoints:
+          type: boolean
+          default: false
+        mode:
+          type: string
+          enum: [driving, walking, bicycling, transit]
+          default: driving
+        departureTime:
+          type: string
+          format: date-time
+        avoidTolls:
+          type: boolean
+        avoidHighways:
+          type: boolean
+        alternatives:
+          type: boolean
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    RouteResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              distance:
+                type: object
+                properties:
+                  value:
+                    type: number
+                    description: Distance in meters
+                  text:
+                    type: string
+              duration:
+                type: object
+                properties:
+                  value:
+                    type: number
+                    description: Duration in seconds
+                  text:
+                    type: string
+              durationInTraffic:
+                type: object
+                properties:
+                  value:
+                    type: number
+                  text:
+                    type: string
+              polyline:
+                type: string
+                description: Encoded polyline
+              steps:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    instruction:
+                      type: string
+                    distance:
+                      type: number
+                    duration:
+                      type: number
+                    maneuver:
+                      type: string
+              bounds:
+                type: object
+                properties:
+                  northeast:
+                    $ref: '#/components/schemas/Location'
+                  southwest:
+                    $ref: '#/components/schemas/Location'
+        provider:
+          type: string
+
+    ETARequest:
+      type: object
+      required: [origin, destination]
+      properties:
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        departureTime:
+          type: string
+          format: date-time
+        mode:
+          type: string
+          enum: [driving, walking, bicycling, transit]
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    ETAResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            eta:
+              type: object
+              properties:
+                value:
+                  type: number
+                  description: ETA in seconds
+                text:
+                  type: string
+            distance:
+              type: object
+              properties:
+                value:
+                  type: number
+                  description: Distance in meters
+                text:
+                  type: string
+            trafficCondition:
+              type: string
+              enum: [light, moderate, heavy, severe]
+            departureTime:
+              type: string
+              format: date-time
+            arrivalTime:
+              type: string
+              format: date-time
+
+    DistanceMatrixRequest:
+      type: object
+      required: [origins, destinations]
+      properties:
+        origins:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        destinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        mode:
+          type: string
+          enum: [driving, walking, bicycling, transit]
+        departureTime:
+          type: string
+          format: date-time
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    DistanceMatrixResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            rows:
+              type: array
+              items:
+                type: object
+                properties:
+                  elements:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        status:
+                          type: string
+                        distance:
+                          type: object
+                          properties:
+                            value:
+                              type: number
+                            text:
+                              type: string
+                        duration:
+                          type: object
+                          properties:
+                            value:
+                              type: number
+                            text:
+                              type: string
+
+    GeocodeRequest:
+      type: object
+      properties:
+        address:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        language:
+          type: string
+        region:
+          type: string
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    GeocodeResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              formattedAddress:
+                type: string
+              location:
+                $ref: '#/components/schemas/Location'
+              placeId:
+                type: string
+              types:
+                type: array
+                items:
+                  type: string
+              components:
+                type: object
+                properties:
+                  streetNumber:
+                    type: string
+                  street:
+                    type: string
+                  city:
+                    type: string
+                  state:
+                    type: string
+                  country:
+                    type: string
+                  postalCode:
+                    type: string
+
+    ReverseGeocodeResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            formattedAddress:
+              type: string
+            location:
+              $ref: '#/components/schemas/Location'
+            placeId:
+              type: string
+            components:
+              type: object
+
+    PlaceSearchRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        radius:
+          type: number
+          description: Search radius in meters
+        type:
+          type: string
+        language:
+          type: string
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    PlaceSearchResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaceDetails'
+
+    PlaceDetails:
+      type: object
+      properties:
+        placeId:
+          type: string
+        name:
+          type: string
+        formattedAddress:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        types:
+          type: array
+          items:
+            type: string
+        rating:
+          type: number
+        priceLevel:
+          type: integer
+        openNow:
+          type: boolean
+        phoneNumber:
+          type: string
+        website:
+          type: string
+        photos:
+          type: array
+          items:
+            type: string
+
+    AutocompleteRequest:
+      type: object
+      required: [input]
+      properties:
+        input:
+          type: string
+          minLength: 1
+        location:
+          $ref: '#/components/schemas/Location'
+        radius:
+          type: number
+        sessionToken:
+          type: string
+        types:
+          type: array
+          items:
+            type: string
+        language:
+          type: string
+        provider:
+          type: string
+          enum: [google, mapbox, here, osm]
+
+    AutocompleteResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              placeId:
+                type: string
+              description:
+                type: string
+              mainText:
+                type: string
+              secondaryText:
+                type: string
+              types:
+                type: array
+                items:
+                  type: string
+
+    TrafficResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            location:
+              $ref: '#/components/schemas/Location'
+            overallCondition:
+              type: string
+              enum: [light, moderate, heavy, severe]
+            congestionLevel:
+              type: number
+              minimum: 0
+              maximum: 100
+            incidents:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  type:
+                    type: string
+                  description:
+                    type: string
+                  severity:
+                    type: string
+                  location:
+                    $ref: '#/components/schemas/Location'
+
+    ProviderStatus:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            providers:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  enabled:
+                    type: boolean
+                  primary:
+                    type: boolean
+                  weight:
+                    type: number
+                  status:
+                    type: string
+                    enum: [healthy, degraded, down]
+                  latencyMs:
+                    type: number
+                  requestsToday:
+                    type: integer
+                  errorsToday:
+                    type: integer
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

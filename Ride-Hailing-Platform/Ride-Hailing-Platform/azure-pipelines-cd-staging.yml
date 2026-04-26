@@ -1,0 +1,111 @@
+# Staging Deployment Pipeline (AWS)
+# RideFlow Platform - Staging Environment
+# Migrated from Azure to AWS (EKS/ECR)
+
+name: Deploy-Staging-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger: none
+
+pr: none
+
+resources:
+  pipelines:
+    - pipeline: buildPipeline
+      source: 'RideHailing-CI'
+      trigger:
+        branches:
+          include:
+            - staging
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: RideHailing-Shared
+  - group: RideHailing-Staging
+  - name: ENVIRONMENT
+    value: 'staging'
+  - name: EKS_CLUSTER
+    value: 'rideflow-staging-eks'
+  - name: AWS_REGION
+    value: '$(AWS_REGION)'
+  - name: ECR_REGISTRY
+    value: '$(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com/rideflow'
+
+stages:
+  - stage: PreDeployment
+    displayName: 'Pre-Deployment Checks'
+    jobs:
+      - job: ValidateEnvironment
+        displayName: 'Validate Staging Environment'
+        steps:
+          - script: |
+              echo "Validating staging environment..."
+              echo "Environment: $(ENVIRONMENT)"
+              echo "EKS Cluster: $(EKS_CLUSTER)"
+              echo "AWS Region: $(AWS_REGION)"
+            displayName: 'Environment Validation'
+
+  - stage: DeployStaging
+    displayName: 'Deploy to Staging'
+    dependsOn: PreDeployment
+    jobs:
+      - deployment: DeployEKS
+        displayName: 'Deploy to EKS Staging'
+        environment: 'RideHailing-Staging'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: buildPipeline
+                  displayName: 'Download Artifacts'
+
+                - script: |
+                    echo "Configuring AWS CLI and kubectl..."
+                    aws eks update-kubeconfig --region $(AWS_REGION) --name $(EKS_CLUSTER)
+                  displayName: 'Configure kubectl for EKS'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+                - script: |
+                    echo "Deploying to staging environment..."
+                    kubectl apply -f infrastructure/kubernetes/overlays/staging/ -n rideflow-staging
+                  displayName: 'Deploy Application to EKS'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+                - script: |
+                    echo "Verifying deployment to staging..."
+                    kubectl get pods -n rideflow-staging
+                    kubectl get services -n rideflow-staging
+                  displayName: 'Verify Deployment'
+                  env:
+                    AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+                    AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+
+  - stage: SmokeTests
+    displayName: 'Smoke Tests'
+    dependsOn: DeployStaging
+    jobs:
+      - job: RunSmokeTests
+        displayName: 'Run Smoke Tests'
+        steps:
+          - script: |
+              echo "Running smoke tests against staging..."
+              echo "Health check placeholder"
+              echo "Smoke tests will be implemented with application services"
+            displayName: 'Run Smoke Tests'
+
+  - stage: Notification
+    displayName: 'Notify Team'
+    dependsOn: SmokeTests
+    condition: succeeded()
+    jobs:
+      - job: NotifySuccess
+        steps:
+          - script: |
+              echo "Staging deployment successful!"
+              echo "Notification will be sent to team"
+            displayName: 'Send Notification'

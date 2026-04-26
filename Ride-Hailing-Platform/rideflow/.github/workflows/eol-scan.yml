@@ -1,0 +1,236 @@
+# ===========================================
+# EOL/Deprecation Scanning Workflow
+# Monitors AWS service deprecations and EOL
+# ===========================================
+
+name: EOL Resource Scan
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # Daily at 6 AM UTC
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+env:
+  AWS_REGION: 'us-east-1'
+
+jobs:
+  scan-eol-resources:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [dev, staging, prod]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[format('AWS_{0}_ROLE_ARN', matrix.environment)] }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Scan Lambda Runtimes
+        id: lambda-scan
+        run: |
+          echo "Scanning Lambda functions for deprecated runtimes..."
+
+          # EOL Runtimes (as of 2024)
+          DEPRECATED_RUNTIMES="python3.8|python3.9|nodejs16.x|nodejs18.x|dotnet6"
+
+          DEPRECATED_FUNCTIONS=$(aws lambda list-functions \
+            --query "Functions[?Runtime!=null && contains('$DEPRECATED_RUNTIMES', Runtime)].[FunctionName,Runtime]" \
+            --output text)
+
+          if [ -n "$DEPRECATED_FUNCTIONS" ]; then
+            echo "deprecated_lambdas<<EOF" >> $GITHUB_OUTPUT
+            echo "$DEPRECATED_FUNCTIONS" >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+            echo "has_deprecated_lambdas=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_deprecated_lambdas=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Scan EKS Versions
+        id: eks-scan
+        run: |
+          echo "Scanning EKS clusters for outdated versions..."
+
+          # Get current EKS version info
+          CLUSTERS=$(aws eks list-clusters --query 'clusters' --output text)
+
+          for cluster in $CLUSTERS; do
+            VERSION=$(aws eks describe-cluster --name $cluster --query 'cluster.version' --output text)
+
+            # EKS versions older than 1.27 are EOL or approaching EOL
+            if [[ "$VERSION" < "1.27" ]]; then
+              echo "cluster=$cluster" >> $GITHUB_OUTPUT
+              echo "version=$VERSION" >> $GITHUB_OUTPUT
+              echo "outdated_eks=true" >> $GITHUB_OUTPUT
+            fi
+          done
+
+      - name: Scan RDS Versions
+        id: rds-scan
+        run: |
+          echo "Scanning RDS instances for outdated versions..."
+
+          # PostgreSQL versions approaching EOL
+          aws rds describe-db-instances \
+            --query "DBInstances[?Engine=='postgres'].[DBInstanceIdentifier,EngineVersion]" \
+            --output table
+
+      - name: Scan AMI Deprecations
+        id: ami-scan
+        run: |
+          echo "Scanning for deprecated AMIs..."
+
+          # Find instances using deprecated AMIs
+          aws ec2 describe-instances \
+            --query "Reservations[].Instances[].[InstanceId,ImageId,Tags[?Key=='Name'].Value|[0]]" \
+            --output table
+
+      - name: Check for Deprecated Services
+        id: service-scan
+        run: |
+          echo "Checking for usage of deprecated AWS services..."
+
+          # Known deprecated services
+          DEPRECATED_SERVICES=(
+            "finspace"
+            "lookoutequipment"
+            "proton"
+            "panorama"
+            "iq"
+          )
+
+          for service in "${DEPRECATED_SERVICES[@]}"; do
+            # This is a simplified check - actual implementation would vary by service
+            echo "Checking $service usage..."
+          done
+
+      - name: Generate EOL Report
+        id: report
+        run: |
+          cat << 'EOF' > eol-report.md
+          # EOL Resource Scan Report
+
+          **Environment:** ${{ matrix.environment }}
+          **Scan Date:** $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          ## Lambda Runtimes
+          ${{ steps.lambda-scan.outputs.deprecated_lambdas || 'No deprecated runtimes found' }}
+
+          ## EKS Clusters
+          ${{ steps.eks-scan.outputs.outdated_eks && 'Outdated cluster found' || 'All clusters up to date' }}
+
+          ## Recommendations
+          - Upgrade Python 3.8/3.9 Lambdas to Python 3.12
+          - Upgrade Node.js 18.x Lambdas to Node.js 20.x
+          - Keep EKS clusters on n-2 version policy
+          - Review RDS for upcoming PostgreSQL EOL dates
+          EOF
+
+          cat eol-report.md
+
+      - name: Create Issue for Deprecations
+        if: steps.lambda-scan.outputs.has_deprecated_lambdas == 'true' || steps.eks-scan.outputs.outdated_eks == 'true'
+        uses: peter-evans/create-issue-from-file@v5
+        with:
+          title: "[EOL] Deprecated resources found in ${{ matrix.environment }}"
+          content-filepath: eol-report.md
+          labels: |
+            eol
+            security
+            ${{ matrix.environment }}
+
+  # ===========================================
+  # AWS SERVICE DEPRECATION CHECK
+  # ===========================================
+  check-aws-announcements:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check AWS What's New Feed
+        run: |
+          echo "Checking AWS announcements for deprecation notices..."
+
+          # This would typically parse AWS announcements or use AWS Health API
+          # For now, we document known EOL dates
+
+          cat << 'EOF'
+          ## Known AWS EOL Dates (as of scan date)
+
+          | Service/Resource | EOL Date | Action Required |
+          |------------------|----------|-----------------|
+          | Lambda Node.js 18 | Sep 2025 | Upgrade to 20.x |
+          | Lambda Python 3.9 | Dec 2025 | Upgrade to 3.12 |
+          | EKS 1.27 | Feb 2025 | Upgrade to 1.29+ |
+          | RDS PostgreSQL 13 | Nov 2025 | Upgrade to 15+ |
+
+          ## Recent Deprecation Announcements
+          - Amazon FinSpace: EOL Oct 7, 2026
+          - Amazon Lookout for Equipment: EOL Oct 7, 2026
+          - AWS Proton: EOL Oct 7, 2026
+          - AWS Panorama: EOL May 31, 2026
+          - AWS IQ: EOL May 28, 2026
+          EOF
+
+  # ===========================================
+  # DEPENDENCY SCANNING
+  # ===========================================
+  scan-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Check for outdated dependencies
+        run: |
+          pnpm install --frozen-lockfile
+
+          echo "## Outdated Dependencies Report" > dependency-report.md
+          echo "" >> dependency-report.md
+
+          pnpm outdated --format json > outdated.json || true
+
+          if [ -s outdated.json ]; then
+            echo "Found outdated dependencies - review for security updates"
+            cat outdated.json | jq -r 'to_entries[] | "- \(.key): \(.value.current) -> \(.value.latest)"' >> dependency-report.md
+          else
+            echo "All dependencies are up to date" >> dependency-report.md
+          fi
+
+      - name: Security Audit
+        run: |
+          pnpm audit --json > audit.json || true
+
+          if [ -s audit.json ]; then
+            VULNS=$(cat audit.json | jq '.metadata.vulnerabilities | add // 0')
+            if [ "$VULNS" -gt 0 ]; then
+              echo "Found $VULNS vulnerabilities"
+              cat audit.json | jq '.advisories'
+            fi
+          fi
+
+      - name: Upload Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: eol-dependency-reports
+          path: |
+            dependency-report.md
+            audit.json
+            outdated.json
+          retention-days: 30

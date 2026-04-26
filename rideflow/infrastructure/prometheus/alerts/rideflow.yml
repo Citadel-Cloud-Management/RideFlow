@@ -1,0 +1,241 @@
+groups:
+  - name: rideflow_business_metrics
+    interval: 30s
+    rules:
+      # High ride cancellation rate
+      - alert: HighRideCancellationRate
+        expr: |
+          (
+            rate(rideflow_rides_cancelled[5m]) /
+            (rate(rideflow_rides_created[5m]) + rate(rideflow_rides_cancelled[5m]))
+          ) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+          component: ride-service
+        annotations:
+          summary: "High ride cancellation rate detected"
+          description: "Ride cancellation rate is {{ $value | humanizePercentage }} over the last 5 minutes"
+
+      # Low driver availability
+      - alert: LowDriverAvailability
+        expr: rideflow_drivers_active < 10
+        for: 5m
+        labels:
+          severity: critical
+          component: matching-service
+        annotations:
+          summary: "Low number of active drivers"
+          description: "Only {{ $value }} drivers are currently active"
+
+      # Slow driver matching
+      - alert: SlowDriverMatching
+        expr: |
+          histogram_quantile(0.95,
+            rate(rideflow_matching_duration_bucket[5m])
+          ) > 30000
+        for: 10m
+        labels:
+          severity: warning
+          component: matching-service
+        annotations:
+          summary: "Driver matching is taking too long"
+          description: "95th percentile matching time is {{ $value | humanizeDuration }}"
+
+      # High matching failure rate
+      - alert: HighMatchingFailureRate
+        expr: |
+          (
+            rate(rideflow_matching_failures[5m]) /
+            rate(rideflow_matching_duration_count[5m])
+          ) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          component: matching-service
+        annotations:
+          summary: "High driver matching failure rate"
+          description: "Matching failure rate is {{ $value | humanizePercentage }}"
+
+  - name: rideflow_payment_alerts
+    interval: 30s
+    rules:
+      # High payment failure rate
+      - alert: HighPaymentFailureRate
+        expr: |
+          (
+            rate(rideflow_payment_failures[5m]) /
+            (rate(rideflow_payment_amount_count[5m]) + rate(rideflow_payment_failures[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          component: payment-service
+        annotations:
+          summary: "High payment failure rate detected"
+          description: "Payment failure rate is {{ $value | humanizePercentage }}"
+
+      # Payment provider down
+      - alert: PaymentProviderDown
+        expr: |
+          sum by (provider) (
+            rate(rideflow_payment_failures{error_type="provider_error"}[5m])
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: critical
+          component: payment-service
+        annotations:
+          summary: "Payment provider {{ $labels.provider }} appears to be down"
+          description: "Multiple payment failures for provider {{ $labels.provider }}"
+
+  - name: rideflow_performance_alerts
+    interval: 30s
+    rules:
+      # High API response time
+      - alert: HighApiResponseTime
+        expr: |
+          histogram_quantile(0.95,
+            sum by (service, route, le) (
+              rate(rideflow_http_request_duration_bucket[5m])
+            )
+          ) > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API response time for {{ $labels.service }}"
+          description: "95th percentile response time for {{ $labels.route }} is {{ $value }}ms"
+
+      # High error rate
+      - alert: HighErrorRate
+        expr: |
+          sum by (service) (
+            rate(rideflow_errors_total{error_type="server"}[5m])
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate in {{ $labels.service }}"
+          description: "{{ $labels.service }} is experiencing {{ $value }} errors per second"
+
+      # Low cache hit ratio
+      - alert: LowCacheHitRatio
+        expr: |
+          (
+            sum(rate(rideflow_cache_hits[5m])) /
+            (sum(rate(rideflow_cache_hits[5m])) + sum(rate(rideflow_cache_misses[5m])))
+          ) < 0.5
+        for: 15m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "Cache hit ratio is below 50%"
+          description: "Current cache hit ratio is {{ $value | humanizePercentage }}"
+
+      # Slow database queries
+      - alert: SlowDatabaseQueries
+        expr: |
+          histogram_quantile(0.99,
+            sum by (table, query_type, le) (
+              rate(rideflow_db_query_duration_bucket[5m])
+            )
+          ) > 500
+        for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "Slow database queries detected"
+          description: "99th percentile query time for {{ $labels.table }} ({{ $labels.query_type }}) is {{ $value }}ms"
+
+      # High external API latency
+      - alert: HighExternalApiLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (api, endpoint, le) (
+              rate(rideflow_external_api_duration_bucket[5m])
+            )
+          ) > 2000
+        for: 10m
+        labels:
+          severity: warning
+          component: external-api
+        annotations:
+          summary: "High latency for external API {{ $labels.api }}"
+          description: "95th percentile latency for {{ $labels.api }}{{ $labels.endpoint }} is {{ $value }}ms"
+
+  - name: rideflow_authentication_alerts
+    interval: 30s
+    rules:
+      # High authentication failure rate
+      - alert: HighAuthFailureRate
+        expr: |
+          rate(rideflow_auth_failures[5m]) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: auth-service
+        annotations:
+          summary: "High authentication failure rate"
+          description: "{{ $value }} authentication failures per second"
+
+      # Possible brute force attack
+      - alert: PossibleBruteForceAttack
+        expr: |
+          rate(rideflow_auth_failures[1m]) > 10
+        for: 2m
+        labels:
+          severity: critical
+          component: auth-service
+        annotations:
+          summary: "Possible brute force attack detected"
+          description: "{{ $value }} authentication failures per second in the last minute"
+
+  - name: rideflow_system_alerts
+    interval: 30s
+    rules:
+      # Service down
+      - alert: ServiceDown
+        expr: up{job=~"rideflow-.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "{{ $labels.instance }} has been down for more than 1 minute"
+
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value }}%"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value }}%"
+
+      # Disk space running low
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes / node_filesystem_size_bytes) * 100 < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk space is running low on {{ $labels.instance }}"
+          description: "Only {{ $value }}% disk space remaining on {{ $labels.mountpoint }}"

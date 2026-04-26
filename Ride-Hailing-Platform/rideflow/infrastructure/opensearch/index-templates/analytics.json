@@ -1,0 +1,79 @@
+{
+  "index_patterns": ["analytics-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "10s",
+      "index.mapping.total_fields.limit": 500,
+      "index.translog.durability": "async",
+      "index.translog.sync_interval": "30s"
+    },
+    "mappings": {
+      "properties": {
+        "eventId": {
+          "type": "keyword"
+        },
+        "tenantId": {
+          "type": "keyword"
+        },
+        "eventType": {
+          "type": "keyword"
+        },
+        "eventCategory": {
+          "type": "keyword"
+        },
+        "userId": {
+          "type": "keyword"
+        },
+        "sessionId": {
+          "type": "keyword"
+        },
+        "source": {
+          "type": "keyword"
+        },
+        "metadata": {
+          "type": "object",
+          "dynamic": true
+        },
+        "numericValue": {
+          "type": "float"
+        },
+        "stringValue": {
+          "type": "keyword"
+        },
+        "location": {
+          "type": "geo_point"
+        },
+        "userAgent": {
+          "type": "text",
+          "fields": {
+            "keyword": {
+              "type": "keyword",
+              "ignore_above": 512
+            }
+          }
+        },
+        "ipAddress": {
+          "type": "ip"
+        },
+        "duration": {
+          "type": "integer"
+        },
+        "timestamp": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "processedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "Index template for analytics events — higher shard count for write throughput",
+    "version": "1.0.0"
+  }
+}

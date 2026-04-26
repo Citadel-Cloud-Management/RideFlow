@@ -1,0 +1,119 @@
+# ===========================================
+# RideFlow Distributed Tracing Infrastructure
+# OpenTelemetry + Jaeger Configuration
+# ===========================================
+#
+# Usage:
+#   docker-compose -f docker-compose.yml -f docker-compose.tracing.yml up -d
+#
+# Access Jaeger UI: http://localhost:16686
+# ===========================================
+
+version: '3.8'
+
+services:
+  # ===========================================
+  # JAEGER - All-in-One Distributed Tracing
+  # ===========================================
+  jaeger:
+    image: jaegertracing/all-in-one:1.52
+    container_name: rideflow-jaeger
+    restart: unless-stopped
+    environment:
+      # Collector configuration
+      - COLLECTOR_OTLP_ENABLED=true
+      - COLLECTOR_ZIPKIN_HOST_PORT=:9411
+      # Sampling configuration
+      - SAMPLING_STRATEGIES_FILE=/etc/jaeger/sampling_strategies.json
+      # Storage configuration (in-memory for development)
+      - SPAN_STORAGE_TYPE=memory
+      - MEMORY_MAX_TRACES=100000
+      # Query service configuration
+      - QUERY_BASE_PATH=/jaeger
+      # Metrics configuration
+      - METRICS_STORAGE_TYPE=prometheus
+    ports:
+      # Jaeger UI - Main web interface for viewing traces
+      - "16686:16686"
+      # OTLP gRPC receiver - for OpenTelemetry SDK
+      - "4317:4317"
+      # OTLP HTTP receiver - alternative to gRPC
+      - "4318:4318"
+      # Jaeger thrift compact (legacy, optional)
+      - "6831:6831/udp"
+      # Jaeger thrift binary (legacy, optional)
+      - "6832:6832/udp"
+      # Zipkin compatible endpoint
+      - "9411:9411"
+      # Admin port for health checks
+      - "14269:14269"
+    volumes:
+      - ./jaeger/sampling_strategies.json:/etc/jaeger/sampling_strategies.json:ro
+    networks:
+      - monitoring
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:14269/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+
+  # ===========================================
+  # OpenTelemetry Collector (Optional - for production)
+  # Provides advanced routing, sampling, and processing
+  # ===========================================
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.91.0
+    container_name: rideflow-otel-collector
+    restart: unless-stopped
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      # OTLP gRPC receiver
+      - "4320:4317"
+      # OTLP HTTP receiver
+      - "4321:4318"
+      # Prometheus metrics exporter
+      - "8889:8889"
+      # Health check extension
+      - "13133:13133"
+      # zPages extension (debugging)
+      - "55679:55679"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    networks:
+      - monitoring
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:13133/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    profiles:
+      - production
+
+# ===========================================
+# NETWORKS
+# ===========================================
+networks:
+  monitoring:
+    external: true
+    name: rideflow-monitoring
+  backend:
+    external: true
+    name: rideflow-backend

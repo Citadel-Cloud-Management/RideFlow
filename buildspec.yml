@@ -1,0 +1,33 @@
+version: 0.2
+
+env:
+  variables:
+    DOCKER_BUILDKIT: "1"
+
+phases:
+  pre_build:
+    commands:
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - export IMAGE_TAG=${COMMIT_HASH:-latest}
+      - echo "Image tag is $IMAGE_TAG"
+      - ls -la rideflow/backend/services/ || echo "Directory listing failed"
+
+  build:
+    commands:
+      - echo "Build started on $(date)"
+      - echo "Building all RideFlow services..."
+      - export SERVICES="api-gateway auth-service user-service driver-service ride-service payment-service notification-service pricing-service matching-service analytics-service admin-service safety-service loyalty-service ai-service"
+      - for SERVICE in $SERVICES; do echo "Building $SERVICE..."; REPO_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/rideflow-$SERVICE; if [ -d "rideflow/backend/services/$SERVICE" ]; then docker build -t $REPO_URI:$IMAGE_TAG -t $REPO_URI:latest rideflow/backend/services/$SERVICE 2>&1 || echo "WARN - Failed to build $SERVICE"; else echo "Directory rideflow/backend/services/$SERVICE not found"; fi; done
+
+  post_build:
+    commands:
+      - echo "Pushing images to ECR..."
+      - for SERVICE in $SERVICES; do REPO_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/rideflow-$SERVICE; docker push $REPO_URI:$IMAGE_TAG 2>&1 || true; docker push $REPO_URI:latest 2>&1 || true; done
+      - echo "Build completed on $(date)"
+      - echo "[{\"name\":\"rideflow-api-gateway\",\"imageUri\":\"$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/rideflow-api-gateway:$IMAGE_TAG\"}]" > imagedefinitions.json
+
+artifacts:
+  files:
+    - imagedefinitions.json

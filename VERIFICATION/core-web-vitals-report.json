@@ -1,0 +1,262 @@
+{
+  "report": "Core Web Vitals Analysis Report",
+  "generated": "2026-01-05",
+  "platform": "RideFlow Ride-Hailing Platform",
+  "verdict": "NOT_CONVERGED",
+  "summary": {
+    "overallScore": 62,
+    "criticalIssuesCount": 8,
+    "warningsCount": 12,
+    "passedCount": 15
+  },
+  "metrics": {
+    "CLS": {
+      "target": "<0.1",
+      "status": "AT_RISK",
+      "score": 65,
+      "issues": [
+        {
+          "severity": "HIGH",
+          "location": "apps/web-app/admin/index.html",
+          "description": "Google Fonts loaded via external link without font-display strategy at preload level",
+          "impact": "Font swap causes layout shift when Inter font loads",
+          "recommendation": "Use font-display: swap and preload critical font weights"
+        },
+        {
+          "severity": "MEDIUM",
+          "location": "apps/web-app/*/src/App.tsx",
+          "description": "No skeleton loaders implemented for async data loading",
+          "impact": "Content reflows when data loads, causing CLS",
+          "recommendation": "Implement skeleton loaders for DashboardPage, UsersPage, DriversPage"
+        },
+        {
+          "severity": "MEDIUM",
+          "location": "apps/mobile-app/mobile/src/screens/rider/HomeScreen.tsx",
+          "description": "Dynamic content sections without reserved space",
+          "impact": "Layout shifts when promos, rides, and saved places load",
+          "recommendation": "Reserve space with min-height or skeleton placeholders"
+        },
+        {
+          "severity": "LOW",
+          "location": "apps/web-app/admin/src/pages/DashboardPage.tsx",
+          "description": "Charts render without placeholder dimensions",
+          "impact": "Chart container expands on render",
+          "recommendation": "Set explicit height on chart containers before data loads"
+        }
+      ],
+      "evidence": {
+        "fontLoading": "External Google Fonts link without preconnect optimization",
+        "asyncContent": "Multiple components show loading spinners instead of skeleton loaders",
+        "dynamicLists": "ScrollView components with dynamic content lack reserved heights"
+      }
+    },
+    "LCP": {
+      "target": "<2.5s",
+      "status": "NEEDS_IMPROVEMENT",
+      "score": 58,
+      "issues": [
+        {
+          "severity": "HIGH",
+          "location": "apps/web-app/*/vite.config.ts",
+          "description": "No code splitting configuration for route-based lazy loading",
+          "impact": "Single bundle loaded for all routes, increasing initial load time",
+          "recommendation": "Implement React.lazy() for route components and configure Vite manualChunks"
+        },
+        {
+          "severity": "HIGH",
+          "location": "apps/web-app/admin/src/App.tsx",
+          "description": "All page components imported synchronously",
+          "impact": "Entire application bundle must load before first render",
+          "recommendation": "Use React.lazy() with Suspense for page-level code splitting"
+        },
+        {
+          "severity": "MEDIUM",
+          "location": "apps/web-app/admin/package.json",
+          "description": "chart.js library loaded synchronously",
+          "impact": "Large charting library blocks initial render",
+          "recommendation": "Dynamic import chart.js only on DashboardPage"
+        },
+        {
+          "severity": "MEDIUM",
+          "location": "apps/web-app/*/index.html",
+          "description": "No critical CSS inlining configured",
+          "impact": "External CSS blocks rendering",
+          "recommendation": "Configure Vite to inline critical CSS or use critical CSS extraction"
+        }
+      ],
+      "evidence": {
+        "bundleSize": "Single bundle without code splitting detected",
+        "dependencies": "Heavy dependencies (chart.js, react-chartjs-2) loaded globally",
+        "cssLoading": "Tailwind CSS loaded as external stylesheet"
+      }
+    },
+    "FID": {
+      "target": "<100ms",
+      "status": "GOOD",
+      "score": 78,
+      "issues": [
+        {
+          "severity": "LOW",
+          "location": "apps/mobile-app/mobile/src/screens/driver/DriverHomeScreen.tsx",
+          "description": "Multiple useEffect hooks run on mount",
+          "impact": "Initial interaction may be delayed while effects execute",
+          "recommendation": "Consider deferring non-critical effects"
+        },
+        {
+          "severity": "LOW",
+          "location": "apps/web-app/admin/src/pages/DashboardPage.tsx",
+          "description": "ChartJS registration happens on component mount",
+          "impact": "First interaction with charts may have slight delay",
+          "recommendation": "Register ChartJS components at app initialization"
+        }
+      ],
+      "evidence": {
+        "eventHandlers": "Event handlers are lightweight and don't block main thread",
+        "animations": "useNativeDriver: true used in React Native animations (good practice)",
+        "stateUpdates": "Zustand store provides efficient state management"
+      }
+    },
+    "INP": {
+      "target": "<200ms",
+      "status": "GOOD",
+      "score": 75,
+      "issues": [
+        {
+          "severity": "LOW",
+          "location": "apps/mobile-app/mobile/src/screens/rider/HomeScreen.tsx",
+          "description": "fetchHomeData makes 3 parallel API calls",
+          "impact": "UI may feel sluggish during refresh",
+          "recommendation": "Show optimistic UI or stale-while-revalidate pattern"
+        }
+      ],
+      "evidence": {
+        "asyncHandlers": "API calls properly use async/await without blocking UI",
+        "reactQuery": "TanStack Query configured with staleTime and caching",
+        "nativeAnimations": "React Native animations use native driver"
+      }
+    }
+  },
+  "webApps": {
+    "admin": {
+      "status": "NEEDS_IMPROVEMENT",
+      "issues": [
+        "No lazy loading for route components",
+        "Chart.js loaded synchronously in main bundle",
+        "No skeleton loaders for data tables",
+        "Font loading causes FOUT"
+      ],
+      "positives": [
+        "Uses Vite for fast HMR and builds",
+        "TanStack Query with proper caching",
+        "Tailwind CSS with JIT compilation",
+        "Responsive design implemented"
+      ]
+    },
+    "rider": {
+      "status": "NEEDS_IMPROVEMENT",
+      "issues": [
+        "No lazy loading for route components",
+        "No skeleton loaders implemented",
+        "Map component loaded synchronously"
+      ],
+      "positives": [
+        "Lightweight page structure",
+        "TanStack Query for data fetching",
+        "Proper loading states"
+      ]
+    },
+    "driver": {
+      "status": "NEEDS_IMPROVEMENT",
+      "issues": [
+        "No lazy loading implemented",
+        "No skeleton loaders for stats cards"
+      ],
+      "positives": [
+        "Simple component structure",
+        "Proper transition animations"
+      ]
+    }
+  },
+  "mobileApp": {
+    "status": "GOOD",
+    "issues": [
+      "No image optimization patterns (missing FastImage)",
+      "Large ScrollView lists without virtualization in some screens",
+      "Avatar component lacks image caching"
+    ],
+    "positives": [
+      "useNativeDriver: true for all animations (60fps capable)",
+      "Proper LoadingSpinner component available",
+      "react-native-reanimated for performant animations",
+      "Zustand for efficient state management",
+      "Socket.io properly managed with cleanup",
+      "RefreshControl implemented on ScrollViews",
+      "Proper use of useCallback for memoization"
+    ]
+  },
+  "recommendations": {
+    "critical": [
+      {
+        "priority": 1,
+        "action": "Implement React.lazy() code splitting for all route components",
+        "impact": "30-50% reduction in initial bundle size",
+        "effort": "Medium"
+      },
+      {
+        "priority": 2,
+        "action": "Add skeleton loaders for data-driven components",
+        "impact": "Eliminate layout shifts (CLS < 0.1)",
+        "effort": "Medium"
+      },
+      {
+        "priority": 3,
+        "action": "Configure font preloading with font-display: swap",
+        "impact": "Eliminate FOUT/FOIT issues",
+        "effort": "Low"
+      }
+    ],
+    "important": [
+      {
+        "priority": 4,
+        "action": "Dynamic import chart.js and heavy libraries",
+        "impact": "Faster initial page load",
+        "effort": "Low"
+      },
+      {
+        "priority": 5,
+        "action": "Add Vite build optimization with manualChunks",
+        "impact": "Better cache utilization",
+        "effort": "Medium"
+      }
+    ],
+    "optional": [
+      {
+        "priority": 6,
+        "action": "Implement service worker for offline support",
+        "impact": "Improved perceived performance",
+        "effort": "High"
+      },
+      {
+        "priority": 7,
+        "action": "Add image lazy loading with blur placeholder",
+        "impact": "Better perceived loading",
+        "effort": "Medium"
+      }
+    ]
+  },
+  "testCoverage": {
+    "e2eTests": {
+      "available": true,
+      "framework": "Playwright",
+      "projects": ["rider-chromium", "rider-firefox", "rider-webkit", "driver-chromium", "admin-chromium"],
+      "performanceTests": false,
+      "note": "E2E tests exist but do not include Core Web Vitals measurements"
+    },
+    "loadTests": {
+      "available": false,
+      "directory": "tests/load",
+      "status": "Empty directory with only .gitkeep",
+      "note": "Load testing infrastructure not implemented"
+    }
+  }
+}

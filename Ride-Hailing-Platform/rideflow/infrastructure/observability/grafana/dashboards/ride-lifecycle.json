@@ -1,0 +1,357 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "rideflow-ride-lifecycle",
+    "title": "RideFlow — Ride Lifecycle Operations",
+    "description": "Real-time ride operations: request/accept/complete rates, matching time, ETA accuracy, driver utilization, and surge zones",
+    "tags": ["rideflow", "rides", "operations"],
+    "timezone": "browser",
+    "schemaVersion": 39,
+    "version": 1,
+    "refresh": "15s",
+    "time": { "from": "now-1h", "to": "now" },
+    "templating": {
+      "list": [
+        {
+          "name": "namespace",
+          "type": "query",
+          "datasource": { "uid": "prometheus" },
+          "query": "label_values(rideflow_rides_total, namespace)",
+          "current": { "text": "production", "value": "production" },
+          "refresh": 2
+        },
+        {
+          "name": "ride_type",
+          "type": "query",
+          "datasource": { "uid": "prometheus" },
+          "query": "label_values(rideflow_rides_total{namespace=\"$namespace\"}, ride_type)",
+          "current": { "text": "All", "value": "$__all" },
+          "includeAll": true,
+          "multi": true,
+          "refresh": 2
+        }
+      ]
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Rides Requested / min",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"requested\", ride_type=~\"$ride_type\"}[5m])) * 60",
+            "legendFormat": "req/min"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none", "decimals": 1 } }
+      },
+      {
+        "id": 2,
+        "title": "Rides Accepted / min",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"accepted\", ride_type=~\"$ride_type\"}[5m])) * 60",
+            "legendFormat": "acc/min"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none", "decimals": 1 } }
+      },
+      {
+        "id": 3,
+        "title": "Rides Completed / min",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"completed\", ride_type=~\"$ride_type\"}[5m])) * 60",
+            "legendFormat": "done/min"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none", "decimals": 1, "color": { "fixedColor": "green", "mode": "fixed" } } }
+      },
+      {
+        "id": 4,
+        "title": "Rides Cancelled / min",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"cancelled\", ride_type=~\"$ride_type\"}[5m])) * 60",
+            "legendFormat": "cancel/min"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none", "decimals": 1, "color": { "fixedColor": "red", "mode": "fixed" } } }
+      },
+      {
+        "id": 5,
+        "title": "Cancellation Rate",
+        "type": "gauge",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+        "targets": [
+          {
+            "expr": "(sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"cancelled\"}[5m])) / sum(rate(rideflow_rides_total{namespace=\"$namespace\", status=\"requested\"}[5m]))) * 100",
+            "legendFormat": "cancel %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 30,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 10 },
+                { "color": "red", "value": 20 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 6,
+        "title": "Rides In Progress",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_rides_in_progress{namespace=\"$namespace\"})",
+            "legendFormat": "in progress"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none" } }
+      },
+      {
+        "id": 10,
+        "title": "Ride Status Flow Over Time",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_rides_total{namespace=\"$namespace\", ride_type=~\"$ride_type\"}[5m])) by (status) * 60",
+            "legendFormat": "{{ status }}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": { "unit": "none", "custom": { "fillOpacity": 15, "stacking": { "mode": "normal" } } },
+          "overrides": [
+            { "matcher": { "id": "byName", "options": "requested" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] },
+            { "matcher": { "id": "byName", "options": "accepted" }, "properties": [{ "id": "color", "value": { "fixedColor": "purple", "mode": "fixed" } }] },
+            { "matcher": { "id": "byName", "options": "completed" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] },
+            { "matcher": { "id": "byName", "options": "cancelled" }, "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] }
+          ]
+        }
+      },
+      {
+        "id": 11,
+        "title": "Average Matching Time",
+        "description": "Time from ride requested to driver assigned",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, sum(rate(rideflow_ride_matching_duration_seconds_bucket{namespace=\"$namespace\"}[5m])) by (le))",
+            "legendFormat": "p50"
+          },
+          {
+            "expr": "histogram_quantile(0.95, sum(rate(rideflow_ride_matching_duration_seconds_bucket{namespace=\"$namespace\"}[5m])) by (le))",
+            "legendFormat": "p95"
+          },
+          {
+            "expr": "histogram_quantile(0.99, sum(rate(rideflow_ride_matching_duration_seconds_bucket{namespace=\"$namespace\"}[5m])) by (le))",
+            "legendFormat": "p99"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "custom": { "fillOpacity": 10 },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 30 },
+                { "color": "red", "value": 60 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 20,
+        "title": "ETA Accuracy (predicted vs actual)",
+        "description": "Distribution of (actual - predicted) arrival time in seconds",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, sum(rate(rideflow_eta_error_seconds_bucket{namespace=\"$namespace\"}[5m])) by (le))",
+            "legendFormat": "p50 ETA error"
+          },
+          {
+            "expr": "histogram_quantile(0.95, sum(rate(rideflow_eta_error_seconds_bucket{namespace=\"$namespace\"}[5m])) by (le))",
+            "legendFormat": "p95 ETA error"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 120 },
+                { "color": "red", "value": 300 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 21,
+        "title": "Driver Utilization Rate",
+        "description": "Percentage of online drivers currently on a ride",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+        "targets": [
+          {
+            "expr": "(sum(rideflow_drivers_on_ride{namespace=\"$namespace\"}) / sum(rideflow_drivers_online{namespace=\"$namespace\"})) * 100",
+            "legendFormat": "Utilization %"
+          },
+          {
+            "expr": "sum(rideflow_drivers_online{namespace=\"$namespace\"})",
+            "legendFormat": "Drivers Online"
+          },
+          {
+            "expr": "sum(rideflow_drivers_on_ride{namespace=\"$namespace\"})",
+            "legendFormat": "Drivers On Ride"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": { "unit": "none", "custom": { "fillOpacity": 10 } },
+          "overrides": [
+            {
+              "matcher": { "id": "byName", "options": "Utilization %" },
+              "properties": [
+                { "id": "unit", "value": "percent" },
+                { "id": "custom.axisPlacement", "value": "right" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 30,
+        "title": "Surge Multiplier by Zone",
+        "description": "Current surge pricing multiplier across geographic zones",
+        "type": "table",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+        "targets": [
+          {
+            "expr": "rideflow_surge_multiplier{namespace=\"$namespace\"}",
+            "legendFormat": "{{ zone }}",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "renameByName": { "zone": "Zone", "Value": "Surge Multiplier" },
+              "excludeByName": { "Time": true, "__name__": true, "instance": true, "job": true, "namespace": true }
+            }
+          },
+          { "id": "sortBy", "options": { "sort": [{ "field": "Surge Multiplier", "desc": true }] } }
+        ],
+        "fieldConfig": {
+          "overrides": [
+            {
+              "matcher": { "id": "byName", "options": "Surge Multiplier" },
+              "properties": [
+                { "id": "decimals", "value": 2 },
+                { "id": "custom.displayMode", "value": "color-background" },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      { "color": "green", "value": null },
+                      { "color": "yellow", "value": 1.5 },
+                      { "color": "orange", "value": 2.0 },
+                      { "color": "red", "value": 3.0 }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 31,
+        "title": "Ride Revenue (fare collected per minute)",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_ride_fare_total_cents{namespace=\"$namespace\"}[5m])) * 60 / 100",
+            "legendFormat": "Total fare/min"
+          },
+          {
+            "expr": "sum(rate(rideflow_ride_fare_total_cents{namespace=\"$namespace\"}[5m])) by (ride_type) * 60 / 100",
+            "legendFormat": "{{ ride_type }}"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "currencyUSD", "custom": { "fillOpacity": 15 } } }
+      },
+      {
+        "id": 40,
+        "title": "Ride Completion Funnel (last 1h)",
+        "type": "bargauge",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 6, "w": 24, "x": 0, "y": 28 },
+        "targets": [
+          {
+            "expr": "sum(increase(rideflow_rides_total{namespace=\"$namespace\", status=\"requested\"}[1h]))",
+            "legendFormat": "Requested"
+          },
+          {
+            "expr": "sum(increase(rideflow_rides_total{namespace=\"$namespace\", status=\"accepted\"}[1h]))",
+            "legendFormat": "Accepted"
+          },
+          {
+            "expr": "sum(increase(rideflow_rides_total{namespace=\"$namespace\", status=\"in_progress\"}[1h]))",
+            "legendFormat": "In Progress"
+          },
+          {
+            "expr": "sum(increase(rideflow_rides_total{namespace=\"$namespace\", status=\"completed\"}[1h]))",
+            "legendFormat": "Completed"
+          },
+          {
+            "expr": "sum(increase(rideflow_rides_total{namespace=\"$namespace\", status=\"cancelled\"}[1h]))",
+            "legendFormat": "Cancelled"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none" } },
+        "options": { "orientation": "horizontal", "displayMode": "gradient" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,147 @@
+# ===========================================
+# RideFlow Production Docker Compose - AWS ECR
+# ===========================================
+# AWS ECR Configuration:
+# - Set AWS_ACCOUNT_ID environment variable (required)
+# - Set AWS_REGION environment variable (default: us-east-1)
+# - Set IMAGE_TAG environment variable (default: latest)
+# - Registry: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow-<service>
+#
+# Usage:
+# 1. Login to ECR:
+#    aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+# 2. Run services:
+#    docker compose -f docker-compose.yml -f docker-compose.ecr.yml up -d
+# ===========================================
+version: '3.8'
+
+services:
+  # ===========================================
+  # FRONTEND
+  # ===========================================
+  web-app:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-web-app:${IMAGE_TAG:-latest}
+
+  # ===========================================
+  # API GATEWAY
+  # ===========================================
+  api-gateway:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-api-gateway:${IMAGE_TAG:-latest}
+    environment:
+      # AWS Services Configuration
+      # S3 naming: rideflow-<purpose>-<account-id>
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-rideflow-assets-${AWS_ACCOUNT_ID}}
+      - AWS_CLOUDWATCH_LOG_GROUP=${AWS_CLOUDWATCH_LOG_GROUP:-/rideflow/api-gateway}
+
+  # ===========================================
+  # BACKEND SERVICES
+  # ===========================================
+  auth-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-auth-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      # Secrets Manager naming: rideflow/<environment>/<secret-name>
+      - AWS_SECRETS_MANAGER_PREFIX=${AWS_SECRETS_MANAGER_PREFIX:-rideflow/prod}
+
+  user-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-user-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-rideflow-assets-${AWS_ACCOUNT_ID}}
+
+  ride-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-ride-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  driver-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-driver-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-rideflow-assets-${AWS_ACCOUNT_ID}}
+
+  payment-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-payment-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      # Secrets Manager naming: rideflow/<environment>/<secret-name>
+      - AWS_SECRETS_MANAGER_PREFIX=${AWS_SECRETS_MANAGER_PREFIX:-rideflow/prod}
+
+  notification-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-notification-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_SES_FROM_EMAIL=${AWS_SES_FROM_EMAIL:-noreply@rideflow.io}
+      - AWS_SNS_TOPIC_ARN=${AWS_SNS_TOPIC_ARN}
+
+  analytics-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-analytics-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  matching-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-matching-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  pricing-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-pricing-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  support-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-support-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  # Additional services (if not already defined in base)
+  subscription-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-subscription-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  loyalty-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-loyalty-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  admin-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-admin-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  safety-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-safety-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  ai-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-ai-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  maps-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-maps-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  negotiation-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-negotiation-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  pooling-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-pooling-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  driver-finance-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-driver-finance-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+
+  sustainability-service:
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION:-us-east-1}.amazonaws.com/rideflow-sustainability-service:${IMAGE_TAG:-latest}
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}

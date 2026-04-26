@@ -1,0 +1,242 @@
+# Artillery API Stress Test Configuration
+# Stress tests all major API endpoints
+
+config:
+  target: "{{ $processEnvironment.API_GATEWAY || 'http://localhost:3000' }}"
+  phases:
+    - duration: 60
+      arrivalRate: 10
+      name: "Warm up"
+    - duration: 300
+      arrivalRate: 50
+      name: "Sustained load"
+    - duration: 120
+      arrivalRate: 100
+      name: "Peak load"
+    - duration: 60
+      arrivalRate: 200
+      name: "Stress peak"
+    - duration: 60
+      arrivalRate: 10
+      name: "Cool down"
+
+  processor: "../processors/auth-processor.js"
+
+  variables:
+    authServiceUrl: "{{ $processEnvironment.AUTH_SERVICE || 'http://localhost:3001' }}"
+    rideServiceUrl: "{{ $processEnvironment.RIDE_SERVICE || 'http://localhost:3002' }}"
+    pricingServiceUrl: "{{ $processEnvironment.PRICING_SERVICE || 'http://localhost:3004' }}"
+
+  plugins:
+    expect: {}
+    metrics-by-endpoint:
+      stripQueryString: true
+      metricsNamespace: "api_stress"
+
+  ensure:
+    maxErrorRate: 1  # Max 1% error rate
+    p95: 500         # 95th percentile under 500ms
+    p99: 1000        # 99th percentile under 1s
+
+scenarios:
+  # Authentication stress test
+  - name: "Auth Flow"
+    weight: 20
+    flow:
+      - post:
+          url: "/api/auth/register"
+          json:
+            email: "loadtest{{ $randomNumber(0, 100000) }}@rideflow.test"
+            password: "Test@123456"
+            firstName: "Load{{ $randomNumber(0, 1000) }}"
+            lastName: "Test{{ $randomNumber(0, 1000) }}"
+            phoneNumber: "+1{{ $randomNumber(2000000000, 9999999999) }}"
+            role: "rider"
+          expect:
+            - statusCode:
+                - 201
+                - 409  # Duplicate user is acceptable
+          capture:
+            - json: "$.userId"
+              as: "userId"
+
+      - post:
+          url: "/api/auth/login"
+          json:
+            email: "{{ email }}"
+            password: "Test@123456"
+          expect:
+            - statusCode: 200
+            - hasProperty: "accessToken"
+            - hasProperty: "refreshToken"
+          capture:
+            - json: "$.accessToken"
+              as: "authToken"
+            - json: "$.refreshToken"
+              as: "refreshToken"
+
+      - get:
+          url: "/api/auth/profile"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          expect:
+            - statusCode: 200
+
+      - think: 2
+
+      - post:
+          url: "/api/auth/refresh"
+          json:
+            refreshToken: "{{ refreshToken }}"
+          expect:
+            - statusCode: 200
+            - hasProperty: "accessToken"
+
+  # Ride request stress test
+  - name: "Ride Requests"
+    weight: 40
+    flow:
+      - function: "generateAuthToken"
+
+      - post:
+          url: "/api/pricing/estimate"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "economy"
+          expect:
+            - statusCode: 200
+            - hasProperty: "estimatedPrice"
+
+      - think: 1
+
+      - post:
+          url: "/api/rides/request"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "economy"
+            passengers: "{{ $randomNumber(1, 4) }}"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+            - hasProperty: "rideId"
+          capture:
+            - json: "$.rideId"
+              as: "rideId"
+
+      - think: 3
+
+      - get:
+          url: "/api/rides/{{ rideId }}"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          expect:
+            - statusCode: 200
+
+  # Driver operations stress test
+  - name: "Driver Operations"
+    weight: 30
+    flow:
+      - function: "generateDriverToken"
+
+      - post:
+          url: "/api/drivers/availability"
+          headers:
+            Authorization: "Bearer {{ driverToken }}"
+          json:
+            isAvailable: true
+            currentLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+          expect:
+            - statusCode: 200
+
+      - loop:
+          - post:
+              url: "/api/drivers/location"
+              headers:
+                Authorization: "Bearer {{ driverToken }}"
+              json:
+                latitude: "{{ $randomNumber(37.7, 37.8) }}"
+                longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+                heading: "{{ $randomNumber(0, 360) }}"
+                speed: "{{ $randomNumber(0, 60) }}"
+                timestamp: "{{ $now() }}"
+              expect:
+                - statusCode:
+                    - 200
+                    - 204
+
+          - think: 5
+        count: 5
+
+      - get:
+          url: "/api/drivers/ride-requests/nearby"
+          headers:
+            Authorization: "Bearer {{ driverToken }}"
+          expect:
+            - statusCode: 200
+
+  # Payment operations stress test
+  - name: "Payment Operations"
+    weight: 10
+    flow:
+      - function: "generateAuthToken"
+
+      - post:
+          url: "/api/payment-methods"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            type: "credit_card"
+            cardNumber: "4242424242424242"
+            expiryMonth: 12
+            expiryYear: 2028
+            cvv: "123"
+            cardholderName: "Load Test"
+            isDefault: true
+          expect:
+            - statusCode:
+                - 200
+                - 201
+          capture:
+            - json: "$.id"
+              as: "paymentMethodId"
+
+      - think: 1
+
+      - post:
+          url: "/api/payments/process"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            amount: "{{ $randomNumber(10, 100) }}"
+            currency: "USD"
+            paymentMethodId: "{{ paymentMethodId }}"
+            description: "Load test payment"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+            - hasProperty: "transactionId"
+
+      - get:
+          url: "/api/payments/history?limit=10"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          expect:
+            - statusCode: 200

@@ -1,0 +1,786 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Notification Service API
+  description: |
+    Multi-channel notification service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Push notifications (FCM/APNs)
+    - SMS notifications
+    - Email notifications
+    - In-app notifications
+    - Notification templates
+    - Delivery tracking
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/notifications
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/notifications
+    description: Staging server
+  - url: http://localhost:3008/api/v1/notifications
+    description: Local development
+
+tags:
+  - name: Notifications
+    description: Notification management endpoints
+  - name: Devices
+    description: Device token management
+  - name: Preferences
+    description: Notification preferences
+  - name: Templates
+    description: Notification templates
+  - name: Admin
+    description: Administrative endpoints
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+
+  /send:
+    post:
+      tags: [Notifications]
+      summary: Send a notification
+      operationId: sendNotification
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendNotificationRequest'
+      responses:
+        '200':
+          description: Notification sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResult'
+
+  /send/bulk:
+    post:
+      tags: [Notifications]
+      summary: Send bulk notifications
+      operationId: sendBulkNotifications
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notifications]
+              properties:
+                notifications:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/SendNotificationRequest'
+      responses:
+        '200':
+          description: Bulk notifications queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  queued:
+                    type: integer
+                  failed:
+                    type: integer
+                  batchId:
+                    type: string
+
+  /:
+    get:
+      tags: [Notifications]
+      summary: Get user notifications
+      operationId: getNotifications
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: read
+          in: query
+          schema:
+            type: boolean
+          description: Filter by read status
+        - name: type
+          in: query
+          schema:
+            type: string
+          description: Filter by notification type
+      responses:
+        '200':
+          description: User notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotifications'
+
+  /unread-count:
+    get:
+      tags: [Notifications]
+      summary: Get unread notification count
+      operationId: getUnreadCount
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+
+  /{notificationId}:
+    get:
+      tags: [Notifications]
+      summary: Get notification details
+      operationId: getNotification
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+      responses:
+        '200':
+          description: Notification details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+
+    delete:
+      tags: [Notifications]
+      summary: Delete a notification
+      operationId: deleteNotification
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+      responses:
+        '204':
+          description: Notification deleted
+
+  /{notificationId}/read:
+    put:
+      tags: [Notifications]
+      summary: Mark notification as read
+      operationId: markAsRead
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+      responses:
+        '200':
+          description: Notification marked as read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /read-all:
+    put:
+      tags: [Notifications]
+      summary: Mark all notifications as read
+      operationId: markAllAsRead
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  count:
+                    type: integer
+
+  /devices:
+    get:
+      tags: [Devices]
+      summary: Get registered devices
+      operationId: getDevices
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Registered devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Device'
+
+    post:
+      tags: [Devices]
+      summary: Register device token
+      operationId: registerDevice
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDeviceRequest'
+      responses:
+        '201':
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+
+  /devices/{deviceId}:
+    delete:
+      tags: [Devices]
+      summary: Unregister device
+      operationId: unregisterDevice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Device unregistered
+
+  /preferences:
+    get:
+      tags: [Preferences]
+      summary: Get notification preferences
+      operationId: getPreferences
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+
+    put:
+      tags: [Preferences]
+      summary: Update notification preferences
+      operationId: updatePreferences
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePreferencesRequest'
+      responses:
+        '200':
+          description: Preferences updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+
+  /templates:
+    get:
+      tags: [Templates]
+      summary: List notification templates
+      operationId: listTemplates
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notification templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationTemplate'
+
+    post:
+      tags: [Templates]
+      summary: Create notification template
+      operationId: createTemplate
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTemplateRequest'
+      responses:
+        '201':
+          description: Template created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationTemplate'
+
+  /templates/{templateId}:
+    put:
+      tags: [Templates]
+      summary: Update notification template
+      operationId: updateTemplate
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTemplateRequest'
+      responses:
+        '200':
+          description: Template updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationTemplate'
+
+    delete:
+      tags: [Templates]
+      summary: Delete notification template
+      operationId: deleteTemplate
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Template deleted
+
+  /admin/delivery-stats:
+    get:
+      tags: [Admin]
+      summary: Get delivery statistics
+      operationId: getDeliveryStats
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: channel
+          in: query
+          schema:
+            type: string
+            enum: [push, sms, email, in_app]
+      responses:
+        '200':
+          description: Delivery statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryStats'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    SendNotificationRequest:
+      type: object
+      required: [userId, type]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          description: Notification type
+        title:
+          type: string
+        body:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [push, sms, email, in_app]
+          default: [push, in_app]
+        templateId:
+          type: string
+        templateData:
+          type: object
+          additionalProperties: true
+        priority:
+          type: string
+          enum: [low, normal, high, urgent]
+          default: normal
+        scheduledAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    NotificationResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        notificationId:
+          type: string
+          format: uuid
+        deliveryStatus:
+          type: object
+          properties:
+            push:
+              type: string
+              enum: [sent, failed, skipped]
+            sms:
+              type: string
+              enum: [sent, failed, skipped]
+            email:
+              type: string
+              enum: [sent, failed, skipped]
+            in_app:
+              type: string
+              enum: [sent, failed, skipped]
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        data:
+          type: object
+        read:
+          type: boolean
+        readAt:
+          type: string
+          format: date-time
+        channels:
+          type: array
+          items:
+            type: string
+        priority:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    PaginatedNotifications:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+        unreadCount:
+          type: integer
+
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+          format: uuid
+        platform:
+          type: string
+          enum: [ios, android, web]
+        token:
+          type: string
+        deviceName:
+          type: string
+        osVersion:
+          type: string
+        appVersion:
+          type: string
+        isActive:
+          type: boolean
+        lastActiveAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    RegisterDeviceRequest:
+      type: object
+      required: [platform, token]
+      properties:
+        platform:
+          type: string
+          enum: [ios, android, web]
+        token:
+          type: string
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        osVersion:
+          type: string
+        appVersion:
+          type: string
+
+    NotificationPreferences:
+      type: object
+      properties:
+        pushEnabled:
+          type: boolean
+        smsEnabled:
+          type: boolean
+        emailEnabled:
+          type: boolean
+        quietHoursEnabled:
+          type: boolean
+        quietHoursStart:
+          type: string
+          example: '22:00'
+        quietHoursEnd:
+          type: string
+          example: '07:00'
+        categories:
+          type: object
+          properties:
+            ride_updates:
+              type: boolean
+            promotions:
+              type: boolean
+            payments:
+              type: boolean
+            safety:
+              type: boolean
+            support:
+              type: boolean
+
+    UpdatePreferencesRequest:
+      type: object
+      properties:
+        pushEnabled:
+          type: boolean
+        smsEnabled:
+          type: boolean
+        emailEnabled:
+          type: boolean
+        quietHoursEnabled:
+          type: boolean
+        quietHoursStart:
+          type: string
+        quietHoursEnd:
+          type: string
+        categories:
+          type: object
+          additionalProperties:
+            type: boolean
+
+    NotificationTemplate:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        titleTemplate:
+          type: string
+        bodyTemplate:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+        priority:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateTemplateRequest:
+      type: object
+      required: [name, type, titleTemplate, bodyTemplate]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        titleTemplate:
+          type: string
+        bodyTemplate:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [push, sms, email, in_app]
+        priority:
+          type: string
+          enum: [low, normal, high, urgent]
+
+    UpdateTemplateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        titleTemplate:
+          type: string
+        bodyTemplate:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+        priority:
+          type: string
+
+    DeliveryStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        sent:
+          type: integer
+        delivered:
+          type: integer
+        failed:
+          type: integer
+        read:
+          type: integer
+        byChannel:
+          type: object
+          properties:
+            push:
+              type: object
+              properties:
+                sent:
+                  type: integer
+                delivered:
+                  type: integer
+                failed:
+                  type: integer
+            sms:
+              type: object
+            email:
+              type: object
+            in_app:
+              type: object
+        byType:
+          type: object
+          additionalProperties:
+            type: integer
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

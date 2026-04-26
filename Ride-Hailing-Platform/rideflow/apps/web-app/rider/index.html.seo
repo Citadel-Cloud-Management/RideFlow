@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RideFlow - Book Your Ride | Safe & Affordable Rides in Nigeria</title>
+
+    <!-- SEO Meta Tags -->
+    <meta name="description" content="Book affordable and safe rides instantly with RideFlow. Nigeria's most reliable ride-hailing app. Available 24/7 with real-time tracking, multiple payment options, and verified drivers." />
+    <meta name="keywords" content="ride hailing, taxi, cab, Nigeria, Lagos, Abuja, affordable rides, safe transportation, book ride" />
+    <meta name="author" content="RideFlow" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://rideflow.com" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rideflow.com/" />
+    <meta property="og:title" content="RideFlow - Book Your Ride | Safe & Affordable Rides" />
+    <meta property="og:description" content="Book affordable and safe rides instantly with RideFlow. Nigeria's most reliable ride-hailing app." />
+    <meta property="og:image" content="https://rideflow.com/og-image.png" />
+    <meta property="og:site_name" content="RideFlow" />
+    <meta property="og:locale" content="en_NG" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://rideflow.com/" />
+    <meta name="twitter:title" content="RideFlow - Book Your Ride | Safe & Affordable Rides" />
+    <meta name="twitter:description" content="Book affordable and safe rides instantly with RideFlow. Nigeria's most reliable ride-hailing app." />
+    <meta name="twitter:image" content="https://rideflow.com/og-image.png" />
+
+    <!-- Mobile App Links -->
+    <meta name="apple-itunes-app" content="app-id=YOUR_APP_ID" />
+    <meta name="google-play-app" content="app-id=com.rideflow.rider" />
+
+    <!-- Theme Color -->
+    <meta name="theme-color" content="#3B82F6" />
+    <meta name="msapplication-TileColor" content="#3B82F6" />
+
+    <!-- Structured Data - Mobile App -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "MobileApplication",
+      "name": "RideFlow",
+      "operatingSystem": "iOS, Android",
+      "applicationCategory": "TravelApplication",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "NGN"
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "4.7",
+        "ratingCount": "10000"
+      }
+    }
+    </script>
+
+    <!-- Structured Data - Organization -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "RideFlow",
+      "url": "https://rideflow.com",
+      "logo": "https://rideflow.com/logo.png",
+      "sameAs": [
+        "https://twitter.com/rideflow",
+        "https://facebook.com/rideflow",
+        "https://instagram.com/rideflow"
+      ],
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "telephone": "+234-XXX-XXX-XXXX",
+        "contactType": "customer service",
+        "areaServed": "NG",
+        "availableLanguage": "English"
+      }
+    }
+    </script>
+
+    <!-- Structured Data - Local Business -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      "name": "RideFlow",
+      "description": "Nigeria's most reliable ride-hailing service",
+      "url": "https://rideflow.com",
+      "telephone": "+234-XXX-XXX-XXXX",
+      "address": {
+        "@type": "PostalAddress",
+        "addressCountry": "NG",
+        "addressRegion": "Lagos"
+      },
+      "geo": {
+        "@type": "GeoCoordinates",
+        "latitude": "6.5244",
+        "longitude": "3.3792"
+      },
+      "priceRange": "₦₦"
+    }
+    </script>
+
+    <!-- Preconnect to external resources -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  </head>
+  <body>
+    <noscript>You need to enable JavaScript to run RideFlow.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

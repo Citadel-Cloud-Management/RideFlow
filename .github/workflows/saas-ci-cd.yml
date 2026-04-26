@@ -1,0 +1,599 @@
+# ===========================================
+# RideFlow SaaS Services CI/CD Pipeline
+# ===========================================
+# Builds, tests, and deploys SaaS-tier services:
+# tenant-service, billing-service, onboarding-service
+# ===========================================
+name: SaaS CI/CD
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Ride-Hailing-Platform/rideflow/backend/services/tenant-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/billing-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/**'
+      - 'Ride-Hailing-Platform/rideflow/packages/**'
+      - 'Ride-Hailing-Platform/rideflow/turbo.json'
+      - '.github/workflows/saas-ci-cd.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'Ride-Hailing-Platform/rideflow/backend/services/tenant-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/billing-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/**'
+      - 'Ride-Hailing-Platform/rideflow/packages/**'
+      - 'Ride-Hailing-Platform/rideflow/turbo.json'
+      - '.github/workflows/saas-ci-cd.yml'
+  workflow_dispatch:
+    inputs:
+      deploy_environment:
+        description: 'Target environment for deployment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '8'
+  AWS_REGION: us-east-1
+  ECR_REGISTRY_PREFIX: rideflow
+  EKS_CLUSTER_STAGING: rideflow-staging
+  EKS_CLUSTER_PRODUCTION: rideflow-production
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+permissions:
+  id-token: write
+  contents: read
+  packages: write
+  pull-requests: write
+  checks: write
+  deployments: write
+
+concurrency:
+  group: saas-cicd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ===========================================
+  # LINT & TYPECHECK (Turbo cached)
+  # ===========================================
+  lint-typecheck:
+    name: Lint & Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Restore Turbo cache
+        uses: actions/cache@v4
+        with:
+          path: Ride-Hailing-Platform/rideflow/.turbo
+          key: turbo-lint-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-lint-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-
+            turbo-lint-${{ runner.os }}-
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Run lint
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm turbo lint --filter='./backend/services/tenant-service' --filter='./backend/services/billing-service' --filter='./backend/services/onboarding-service'
+
+      - name: Run typecheck
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm turbo type-check --filter='./backend/services/tenant-service' --filter='./backend/services/billing-service' --filter='./backend/services/onboarding-service'
+
+  # ===========================================
+  # UNIT TESTS (Vitest with coverage)
+  # ===========================================
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: rideflow_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: rideflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://rideflow_test:test_password@localhost:5432/rideflow_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Restore Turbo cache
+        uses: actions/cache@v4
+        with:
+          path: Ride-Hailing-Platform/rideflow/.turbo
+          key: turbo-test-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-test-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-
+            turbo-test-${{ runner.os }}-
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm turbo generate --filter='./backend/services/tenant-service' --filter='./backend/services/billing-service' --filter='./backend/services/onboarding-service'
+
+      - name: Run database migrations
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm turbo db:migrate --filter='./backend/services/tenant-service' --filter='./backend/services/billing-service' --filter='./backend/services/onboarding-service'
+
+      - name: Run unit tests with coverage
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo test --filter='./backend/services/tenant-service' --filter='./backend/services/billing-service' --filter='./backend/services/onboarding-service' -- --coverage --reporter=junit --outputFile=junit-report.xml
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: |
+            Ride-Hailing-Platform/rideflow/backend/services/tenant-service/coverage/
+            Ride-Hailing-Platform/rideflow/backend/services/billing-service/coverage/
+            Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/coverage/
+          retention-days: 14
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            Ride-Hailing-Platform/rideflow/backend/services/**/junit-report.xml
+          retention-days: 14
+
+      - name: Check coverage threshold
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          for service in tenant-service billing-service onboarding-service; do
+            COVERAGE_FILE="backend/services/${service}/coverage/coverage-summary.json"
+            if [ -f "$COVERAGE_FILE" ]; then
+              LINES=$(jq '.total.lines.pct' "$COVERAGE_FILE")
+              BRANCHES=$(jq '.total.branches.pct' "$COVERAGE_FILE")
+              echo "::group::${service} coverage"
+              echo "Lines: ${LINES}%  |  Branches: ${BRANCHES}%"
+              echo "::endgroup::"
+              if (( $(echo "$LINES < 80" | bc -l) )) || (( $(echo "$BRANCHES < 80" | bc -l) )); then
+                echo "::error::${service} coverage below 80% threshold (lines: ${LINES}%, branches: ${BRANCHES}%)"
+                exit 1
+              fi
+            fi
+          done
+
+  # ===========================================
+  # SECURITY SCAN
+  # ===========================================
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Run dependency audit
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm audit --audit-level=high
+        continue-on-error: false
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: 'Ride-Hailing-Platform/rideflow'
+          format: 'sarif'
+          output: 'trivy-fs-results.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '1'
+
+      - name: Upload Trivy results to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-fs-results.sarif'
+          category: 'trivy-saas-filesystem'
+
+  # ===========================================
+  # BUILD & PUSH (Matrix: ECR Docker images)
+  # ===========================================
+  build-push:
+    name: Build & Push ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint-typecheck, unit-tests, security-scan]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - tenant-service
+          - billing-service
+          - onboarding-service
+        include:
+          - service: tenant-service
+            port: 3020
+            dockerfile: Ride-Hailing-Platform/rideflow/backend/services/tenant-service/Dockerfile
+            context: Ride-Hailing-Platform/rideflow
+          - service: billing-service
+            port: 3021
+            dockerfile: Ride-Hailing-Platform/rideflow/backend/services/billing-service/Dockerfile
+            context: Ride-Hailing-Platform/rideflow
+          - service: onboarding-service
+            port: 3022
+            dockerfile: Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/Dockerfile
+            context: Ride-Hailing-Platform/rideflow
+    outputs:
+      image-tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REGISTRY_PREFIX }}/${{ matrix.service }}
+          tags: |
+            type=sha,prefix=
+            type=raw,value=latest
+            type=raw,value={{date 'YYYYMMDD-HHmmss'}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          build-args: |
+            SERVICE_NAME=${{ matrix.service }}
+            SERVICE_PORT=${{ matrix.port }}
+            NODE_VERSION=${{ env.NODE_VERSION }}
+
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REGISTRY_PREFIX }}/${{ matrix.service }}:latest
+          format: 'sarif'
+          output: 'trivy-container-${{ matrix.service }}.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '1'
+
+      - name: Upload Trivy container results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-container-${{ matrix.service }}.sarif'
+          category: 'trivy-container-${{ matrix.service }}'
+
+  # ===========================================
+  # DEPLOY TO STAGING (auto on main push)
+  # ===========================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [build-push]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: staging
+      url: https://staging.rideflow.io
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Configure kubectl for staging EKS
+        run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER_STAGING }} --region ${{ env.AWS_REGION }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Deploy SaaS services to staging
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Deploying ${SERVICE} to staging"
+            helm upgrade --install "${SERVICE}" \
+              "./Ride-Hailing-Platform/rideflow/helm/charts/${SERVICE}" \
+              --namespace rideflow-staging \
+              --create-namespace \
+              --values "./Ride-Hailing-Platform/rideflow/helm/values/staging.yaml" \
+              --set image.repository="${ECR_REGISTRY}/${ECR_REGISTRY_PREFIX}/${SERVICE}" \
+              --set image.tag="${IMAGE_TAG}" \
+              --set environment=staging \
+              --wait \
+              --timeout 10m
+            echo "::endgroup::"
+          done
+
+      - name: Wait for rollout completion
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "Waiting for ${SERVICE} rollout..."
+            kubectl rollout status deployment/${SERVICE} \
+              --namespace rideflow-staging \
+              --timeout=300s
+          done
+
+      - name: Verify staging health checks
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Health check for ${SERVICE}"
+            kubectl exec -n rideflow-staging deploy/${SERVICE} -- \
+              wget -q -O- http://localhost:3000/health || {
+                echo "::error::${SERVICE} health check failed"
+                exit 1
+              }
+            echo "::endgroup::"
+          done
+
+  # ===========================================
+  # INTEGRATION TESTS (against staging)
+  # ===========================================
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [deploy-staging]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Run integration tests against staging
+        working-directory: Ride-Hailing-Platform/rideflow
+        env:
+          TEST_BASE_URL: https://staging-api.rideflow.io
+          STAGING_API_KEY: ${{ secrets.STAGING_API_KEY }}
+        run: |
+          pnpm turbo test:integration \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+      - name: Run E2E tests with Playwright
+        working-directory: Ride-Hailing-Platform/rideflow
+        env:
+          PLAYWRIGHT_BASE_URL: https://staging.rideflow.io
+        run: |
+          npx playwright install --with-deps chromium
+          pnpm turbo test:e2e \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: Ride-Hailing-Platform/rideflow/tests/e2e/playwright-report/
+          retention-days: 14
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: |
+            Ride-Hailing-Platform/rideflow/backend/services/**/test-results/
+          retention-days: 14
+
+  # ===========================================
+  # DEPLOY TO PRODUCTION (manual approval gate)
+  # ===========================================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [integration-tests]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+      url: https://rideflow.io
+    concurrency:
+      group: production-deployment-saas
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Configure kubectl for production EKS
+        run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER_PRODUCTION }} --region ${{ env.AWS_REGION }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Create pre-deployment tag
+        run: |
+          DEPLOY_TAG="pre-deploy-saas-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA:0:7}"
+          echo "DEPLOY_TAG=${DEPLOY_TAG}" >> "$GITHUB_ENV"
+          git tag "${DEPLOY_TAG}"
+          echo "Created pre-deployment tag: ${DEPLOY_TAG}"
+
+      - name: Deploy SaaS services to production
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Deploying ${SERVICE} to production"
+            helm upgrade --install "${SERVICE}" \
+              "./Ride-Hailing-Platform/rideflow/helm/charts/${SERVICE}" \
+              --namespace rideflow-production \
+              --create-namespace \
+              --values "./Ride-Hailing-Platform/rideflow/helm/values/production.yaml" \
+              --set image.repository="${ECR_REGISTRY}/${ECR_REGISTRY_PREFIX}/${SERVICE}" \
+              --set image.tag="${IMAGE_TAG}" \
+              --set environment=production \
+              --wait \
+              --timeout 15m
+            echo "::endgroup::"
+          done
+
+      - name: Wait for production rollout
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "Waiting for ${SERVICE} production rollout..."
+            kubectl rollout status deployment/${SERVICE} \
+              --namespace rideflow-production \
+              --timeout=600s
+          done
+
+      - name: Verify production health checks
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Production health check for ${SERVICE}"
+            kubectl exec -n rideflow-production deploy/${SERVICE} -- \
+              wget -q -O- http://localhost:3000/health || {
+                echo "::error::${SERVICE} production health check failed"
+                echo "Initiating rollback for ${SERVICE}..."
+                kubectl rollout undo deployment/${SERVICE} --namespace rideflow-production
+                exit 1
+              }
+            echo "::endgroup::"
+          done
+
+      - name: Verify production readiness
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Production readiness check for ${SERVICE}"
+            kubectl exec -n rideflow-production deploy/${SERVICE} -- \
+              wget -q -O- http://localhost:3000/ready || {
+                echo "::warning::${SERVICE} readiness check returned degraded status"
+              }
+            echo "::endgroup::"
+          done

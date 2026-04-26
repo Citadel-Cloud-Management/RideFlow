@@ -1,0 +1,48 @@
+{
+  "name": "docker",
+  "enabled": true,
+  "reason": "Docker integration for building, managing, and inspecting container images used in the RideFlow microservices architecture.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-docker"]
+  },
+  "capabilities": {
+    "images": true,
+    "containers": true,
+    "compose": true,
+    "build": true,
+    "logs": true,
+    "inspect": true
+  },
+  "config": {
+    "socketPath": "/var/run/docker.sock",
+    "composeFile": "docker-compose.yml",
+    "registry": {
+      "url": "${ECR_REGISTRY}",
+      "region": "${AWS_REGION}"
+    },
+    "buildDefaults": {
+      "platform": "linux/amd64",
+      "noCache": false,
+      "pull": true
+    },
+    "imagePrefix": "rideflow",
+    "allowedActions": [
+      "build",
+      "pull",
+      "push",
+      "inspect",
+      "logs",
+      "ps",
+      "images",
+      "compose-up",
+      "compose-down"
+    ],
+    "restrictedActions": [
+      "prune-all",
+      "system-prune",
+      "rm-force"
+    ]
+  }
+}

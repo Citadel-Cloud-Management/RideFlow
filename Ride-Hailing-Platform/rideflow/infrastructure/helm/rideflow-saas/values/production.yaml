@@ -1,0 +1,66 @@
+global:
+  environment: production
+
+image:
+  pullPolicy: Always
+
+tenantService:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  env:
+    NODE_ENV: production
+    PORT: "3020"
+    LOG_LEVEL: info
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilization: 70
+
+billingService:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1536Mi
+  env:
+    NODE_ENV: production
+    PORT: "3021"
+    LOG_LEVEL: info
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilization: 70
+
+ingress:
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/wafv2-acl-arn: arn:aws:wafv2:us-east-1:ACCOUNT_ID:regional/webacl/rideflow-waf/REPLACE
+  hosts:
+    - host: api.rideflow.io
+      paths:
+        - path: /api/v1/tenants
+          pathType: Prefix
+          service: tenant-service
+        - path: /api/v1/billing
+          pathType: Prefix
+          service: billing-service
+  tls:
+    - secretName: rideflow-tls
+      hosts:
+        - api.rideflow.io

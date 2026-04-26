@@ -1,0 +1,22 @@
+# ===========================================
+# Negotiation Service - ClusterIP Service
+# ===========================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: negotiation-service
+  namespace: rideflow
+  labels:
+    app: negotiation-service
+    app.kubernetes.io/name: negotiation-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3014
+      targetPort: 3014
+      protocol: TCP
+      name: http
+  selector:
+    app: negotiation-service

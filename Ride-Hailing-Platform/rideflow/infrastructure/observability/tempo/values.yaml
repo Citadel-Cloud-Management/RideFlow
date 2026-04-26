@@ -1,0 +1,243 @@
+# Tempo Helm values for RideFlow EKS cluster
+# Chart: grafana/tempo-distributed
+# Version: ~1.x
+# Usage: helm install rideflow-tempo grafana/tempo-distributed -f values.yaml -n monitoring
+
+fullnameOverride: rideflow-tempo
+
+# ---------------------------------------------------------------------------
+# Tempo configuration
+# ---------------------------------------------------------------------------
+tempo:
+  multitenancyEnabled: false
+
+  storage:
+    trace:
+      backend: s3
+      s3:
+        bucket: rideflow-tempo-traces
+        endpoint: s3.us-east-1.amazonaws.com
+        region: us-east-1
+        # IRSA handles authentication — no access keys
+      wal:
+        path: /var/tempo/wal
+      block:
+        version: vParquet4
+
+  retention: 168h  # 7 days
+
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  metrics_generator:
+    enabled: true
+    processor:
+      service_graphs:
+        enable_client_server_prefix: true
+        dimensions:
+          - service.namespace
+          - http.method
+          - http.status_code
+      span_metrics:
+        dimensions:
+          - service.namespace
+          - http.method
+          - http.route
+          - http.status_code
+    storage:
+      path: /var/tempo/generator/wal
+      remote_write:
+        - url: http://rideflow-monitoring-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+
+  overrides:
+    defaults:
+      metrics_generator:
+        processors:
+          - service-graphs
+          - span-metrics
+
+  global_overrides:
+    max_bytes_per_trace: 5000000  # 5MB per trace
+    max_search_bytes_per_trace: 5000000
+    ingestion_rate_limit_bytes: 15000000  # 15MB/s
+    ingestion_burst_size_bytes: 20000000  # 20MB burst
+
+# ---------------------------------------------------------------------------
+# Distributor
+# ---------------------------------------------------------------------------
+distributor:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: ["distributor"]
+            topologyKey: kubernetes.io/hostname
+
+# ---------------------------------------------------------------------------
+# Ingester
+# ---------------------------------------------------------------------------
+ingester:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: gp3
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: ["ingester"]
+          topologyKey: kubernetes.io/hostname
+
+# ---------------------------------------------------------------------------
+# Query Frontend
+# ---------------------------------------------------------------------------
+queryFrontend:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Querier
+# ---------------------------------------------------------------------------
+querier:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Compactor
+# ---------------------------------------------------------------------------
+compactor:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Metrics Generator
+# ---------------------------------------------------------------------------
+metricsGenerator:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Service account with IRSA
+# ---------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: rideflow-tempo
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::role/rideflow-tempo-s3-access"
+
+# ---------------------------------------------------------------------------
+# Service — expose OTLP receivers
+# ---------------------------------------------------------------------------
+distributor:
+  service:
+    type: ClusterIP
+
+# ---------------------------------------------------------------------------
+# Monitoring
+# ---------------------------------------------------------------------------
+metaMonitoring:
+  serviceMonitor:
+    enabled: true
+    labels:
+      monitoring: rideflow
+
+# ---------------------------------------------------------------------------
+# Common labels
+# ---------------------------------------------------------------------------
+global:
+  extraLabels:
+    project: rideflow
+    managed-by: helm

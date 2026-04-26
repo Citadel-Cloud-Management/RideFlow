@@ -1,0 +1,60 @@
+# ===========================================
+# RideFlow Kubernetes Namespace
+# ===========================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rideflow
+  labels:
+    name: rideflow
+    app.kubernetes.io/name: rideflow
+    app.kubernetes.io/managed-by: kustomize
+  annotations:
+    description: "RideFlow ride-sharing platform namespace"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rideflow-monitoring
+  labels:
+    name: rideflow-monitoring
+    app.kubernetes.io/name: rideflow-monitoring
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-quota
+  namespace: rideflow
+spec:
+  hard:
+    requests.cpu: "50"
+    requests.memory: 100Gi
+    limits.cpu: "100"
+    limits.memory: 200Gi
+    pods: "200"
+    services: "50"
+    secrets: "100"
+    configmaps: "100"
+    persistentvolumeclaims: "50"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: rideflow-limits
+  namespace: rideflow
+spec:
+  limits:
+    - default:
+        cpu: "500m"
+        memory: "512Mi"
+      defaultRequest:
+        cpu: "100m"
+        memory: "128Mi"
+      type: Container
+    - max:
+        cpu: "4"
+        memory: "8Gi"
+      min:
+        cpu: "50m"
+        memory: "64Mi"
+      type: Container

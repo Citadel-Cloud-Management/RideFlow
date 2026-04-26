@@ -1,0 +1,29 @@
+
+# ===========================================
+# POSTGRESQL FLEXIBLE SERVER
+# ===========================================
+resource "azurerm_postgresql_flexible_server" "main" {
+  name                   = "${var.resource_prefix}-postgres"
+  resource_group_name    = var.resource_group_name
+  location               = var.location
+  version                = "15"
+  delegated_subnet_id    = var.db_subnet_id
+  private_dns_zone_id    = var.private_dns_zone_id
+  administrator_login    = var.postgres_admin_login
+  administrator_password = random_password.postgres.result
+  zone                   = "1"
+
+  storage_mb = var.postgres_storage_mb
+
+  sku_name = var.postgres_sku
+
+  high_availability {
+    mode                      = var.environment == "prod" ? "ZoneRedundant" : "Disabled"
+    standby_availability_zone = var.environment == "prod" ? "2" : null
+  }
+
+  maintenance_window {
+    day_of_week  = 0 # Sunday
+    start_hour   = 2
+    start_minute = 0
+  }

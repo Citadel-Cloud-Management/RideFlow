@@ -1,0 +1,54 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+bases:
+  - ../../base
+
+namePrefix: eu-west-
+
+commonLabels:
+  region: eu-west-1
+  region-type: tertiary
+  failover-mode: warm-standby
+
+commonAnnotations:
+  region.rideflow.io/name: "eu-west-1"
+  region.rideflow.io/location: "eu-west-1"
+  region.rideflow.io/priority: "3"
+  region.rideflow.io/role: "tertiary"
+  compliance.rideflow.io/gdpr: "enabled"
+
+configMapGenerator:
+  - name: regional-config
+    literals:
+      - REGION_NAME=eu-west-1
+      - REGION_LOCATION=eu-west-1
+      - REGION_PRIORITY=3
+      - REGION_ROLE=tertiary
+      - FAILOVER_MODE=warm-standby
+      - POSTGRES_HOST=rideflow-prod-tertiary.cluster-xxx.eu-west-1.rds.amazonaws.com
+      - REDIS_HOST=rideflow-prod-tertiary.xxx.euw1.cache.amazonaws.com
+      - EKS_CLUSTER_NAME=rideflow-prod-tertiary-eks
+      - AWS_REGION=eu-west-1
+      - ENABLE_WRITES=false
+      - ENABLE_READS=true
+      - TRAFFIC_WEIGHT=25
+      - GDPR_COMPLIANCE=true
+      - DATA_RESIDENCY=eu
+
+patchesStrategicMerge:
+  - replica-count.yaml
+  - resource-limits.yaml
+
+images:
+  - name: 992382449461.dkr.ecr.eu-west-1.amazonaws.com/rideflow/api-gateway
+    newTag: eu-west-latest
+  - name: 992382449461.dkr.ecr.eu-west-1.amazonaws.com/rideflow/auth-service
+    newTag: eu-west-latest
+  - name: 992382449461.dkr.ecr.eu-west-1.amazonaws.com/rideflow/ride-service
+    newTag: eu-west-latest
+  - name: 992382449461.dkr.ecr.eu-west-1.amazonaws.com/rideflow/health-monitor
+    newTag: latest

@@ -1,0 +1,307 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+metadata:
+  name: rideflow-production
+
+# ---------------------------------------------------------------------------
+# Base reference
+# ---------------------------------------------------------------------------
+resources:
+  - ../../base
+
+# ---------------------------------------------------------------------------
+# Namespace
+# ---------------------------------------------------------------------------
+namespace: rideflow-production
+
+# ---------------------------------------------------------------------------
+# Environment-specific labels
+# ---------------------------------------------------------------------------
+commonLabels:
+  rideflow.io/environment: production
+
+commonAnnotations:
+  rideflow.io/environment: production
+  rideflow.io/auto-sync: "false"
+  rideflow.io/requires-approval: "true"
+
+# ---------------------------------------------------------------------------
+# Replicas — 3+ replicas per service in production
+# Critical services (api-gateway, ride-service, payment-service) get more
+# ---------------------------------------------------------------------------
+replicas:
+  # High-traffic / critical path — 4 replicas
+  - name: api-gateway
+    count: 4
+  - name: ride-service
+    count: 4
+  - name: payment-service
+    count: 4
+  - name: matching-service
+    count: 4
+  - name: driver-service
+    count: 4
+
+  # Standard services — 3 replicas
+  - name: auth-service
+    count: 3
+  - name: user-service
+    count: 3
+  - name: notification-service
+    count: 3
+  - name: pricing-service
+    count: 3
+  - name: fraud-service
+    count: 3
+  - name: admin-service
+    count: 3
+  - name: pooling-service
+    count: 3
+  - name: driver-finance-service
+    count: 3
+
+  # Lower-traffic services — 3 replicas (still HA)
+  - name: analytics-service
+    count: 3
+  - name: subscription-service
+    count: 3
+  - name: loyalty-service
+    count: 3
+  - name: negotiation-service
+    count: 3
+  - name: ai-service
+    count: 3
+  - name: marketing-service
+    count: 3
+  - name: tenant-service
+    count: 3
+  - name: billing-service
+    count: 3
+  - name: onboarding-service
+    count: 3
+  - name: saas-admin-service
+    count: 3
+
+# ---------------------------------------------------------------------------
+# ConfigMap patches — production configuration
+# ---------------------------------------------------------------------------
+configMapGenerator:
+  - name: rideflow-shared-config
+    behavior: merge
+    literals:
+      - NODE_ENV=production
+      - LOG_LEVEL=warn
+      - SENTRY_ENVIRONMENT=production
+      - CORS_ALLOWED_ORIGINS=https://rideflow.io,https://admin.rideflow.io,https://driver.rideflow.io
+      - RATE_LIMIT_ENABLED=true
+      - SWAGGER_ENABLED=false
+      - TRACING_SAMPLE_RATE=0.1
+      - COMPRESSION_ENABLED=true
+      - CACHE_TTL_SECONDS=300
+    options:
+      disableNameSuffixHash: true
+
+  - name: rideflow-database-config
+    behavior: merge
+    literals:
+      - DB_HOST=rideflow-production.cluster-xxxx.us-east-1.rds.amazonaws.com
+      - DB_NAME=rideflow_production
+      - DB_POOL_MIN=5
+      - DB_POOL_MAX=20
+      - DB_SSL_MODE=verify-full
+      - DB_CONNECTION_TIMEOUT=10000
+      - DB_IDLE_TIMEOUT=30000
+    options:
+      disableNameSuffixHash: true
+
+# ---------------------------------------------------------------------------
+# Patches — production-grade resources, HA, and security
+# ---------------------------------------------------------------------------
+patches:
+  # Full CPU/memory limits for production
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: all
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 256Mi
+                  limits:
+                    cpu: 1000m
+                    memory: 1Gi
+                env:
+                  - name: NODE_ENV
+                    value: production
+                  - name: LOG_LEVEL
+                    value: warn
+                livenessProbe:
+                  httpGet:
+                    path: /health
+                    port: http
+                  initialDelaySeconds: 30
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+                readinessProbe:
+                  httpGet:
+                    path: /ready
+                    port: http
+                  initialDelaySeconds: 10
+                  periodSeconds: 5
+                  timeoutSeconds: 3
+                  failureThreshold: 3
+            # Pod anti-affinity for HA — spread across nodes
+            affinity:
+              podAntiAffinity:
+                preferredDuringSchedulingIgnoredDuringExecution:
+                  - weight: 100
+                    podAffinityTerm:
+                      labelSelector:
+                        matchExpressions:
+                          - key: app.kubernetes.io/name
+                            operator: In
+                            values:
+                              - "$(APP_NAME)"
+                      topologyKey: kubernetes.io/hostname
+                  - weight: 50
+                    podAffinityTerm:
+                      labelSelector:
+                        matchExpressions:
+                          - key: app.kubernetes.io/name
+                            operator: In
+                            values:
+                              - "$(APP_NAME)"
+                      topologyKey: topology.kubernetes.io/zone
+            # Topology spread constraints for even distribution
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: topology.kubernetes.io/zone
+                whenUnsatisfiable: DoNotSchedule
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/part-of: rideflow
+            # Graceful shutdown
+            terminationGracePeriodSeconds: 30
+    target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+  # HPA — aggressive autoscaling for production
+  - patch: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: all
+      spec:
+        minReplicas: 3
+        maxReplicas: 20
+        behavior:
+          scaleUp:
+            stabilizationWindowSeconds: 60
+            policies:
+              - type: Percent
+                value: 50
+                periodSeconds: 60
+              - type: Pods
+                value: 4
+                periodSeconds: 60
+            selectPolicy: Max
+          scaleDown:
+            stabilizationWindowSeconds: 300
+            policies:
+              - type: Percent
+                value: 25
+                periodSeconds: 120
+            selectPolicy: Min
+        metrics:
+          - type: Resource
+            resource:
+              name: cpu
+              target:
+                type: Utilization
+                averageUtilization: 70
+          - type: Resource
+            resource:
+              name: memory
+              target:
+                type: Utilization
+                averageUtilization: 80
+    target:
+      kind: HorizontalPodAutoscaler
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+  # PDB — strict availability guarantees in production
+  - patch: |
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: all
+      spec:
+        minAvailable: "50%"
+    target:
+      kind: PodDisruptionBudget
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+  # Network policies — restrict ingress to api-gateway and inter-service only
+  - patch: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: all
+      spec:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/part-of: rideflow
+        policyTypes:
+          - Ingress
+          - Egress
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels:
+                    rideflow.io/environment: production
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/part-of: rideflow
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels:
+                    rideflow.io/environment: production
+          - to:
+              - namespaceSelector:
+                  matchLabels:
+                    name: rideflow-infra
+          - to:
+              - ipBlock:
+                  cidr: 0.0.0.0/0
+            ports:
+              - protocol: TCP
+                port: 443
+    target:
+      kind: NetworkPolicy
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+# ---------------------------------------------------------------------------
+# Secrets reference — production secrets from AWS Secrets Manager via ESO
+# ---------------------------------------------------------------------------
+# External secrets are managed by ExternalSecretsOperator
+# Secret store: aws-secrets-manager-production
+# Secret path: rideflow/production/*
+# Rotation: automated via AWS Secrets Manager rotation lambdas
+
+# ---------------------------------------------------------------------------
+# Images — production uses semver-tagged images
+# ---------------------------------------------------------------------------
+images:
+  - name: rideflow/*
+    newName: ECR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/rideflow
+    newTag: v1.0.0

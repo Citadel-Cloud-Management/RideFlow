@@ -1,0 +1,960 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Auth Service API
+  description: |
+    Authentication and authorization service for the RideFlow ride-hailing platform.
+
+    This service handles:
+    - User registration and login (email/phone/OAuth)
+    - OTP-based phone authentication
+    - Token management (access/refresh tokens)
+    - Password management
+    - Session management
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3001/api/v1
+    description: Local development server
+
+tags:
+  - name: Authentication
+    description: User authentication endpoints
+  - name: Phone Authentication
+    description: Phone/OTP-based authentication
+  - name: OAuth
+    description: OAuth provider authentication
+  - name: Password
+    description: Password management
+  - name: Session
+    description: Session management
+  - name: Token
+    description: Token operations
+
+paths:
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Creates a new user account and returns authentication tokens
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: "john.doe@example.com"
+              phone: "+1234567890"
+              password: "SecurePassword123!"
+              firstName: "John"
+              lastName: "Doe"
+              role: "rider"
+      responses:
+        '201':
+          description: User successfully registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                success: true
+                data:
+                  user:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    email: "john.doe@example.com"
+                    phone: "+1234567890"
+                    firstName: "John"
+                    lastName: "Doe"
+                    role: "rider"
+                    createdAt: "2024-01-15T10:30:00Z"
+                  accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refreshToken: "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4..."
+                  expiresIn: 3600
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: "USER_EXISTS"
+                  message: "A user with this email or phone already exists"
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login with email/phone and password
+      description: Authenticates a user with credentials and returns tokens
+      operationId: loginUser
+      parameters:
+        - name: X-Device-Id
+          in: header
+          description: Unique device identifier for session tracking
+          schema:
+            type: string
+          example: "device-abc123"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: "john.doe@example.com"
+              password: "SecurePassword123!"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: "INVALID_CREDENTIALS"
+                  message: "Invalid email or password"
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login/phone:
+    post:
+      tags:
+        - Phone Authentication
+      summary: Request OTP for phone login
+      description: Sends an OTP to the provided phone number for authentication
+      operationId: requestPhoneOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneLoginRequest'
+            example:
+              phone: "+1234567890"
+              channel: "sms"
+      responses:
+        '200':
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPResponse'
+              example:
+                success: true
+                data:
+                  message: "OTP sent successfully"
+                  expiresIn: 300
+                  channel: "sms"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login/phone/resend:
+    post:
+      tags:
+        - Phone Authentication
+      summary: Resend OTP for phone login
+      description: Resends an OTP to the provided phone number
+      operationId: resendPhoneOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneLoginRequest'
+      responses:
+        '200':
+          description: OTP resent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login/phone/verify:
+    post:
+      tags:
+        - Phone Authentication
+      summary: Verify phone OTP and login
+      description: Verifies the OTP and authenticates the user
+      operationId: verifyPhoneOTP
+      parameters:
+        - name: X-Device-Id
+          in: header
+          description: Unique device identifier for session tracking
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyOTPRequest'
+            example:
+              phone: "+1234567890"
+              otp: "123456"
+      responses:
+        '200':
+          description: OTP verified and user authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneVerifyResponse'
+              example:
+                success: true
+                data:
+                  user:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    phone: "+1234567890"
+                  accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refreshToken: "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4..."
+                  expiresIn: 3600
+                  isNewUser: false
+        '400':
+          description: Invalid or expired OTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: "INVALID_OTP"
+                  message: "Invalid or expired OTP"
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/oauth/{provider}:
+    post:
+      tags:
+        - OAuth
+      summary: OAuth login/register
+      description: Authenticate or register using OAuth providers (Google, Apple, Facebook)
+      operationId: oauthLogin
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: OAuth provider name
+          schema:
+            type: string
+            enum: [google, apple, facebook]
+        - name: X-Device-Id
+          in: header
+          description: Unique device identifier for session tracking
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthRequest'
+            example:
+              token: "ya29.a0AfH6SMB..."
+      responses:
+        '200':
+          description: OAuth authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthResponse'
+              example:
+                success: true
+                data:
+                  user:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    email: "john.doe@gmail.com"
+                    firstName: "John"
+                    lastName: "Doe"
+                  accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refreshToken: "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4..."
+                  expiresIn: 3600
+                  isNewUser: true
+        '400':
+          description: Invalid OAuth token or provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Token
+      summary: Refresh access token
+      description: Generates a new access token using a valid refresh token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+            example:
+              refreshToken: "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4..."
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                success: true
+                data:
+                  accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  refreshToken: "bmV3IHJlZnJlc2ggdG9rZW4..."
+                  expiresIn: 3600
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: "INVALID_REFRESH_TOKEN"
+                  message: "Refresh token is invalid or expired"
+
+  /auth/logout:
+    post:
+      tags:
+        - Session
+      summary: Logout and invalidate session
+      description: Logs out the user and invalidates the current session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "Logged out successfully"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout/all:
+    post:
+      tags:
+        - Session
+      summary: Logout from all devices
+      description: Logs out the user from all devices by invalidating all sessions
+      operationId: logoutAll
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logged out from all devices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "Logged out from all devices"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Get current user
+      description: Returns the currently authenticated user's information
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  email: "john.doe@example.com"
+                  phone: "+1234567890"
+                  firstName: "John"
+                  lastName: "Doe"
+                  role: "rider"
+                  emailVerified: true
+                  phoneVerified: true
+                  createdAt: "2024-01-15T10:30:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: "USER_NOT_FOUND"
+                  message: "User not found"
+
+  /auth/password/change:
+    post:
+      tags:
+        - Password
+      summary: Change password
+      description: Changes the password for the authenticated user
+      operationId: changePassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+            example:
+              currentPassword: "OldPassword123!"
+              newPassword: "NewSecurePassword456!"
+      responses:
+        '200':
+          description: Password changed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "Password changed successfully. Please login again."
+        '400':
+          description: Invalid current password or weak new password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/password/reset:
+    post:
+      tags:
+        - Password
+      summary: Request password reset
+      description: Sends a password reset email to the provided email address
+      operationId: requestPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+            example:
+              email: "john.doe@example.com"
+      responses:
+        '200':
+          description: Password reset email sent (if account exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "If an account exists with this email, a reset link has been sent."
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/phone/send-otp:
+    post:
+      tags:
+        - Phone Authentication
+      summary: Send OTP to verify a new phone number
+      description: Sends an OTP to verify a new phone number for authenticated users
+      operationId: sendPhoneVerificationOTP
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneLoginRequest'
+      responses:
+        '200':
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/phone/verify:
+    post:
+      tags:
+        - Phone Authentication
+      summary: Verify and update phone for authenticated user
+      description: Verifies OTP and updates the phone number for the authenticated user
+      operationId: verifyAndUpdatePhone
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyOTPRequest'
+      responses:
+        '200':
+          description: Phone verified and updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                data:
+                  message: "Phone number verified and updated successfully"
+        '400':
+          description: Invalid OTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/verify-token:
+    post:
+      tags:
+        - Token
+      summary: Verify a token is valid
+      description: Internal endpoint to verify if an access token is valid
+      operationId: verifyToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyTokenRequest'
+            example:
+              token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      responses:
+        '200':
+          description: Token verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyTokenResponse'
+              example:
+                success: true
+                valid: true
+                payload:
+                  userId: "550e8400-e29b-41d4-a716-446655440000"
+                  sessionId: "session-123"
+                  role: "rider"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+        phone:
+          type: string
+          pattern: '^\+[1-9]\d{1,14}$'
+          description: User's phone number in E.164 format
+        password:
+          type: string
+          minLength: 8
+          description: User's password (min 8 characters)
+        firstName:
+          type: string
+          description: User's first name
+        lastName:
+          type: string
+          description: User's last name
+        role:
+          type: string
+          enum: [rider, driver]
+          default: rider
+          description: User's role
+
+    LoginRequest:
+      type: object
+      required:
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+        phone:
+          type: string
+          description: User's phone number
+        password:
+          type: string
+          description: User's password
+
+    PhoneLoginRequest:
+      type: object
+      required:
+        - phone
+      properties:
+        phone:
+          type: string
+          pattern: '^\+[1-9]\d{1,14}$'
+          description: Phone number in E.164 format
+        channel:
+          type: string
+          enum: [sms, whatsapp, voice]
+          default: sms
+          description: OTP delivery channel
+
+    VerifyOTPRequest:
+      type: object
+      required:
+        - phone
+        - otp
+      properties:
+        phone:
+          type: string
+          description: Phone number
+        otp:
+          type: string
+          minLength: 6
+          maxLength: 6
+          description: 6-digit OTP code
+
+    OAuthRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: OAuth access token from the provider
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          description: Valid refresh token
+
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          description: Current password
+        newPassword:
+          type: string
+          minLength: 8
+          description: New password (min 8 characters)
+
+    PasswordResetRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          description: Email address for password reset
+
+    VerifyTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: Access token to verify
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: User's unique identifier
+        email:
+          type: string
+          format: email
+          description: User's email address
+        phone:
+          type: string
+          description: User's phone number
+        firstName:
+          type: string
+          description: User's first name
+        lastName:
+          type: string
+          description: User's last name
+        role:
+          type: string
+          enum: [rider, driver, admin]
+          description: User's role
+        emailVerified:
+          type: boolean
+          description: Whether email is verified
+        phoneVerified:
+          type: boolean
+          description: Whether phone is verified
+        createdAt:
+          type: string
+          format: date-time
+          description: Account creation timestamp
+
+    AuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            accessToken:
+              type: string
+              description: JWT access token
+            refreshToken:
+              type: string
+              description: Refresh token
+            expiresIn:
+              type: integer
+              description: Token expiration time in seconds
+
+    TokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+            expiresIn:
+              type: integer
+
+    OTPResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+            expiresIn:
+              type: integer
+              description: OTP expiration time in seconds
+            channel:
+              type: string
+              description: OTP delivery channel used
+
+    PhoneVerifyResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+            expiresIn:
+              type: integer
+            isNewUser:
+              type: boolean
+              description: Whether this is a new user registration
+            message:
+              type: string
+
+    OAuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+            expiresIn:
+              type: integer
+            isNewUser:
+              type: boolean
+
+    UserResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/User'
+
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+
+    VerifyTokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        valid:
+          type: boolean
+        payload:
+          type: object
+          properties:
+            userId:
+              type: string
+              format: uuid
+            sessionId:
+              type: string
+            role:
+              type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          default: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Error code
+            message:
+              type: string
+              description: Human-readable error message
+            details:
+              type: array
+              items:
+                type: object
+              description: Additional error details
+
+  responses:
+    BadRequest:
+      description: Bad request - validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Invalid request parameters"
+              details:
+                - field: "email"
+                  message: "Invalid email format"
+
+    Unauthorized:
+      description: Unauthorized - missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "UNAUTHORIZED"
+              message: "Authentication required"
+
+    TooManyRequests:
+      description: Too many requests - rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: "RATE_LIMIT_EXCEEDED"
+              message: "Too many requests, please try again later"

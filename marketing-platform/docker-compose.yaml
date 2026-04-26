@@ -1,0 +1,212 @@
+version: '3.8'
+
+services:
+  seo-service:
+    build:
+      context: ./backend/services/seo-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  content-service:
+    build:
+      context: ./backend/services/content-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  growth-service:
+    build:
+      context: ./backend/services/growth-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  email-service:
+    build:
+      context: ./backend/services/email-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  social-service:
+    build:
+      context: ./backend/services/social-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  analytics-service:
+    build:
+      context: ./backend/services/analytics-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3006:3006"
+    environment:
+      - PORT=3006
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  personalization-service:
+    build:
+      context: ./backend/services/personalization-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3007:3007"
+    environment:
+      - PORT=3007
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  reputation-service:
+    build:
+      context: ./backend/services/reputation-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3008:3008"
+    environment:
+      - PORT=3008
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  localization-service:
+    build:
+      context: ./backend/services/localization-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3009:3009"
+    environment:
+      - PORT=3009
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  commerce-service:
+    build:
+      context: ./backend/services/commerce-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3010:3010"
+    environment:
+      - PORT=3010
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  ai-content-service:
+    build:
+      context: ./backend/services/ai-content-service
+      dockerfile: ../../Dockerfile
+    ports:
+      - "3011:3011"
+    environment:
+      - PORT=3011
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - DYNAMODB_ENDPOINT=http://dynamodb:8000
+      - BEDROCK_MODEL_ID=anthropic.claude-3-sonnet-20240229-v1:0
+    depends_on:
+      - dynamodb
+    networks:
+      - marketing-network
+
+  # Local DynamoDB
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    ports:
+      - "8000:8000"
+    command: "-jar DynamoDBLocal.jar -sharedDb"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    networks:
+      - marketing-network
+
+  # LocalStack for AWS services simulation
+  localstack:
+    image: localstack/localstack:latest
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,sqs,sns,ses,comprehend,translate,bedrock
+      - DEBUG=1
+      - DATA_DIR=/tmp/localstack/data
+    volumes:
+      - localstack-data:/tmp/localstack
+    networks:
+      - marketing-network
+
+networks:
+  marketing-network:
+    driver: bridge
+
+volumes:
+  dynamodb-data:
+  localstack-data:

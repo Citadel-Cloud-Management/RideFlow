@@ -1,0 +1,29 @@
+# ===========================================
+# RideFlow Node.js Service Development Dockerfile
+# ===========================================
+
+FROM node:20-alpine
+
+# Install build tools and debugging utilities
+RUN apk add --no-cache python3 make g++ curl
+
+# Install pnpm
+RUN npm install -g pnpm
+
+WORKDIR /app
+
+# Copy package files
+ARG SERVICE_NAME
+COPY backend/services/${SERVICE_NAME}/package.json ./
+
+# Install all dependencies (including devDependencies)
+RUN pnpm install
+
+# Copy shared types
+COPY backend/shared ../shared/
+
+# Expose debugger port
+EXPOSE 9229
+
+# Default command (can be overridden)
+CMD ["pnpm", "dev"]

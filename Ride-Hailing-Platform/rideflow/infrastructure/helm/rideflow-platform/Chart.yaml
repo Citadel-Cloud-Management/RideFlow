@@ -1,0 +1,15 @@
+apiVersion: v2
+name: rideflow-platform
+description: RideFlow Platform - 23 Microservices
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - rideflow
+  - ride-hailing
+  - microservices
+  - platform
+  - kubernetes
+maintainers:
+  - name: RideFlow Platform Team
+home: https://github.com/rideflow/rideflow

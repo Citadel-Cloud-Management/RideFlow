@@ -1,0 +1,189 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+metadata:
+  name: rideflow-staging
+
+# ---------------------------------------------------------------------------
+# Base reference
+# ---------------------------------------------------------------------------
+resources:
+  - ../../base
+
+# ---------------------------------------------------------------------------
+# Namespace
+# ---------------------------------------------------------------------------
+namespace: rideflow-staging
+
+# ---------------------------------------------------------------------------
+# Environment-specific labels
+# ---------------------------------------------------------------------------
+commonLabels:
+  rideflow.io/environment: staging
+
+commonAnnotations:
+  rideflow.io/environment: staging
+  rideflow.io/auto-sync: "true"
+
+# ---------------------------------------------------------------------------
+# Replicas — 2 replicas per service in staging
+# ---------------------------------------------------------------------------
+replicas:
+  - name: api-gateway
+    count: 2
+  - name: auth-service
+    count: 2
+  - name: user-service
+    count: 2
+  - name: ride-service
+    count: 2
+  - name: driver-service
+    count: 2
+  - name: payment-service
+    count: 2
+  - name: notification-service
+    count: 2
+  - name: matching-service
+    count: 2
+  - name: pricing-service
+    count: 2
+  - name: analytics-service
+    count: 2
+  - name: subscription-service
+    count: 2
+  - name: loyalty-service
+    count: 2
+  - name: pooling-service
+    count: 2
+  - name: negotiation-service
+    count: 2
+  - name: driver-finance-service
+    count: 2
+  - name: fraud-service
+    count: 2
+  - name: admin-service
+    count: 2
+  - name: ai-service
+    count: 2
+  - name: marketing-service
+    count: 2
+  - name: tenant-service
+    count: 2
+  - name: billing-service
+    count: 2
+  - name: onboarding-service
+    count: 2
+  - name: saas-admin-service
+    count: 2
+
+# ---------------------------------------------------------------------------
+# ConfigMap patches — staging-specific configuration
+# ---------------------------------------------------------------------------
+configMapGenerator:
+  - name: rideflow-shared-config
+    behavior: merge
+    literals:
+      - NODE_ENV=staging
+      - LOG_LEVEL=info
+      - SENTRY_ENVIRONMENT=staging
+      - CORS_ALLOWED_ORIGINS=https://staging.rideflow.io,https://staging-admin.rideflow.io
+      - RATE_LIMIT_ENABLED=true
+      - SWAGGER_ENABLED=true
+      - TRACING_SAMPLE_RATE=1.0
+    options:
+      disableNameSuffixHash: true
+
+  - name: rideflow-database-config
+    behavior: merge
+    literals:
+      - DB_HOST=rideflow-db-staging.rideflow-staging.svc.cluster.local
+      - DB_NAME=rideflow_staging
+      - DB_POOL_MIN=2
+      - DB_POOL_MAX=10
+      - DB_SSL_MODE=require
+    options:
+      disableNameSuffixHash: true
+
+# ---------------------------------------------------------------------------
+# Patches — moderate resources for staging
+# ---------------------------------------------------------------------------
+patches:
+  # Moderate CPU/memory limits — production-like but smaller
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: all
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+                env:
+                  - name: NODE_ENV
+                    value: staging
+                  - name: LOG_LEVEL
+                    value: info
+    target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+  # HPA — moderate scaling for staging
+  - patch: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: all
+      spec:
+        minReplicas: 2
+        maxReplicas: 5
+        metrics:
+          - type: Resource
+            resource:
+              name: cpu
+              target:
+                type: Utilization
+                averageUtilization: 75
+          - type: Resource
+            resource:
+              name: memory
+              target:
+                type: Utilization
+                averageUtilization: 80
+    target:
+      kind: HorizontalPodAutoscaler
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+  # PDB — at least 1 pod available during disruptions
+  - patch: |
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: all
+      spec:
+        minAvailable: 1
+    target:
+      kind: PodDisruptionBudget
+      labelSelector: app.kubernetes.io/part-of=rideflow
+
+# ---------------------------------------------------------------------------
+# Secrets reference — staging secrets from AWS Secrets Manager via ESO
+# ---------------------------------------------------------------------------
+# External secrets are managed by ExternalSecretsOperator
+# Secret store: aws-secrets-manager-staging
+# Secret path: rideflow/staging/*
+
+# ---------------------------------------------------------------------------
+# Images — staging uses staging branch builds with SHA tags
+# ---------------------------------------------------------------------------
+images:
+  - name: rideflow/*
+    newName: ECR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/rideflow
+    newTag: staging-latest

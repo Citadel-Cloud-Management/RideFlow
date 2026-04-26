@@ -1,0 +1,30 @@
+mount_point: ai/
+default_model: claude-sonnet-4-6
+reasoning_model: claude-opus-4-6
+fast_model: claude-haiku-4-5
+
+prompt_dir: ai/prompts/
+eval_dir: ai/evals/
+agent_dir: ai/agents/
+data_dir: ai/data/
+
+eval_threshold:
+  accuracy: 0.85
+  format_compliance: 0.95
+  tool_use_correctness: 0.90
+  safety: 1.0
+  latency_p95_ms: 3000
+
+memory:
+  vector_store: opensearch
+  relational_store: postgresql
+  cache: redis
+
+tenant_isolation:
+  strategy: context_scoped
+  audit: true
+
+observability:
+  tracing: opentelemetry
+  metrics: prometheus
+  logging: pino

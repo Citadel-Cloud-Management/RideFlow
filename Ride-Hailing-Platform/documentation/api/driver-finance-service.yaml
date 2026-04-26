@@ -1,0 +1,907 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Driver Finance Service API
+  description: |
+    Driver financial management service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Wallet balance management
+    - Earnings dashboard
+    - Transaction history
+    - Instant pay / cashout
+    - Regular payouts
+    - Driver loans
+    - Savings goals
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/finance
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/finance
+    description: Staging server
+  - url: http://localhost:3018/api/v1/finance
+    description: Local development
+
+tags:
+  - name: Wallet
+    description: Wallet and balance endpoints
+  - name: Transactions
+    description: Transaction history endpoints
+  - name: Payouts
+    description: Payout and cashout endpoints
+  - name: Loans
+    description: Driver loan endpoints
+  - name: Savings
+    description: Savings goals endpoints
+  - name: Internal
+    description: Internal service-to-service endpoints
+
+paths:
+  /wallet:
+    get:
+      tags: [Wallet]
+      summary: Get wallet balance
+      operationId: getWalletBalance
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Wallet balance details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /dashboard:
+    get:
+      tags: [Wallet]
+      summary: Get earnings dashboard
+      operationId: getEarningsDashboard
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Earnings dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarningsDashboardResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /transactions:
+    get:
+      tags: [Transactions]
+      summary: Get transaction history
+      operationId: getTransactionHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [RIDE_EARNING, TIP, BONUS, PAYOUT, LOAN_DISBURSEMENT, LOAN_REPAYMENT, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL]
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Transaction history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionHistoryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /instant-pay:
+    post:
+      tags: [Payouts]
+      summary: Request instant cashout
+      operationId: requestInstantPay
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutRequest'
+      responses:
+        '200':
+          description: Instant pay processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payout:
+    post:
+      tags: [Payouts]
+      summary: Request regular payout
+      operationId: requestPayout
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutRequest'
+      responses:
+        '200':
+          description: Payout request submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /loans/eligibility:
+    post:
+      tags: [Loans]
+      summary: Check loan eligibility
+      operationId: checkLoanEligibility
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0.01
+                  example: 50000
+      responses:
+        '200':
+          description: Loan eligibility result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanEligibilityResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /loans/apply:
+    post:
+      tags: [Loans]
+      summary: Apply for a loan
+      operationId: applyForLoan
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanApplicationRequest'
+      responses:
+        '201':
+          description: Loan application submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /loans/{id}/repay:
+    post:
+      tags: [Loans]
+      summary: Make loan repayment
+      operationId: makeLoanRepayment
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0.01
+                paymentMethod:
+                  type: string
+                  enum: [WALLET, BANK_TRANSFER, MOBILE_MONEY]
+      responses:
+        '200':
+          description: Repayment processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanRepaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /savings/goals:
+    post:
+      tags: [Savings]
+      summary: Create savings goal
+      operationId: createSavingsGoal
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSavingsGoalRequest'
+      responses:
+        '201':
+          description: Savings goal created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavingsGoalResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /savings/goals/{id}/contribute:
+    post:
+      tags: [Savings]
+      summary: Contribute to savings goal
+      operationId: contributeSavings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0.01
+                  example: 1000
+      responses:
+        '200':
+          description: Contribution successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavingsTransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /savings/goals/{id}/withdraw:
+    post:
+      tags: [Savings]
+      summary: Withdraw from savings goal
+      operationId: withdrawSavings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0.01
+      responses:
+        '200':
+          description: Withdrawal successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavingsTransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /internal/credit-earning:
+    post:
+      tags: [Internal]
+      summary: Credit ride earning (internal)
+      operationId: creditRideEarning
+      description: Internal endpoint for ride service to credit driver earnings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId, rideId, amount]
+              properties:
+                driverId:
+                  type: string
+                  format: uuid
+                rideId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                tip:
+                  type: number
+                  default: 0
+                driverTier:
+                  type: string
+                  enum: [bronze, silver, gold, platinum]
+                  default: bronze
+      responses:
+        '200':
+          description: Earning credited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /internal/credit-bonus:
+    post:
+      tags: [Internal]
+      summary: Credit bonus (internal)
+      operationId: creditBonus
+      description: Internal endpoint to credit driver bonuses
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId, amount, bonusType]
+              properties:
+                driverId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                bonusType:
+                  type: string
+                  enum: [REFERRAL, QUEST, SURGE, LOYALTY, PROMO]
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Bonus credited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    WalletBalanceResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            availableBalance:
+              type: number
+              example: 45000.50
+            pendingBalance:
+              type: number
+              example: 5000.00
+            totalEarnings:
+              type: number
+              example: 250000.00
+            todayEarnings:
+              type: number
+              example: 8500.00
+            weekEarnings:
+              type: number
+              example: 45000.00
+            currency:
+              type: string
+              example: NGN
+            lastUpdated:
+              type: string
+              format: date-time
+
+    EarningsDashboardResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            today:
+              $ref: '#/components/schemas/EarningsSummary'
+            thisWeek:
+              $ref: '#/components/schemas/EarningsSummary'
+            thisMonth:
+              $ref: '#/components/schemas/EarningsSummary'
+            trends:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  earnings:
+                    type: number
+                  trips:
+                    type: integer
+            topEarningHours:
+              type: array
+              items:
+                type: object
+                properties:
+                  hour:
+                    type: integer
+                  averageEarnings:
+                    type: number
+            savingsProgress:
+              type: number
+              description: Total savings as percentage of earnings
+
+    EarningsSummary:
+      type: object
+      properties:
+        totalEarnings:
+          type: number
+        rideEarnings:
+          type: number
+        tips:
+          type: number
+        bonuses:
+          type: number
+        tripCount:
+          type: integer
+        onlineHours:
+          type: number
+        earningsPerHour:
+          type: number
+
+    TransactionHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transactions:
+              type: array
+              items:
+                $ref: '#/components/schemas/Transaction'
+            total:
+              type: integer
+            limit:
+              type: integer
+            offset:
+              type: integer
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [RIDE_EARNING, TIP, BONUS, PAYOUT, LOAN_DISBURSEMENT, LOAN_REPAYMENT, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL]
+        amount:
+          type: number
+        balance:
+          type: number
+          description: Balance after transaction
+        description:
+          type: string
+        reference:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED]
+        metadata:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+
+    TransactionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Transaction'
+
+    PayoutRequest:
+      type: object
+      required: [amount, payoutMethod]
+      properties:
+        amount:
+          type: number
+          minimum: 0.01
+          example: 10000
+        payoutMethod:
+          type: string
+          enum: [BANK_TRANSFER, MOBILE_MONEY, INSTANT_PAY]
+        bankCode:
+          type: string
+          description: Required for BANK_TRANSFER
+        accountNumber:
+          type: string
+          description: Required for BANK_TRANSFER
+        accountName:
+          type: string
+          description: Required for BANK_TRANSFER
+        mobileNumber:
+          type: string
+          description: Required for MOBILE_MONEY
+        mobileProvider:
+          type: string
+          description: Required for MOBILE_MONEY
+
+    PayoutResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            payoutId:
+              type: string
+              format: uuid
+            amount:
+              type: number
+            fee:
+              type: number
+            netAmount:
+              type: number
+            method:
+              type: string
+            status:
+              type: string
+              enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+            estimatedArrival:
+              type: string
+              format: date-time
+            reference:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+
+    LoanEligibilityResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            eligible:
+              type: boolean
+            maxAmount:
+              type: number
+            requestedAmount:
+              type: number
+            interestRate:
+              type: number
+              description: Annual interest rate as percentage
+            processingFee:
+              type: number
+            availableTerms:
+              type: array
+              items:
+                type: integer
+              description: Available term lengths in months
+            monthlyPayment:
+              type: number
+              description: Estimated monthly payment for requested amount
+            reasons:
+              type: array
+              items:
+                type: string
+              description: Reasons for ineligibility if not eligible
+
+    LoanApplicationRequest:
+      type: object
+      required: [loanType, amount, termMonths]
+      properties:
+        loanType:
+          type: string
+          enum: [VEHICLE_PURCHASE, VEHICLE_REPAIR, FUEL_ADVANCE, EMERGENCY, SCHOOL_FEES, MEDICAL]
+        amount:
+          type: number
+          minimum: 0.01
+          example: 50000
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 36
+          example: 12
+
+    LoanResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            loanId:
+              type: string
+              format: uuid
+            loanType:
+              type: string
+            principalAmount:
+              type: number
+            interestRate:
+              type: number
+            processingFee:
+              type: number
+            totalAmount:
+              type: number
+            termMonths:
+              type: integer
+            monthlyPayment:
+              type: number
+            status:
+              type: string
+              enum: [PENDING_APPROVAL, APPROVED, DISBURSED, ACTIVE, PAID_OFF, DEFAULTED]
+            disbursementDate:
+              type: string
+              format: date-time
+            firstPaymentDate:
+              type: string
+              format: date
+            createdAt:
+              type: string
+              format: date-time
+
+    LoanRepaymentResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            repaymentId:
+              type: string
+              format: uuid
+            loanId:
+              type: string
+              format: uuid
+            amount:
+              type: number
+            principalPaid:
+              type: number
+            interestPaid:
+              type: number
+            remainingBalance:
+              type: number
+            status:
+              type: string
+              enum: [PENDING, COMPLETED, FAILED]
+            paymentMethod:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+
+    CreateSavingsGoalRequest:
+      type: object
+      required: [name, targetAmount]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Emergency Fund
+        targetAmount:
+          type: number
+          minimum: 0.01
+          example: 100000
+        category:
+          type: string
+          enum: [GENERAL, VEHICLE, EDUCATION, EMERGENCY, RETIREMENT, FAMILY]
+        targetDate:
+          type: string
+          format: date-time
+        autoSaveEnabled:
+          type: boolean
+          default: false
+        autoSavePercent:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of each ride earning to auto-save
+        autoSaveAmount:
+          type: number
+          description: Fixed amount to auto-save per ride
+        autoSaveFrequency:
+          type: string
+          enum: [PER_RIDE, DAILY, WEEKLY]
+        lockedUntil:
+          type: string
+          format: date-time
+          description: Lock savings until this date
+        earlyWithdrawalPenalty:
+          type: number
+          minimum: 0
+          maximum: 50
+          description: Penalty percentage for early withdrawal
+
+    SavingsGoalResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            targetAmount:
+              type: number
+            currentAmount:
+              type: number
+            progress:
+              type: number
+              description: Progress percentage
+            category:
+              type: string
+            targetDate:
+              type: string
+              format: date-time
+            autoSaveEnabled:
+              type: boolean
+            autoSavePercent:
+              type: number
+            autoSaveAmount:
+              type: number
+            autoSaveFrequency:
+              type: string
+            lockedUntil:
+              type: string
+              format: date-time
+            earlyWithdrawalPenalty:
+              type: number
+            interestEarned:
+              type: number
+            status:
+              type: string
+              enum: [ACTIVE, COMPLETED, WITHDRAWN]
+            createdAt:
+              type: string
+              format: date-time
+
+    SavingsTransactionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transactionId:
+              type: string
+              format: uuid
+            goalId:
+              type: string
+              format: uuid
+            type:
+              type: string
+              enum: [DEPOSIT, WITHDRAWAL, INTEREST, PENALTY]
+            amount:
+              type: number
+            balanceAfter:
+              type: number
+            penaltyApplied:
+              type: number
+            description:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

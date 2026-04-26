@@ -1,0 +1,30 @@
+{
+  "name": "@rideflow/shared-schemas",
+  "version": "1.0.0",
+  "description": "Shared Zod validation schemas for RideFlow microservices",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "lint": "eslint src --ext .ts",
+    "test": "vitest"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./auth": "./dist/auth.js",
+    "./user": "./dist/user.js",
+    "./ride": "./dist/ride.js",
+    "./driver": "./dist/driver.js",
+    "./payment": "./dist/payment.js",
+    "./common": "./dist/common.js"
+  },
+  "dependencies": {
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.5",
+    "typescript": "^5.3.3",
+    "vitest": "^1.1.0"
+  }
+}

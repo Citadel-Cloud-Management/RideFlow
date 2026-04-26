@@ -1,0 +1,365 @@
+/**
+ * Zustand Store Template: {{STORE_NAME}}
+ *
+ * Typed state management with actions, selectors, and middleware.
+ *
+ * Usage:
+ *   Replace {{STORE_NAME}}, {{RESOURCE}} with actual values.
+ *   Copy to: src/stores/{{storeName}}.ts
+ */
+
+import { create } from 'zustand';
+import { devtools, persist, subscribeWithSelector } from 'zustand/middleware';
+import { immer } from 'zustand/middleware/immer';
+
+// --- Types ---
+
+export interface {{RESOURCE}} {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface {{RESOURCE}}Filters {
+  search: string;
+  status: string | null;
+  sortBy: string;
+  sortOrder: 'asc' | 'desc';
+}
+
+export interface {{STORE_NAME}}State {
+  // --- Data ---
+  items: {{RESOURCE}}[];
+  selectedId: string | null;
+  isLoading: boolean;
+  error: string | null;
+
+  // --- Filters ---
+  filters: {{RESOURCE}}Filters;
+  page: number;
+  limit: number;
+  total: number;
+
+  // --- UI State ---
+  isCreateDialogOpen: boolean;
+  isEditDialogOpen: boolean;
+  isDeleteDialogOpen: boolean;
+}
+
+export interface {{STORE_NAME}}Actions {
+  // --- Data Actions ---
+  setItems: (items: {{RESOURCE}}[]) => void;
+  addItem: (item: {{RESOURCE}}) => void;
+  updateItem: (id: string, updates: Partial<{{RESOURCE}}>) => void;
+  removeItem: (id: string) => void;
+
+  // --- Selection ---
+  selectItem: (id: string | null) => void;
+  getSelectedItem: () => {{RESOURCE}} | undefined;
+
+  // --- Loading/Error ---
+  setLoading: (isLoading: boolean) => void;
+  setError: (error: string | null) => void;
+
+  // --- Filters ---
+  setSearch: (search: string) => void;
+  setStatusFilter: (status: string | null) => void;
+  setSorting: (sortBy: string, sortOrder: 'asc' | 'desc') => void;
+  resetFilters: () => void;
+
+  // --- Pagination ---
+  setPage: (page: number) => void;
+  setTotal: (total: number) => void;
+  nextPage: () => void;
+  prevPage: () => void;
+
+  // --- Dialog State ---
+  openCreateDialog: () => void;
+  openEditDialog: (id: string) => void;
+  openDeleteDialog: (id: string) => void;
+  closeDialogs: () => void;
+
+  // --- Reset ---
+  reset: () => void;
+}
+
+// --- Initial State ---
+
+const initialFilters: {{RESOURCE}}Filters = {
+  search: '',
+  status: null,
+  sortBy: 'createdAt',
+  sortOrder: 'desc',
+};
+
+const initialState: {{STORE_NAME}}State = {
+  items: [],
+  selectedId: null,
+  isLoading: false,
+  error: null,
+  filters: initialFilters,
+  page: 1,
+  limit: 20,
+  total: 0,
+  isCreateDialogOpen: false,
+  isEditDialogOpen: false,
+  isDeleteDialogOpen: false,
+};
+
+// --- Store ---
+
+export const use{{STORE_NAME}} = create<{{STORE_NAME}}State & {{STORE_NAME}}Actions>()(
+  devtools(
+    persist(
+      subscribeWithSelector(
+        immer((set, get) => ({
+          ...initialState,
+
+          // --- Data Actions ---
+
+          setItems: (items) =>
+            set(
+              (state) => {
+                state.items = items;
+                state.error = null;
+              },
+              false,
+              'setItems',
+            ),
+
+          addItem: (item) =>
+            set(
+              (state) => {
+                state.items = [item, ...state.items];
+                state.total += 1;
+              },
+              false,
+              'addItem',
+            ),
+
+          updateItem: (id, updates) =>
+            set(
+              (state) => {
+                const index = state.items.findIndex((i) => i.id === id);
+                if (index !== -1) {
+                  state.items[index] = { ...state.items[index], ...updates };
+                }
+              },
+              false,
+              'updateItem',
+            ),
+
+          removeItem: (id) =>
+            set(
+              (state) => {
+                state.items = state.items.filter((i) => i.id !== id);
+                state.total -= 1;
+                if (state.selectedId === id) {
+                  state.selectedId = null;
+                }
+              },
+              false,
+              'removeItem',
+            ),
+
+          // --- Selection ---
+
+          selectItem: (id) =>
+            set(
+              (state) => {
+                state.selectedId = id;
+              },
+              false,
+              'selectItem',
+            ),
+
+          getSelectedItem: () => {
+            const { items, selectedId } = get();
+            return items.find((i) => i.id === selectedId);
+          },
+
+          // --- Loading/Error ---
+
+          setLoading: (isLoading) =>
+            set(
+              (state) => {
+                state.isLoading = isLoading;
+              },
+              false,
+              'setLoading',
+            ),
+
+          setError: (error) =>
+            set(
+              (state) => {
+                state.error = error;
+                state.isLoading = false;
+              },
+              false,
+              'setError',
+            ),
+
+          // --- Filters ---
+
+          setSearch: (search) =>
+            set(
+              (state) => {
+                state.filters.search = search;
+                state.page = 1;
+              },
+              false,
+              'setSearch',
+            ),
+
+          setStatusFilter: (status) =>
+            set(
+              (state) => {
+                state.filters.status = status;
+                state.page = 1;
+              },
+              false,
+              'setStatusFilter',
+            ),
+
+          setSorting: (sortBy, sortOrder) =>
+            set(
+              (state) => {
+                state.filters.sortBy = sortBy;
+                state.filters.sortOrder = sortOrder;
+                state.page = 1;
+              },
+              false,
+              'setSorting',
+            ),
+
+          resetFilters: () =>
+            set(
+              (state) => {
+                state.filters = initialFilters;
+                state.page = 1;
+              },
+              false,
+              'resetFilters',
+            ),
+
+          // --- Pagination ---
+
+          setPage: (page) =>
+            set(
+              (state) => {
+                state.page = page;
+              },
+              false,
+              'setPage',
+            ),
+
+          setTotal: (total) =>
+            set(
+              (state) => {
+                state.total = total;
+              },
+              false,
+              'setTotal',
+            ),
+
+          nextPage: () =>
+            set(
+              (state) => {
+                const totalPages = Math.ceil(state.total / state.limit);
+                if (state.page < totalPages) {
+                  state.page += 1;
+                }
+              },
+              false,
+              'nextPage',
+            ),
+
+          prevPage: () =>
+            set(
+              (state) => {
+                if (state.page > 1) {
+                  state.page -= 1;
+                }
+              },
+              false,
+              'prevPage',
+            ),
+
+          // --- Dialog State ---
+
+          openCreateDialog: () =>
+            set(
+              (state) => {
+                state.isCreateDialogOpen = true;
+                state.selectedId = null;
+              },
+              false,
+              'openCreateDialog',
+            ),
+
+          openEditDialog: (id) =>
+            set(
+              (state) => {
+                state.isEditDialogOpen = true;
+                state.selectedId = id;
+              },
+              false,
+              'openEditDialog',
+            ),
+
+          openDeleteDialog: (id) =>
+            set(
+              (state) => {
+                state.isDeleteDialogOpen = true;
+                state.selectedId = id;
+              },
+              false,
+              'openDeleteDialog',
+            ),
+
+          closeDialogs: () =>
+            set(
+              (state) => {
+                state.isCreateDialogOpen = false;
+                state.isEditDialogOpen = false;
+                state.isDeleteDialogOpen = false;
+              },
+              false,
+              'closeDialogs',
+            ),
+
+          // --- Reset ---
+
+          reset: () =>
+            set(
+              () => initialState,
+              false,
+              'reset',
+            ),
+        })),
+      ),
+      {
+        name: '{{resource}}-store',
+        partialize: (state) => ({
+          filters: state.filters,
+          limit: state.limit,
+        }),
+      },
+    ),
+    { name: '{{STORE_NAME}}' },
+  ),
+);
+
+// --- Selectors ---
+
+export const select{{RESOURCE}}s = (state: {{STORE_NAME}}State) => state.items;
+export const selectSelected{{RESOURCE}} = (state: {{STORE_NAME}}State & {{STORE_NAME}}Actions) =>
+  state.getSelectedItem();
+export const selectIsLoading = (state: {{STORE_NAME}}State) => state.isLoading;
+export const selectFilters = (state: {{STORE_NAME}}State) => state.filters;
+export const selectPagination = (state: {{STORE_NAME}}State) => ({
+  page: state.page,
+  limit: state.limit,
+  total: state.total,
+  totalPages: Math.ceil(state.total / state.limit),
+});

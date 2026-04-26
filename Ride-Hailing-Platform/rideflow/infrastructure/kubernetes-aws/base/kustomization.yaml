@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+commonLabels:
+  app.kubernetes.io/managed-by: kustomize
+  app.kubernetes.io/part-of: rideflow
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secrets.yaml
+  - api-gateway/deployment.yaml
+  - api-gateway/service.yaml
+  - auth-service/deployment.yaml
+  - auth-service/service.yaml
+  - user-service/deployment.yaml
+  - user-service/service.yaml
+  - driver-service/deployment.yaml
+  - driver-service/service.yaml
+  - ride-service/deployment.yaml
+  - ride-service/service.yaml
+  - payment-service/deployment.yaml
+  - payment-service/service.yaml
+  - notification-service/deployment.yaml
+  - notification-service/service.yaml
+  - pricing-service/deployment.yaml
+  - pricing-service/service.yaml
+  - matching-service/deployment.yaml
+  - matching-service/service.yaml
+  - loyalty-service/deployment.yaml
+  - loyalty-service/service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - karpenter-provisioner.yaml

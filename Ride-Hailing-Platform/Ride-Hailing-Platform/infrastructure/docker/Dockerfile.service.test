@@ -1,0 +1,28 @@
+# ===========================================
+# RideFlow Node.js Service Test Dockerfile
+# ===========================================
+
+FROM node:20-alpine
+
+# Install build tools
+RUN apk add --no-cache python3 make g++
+
+# Install pnpm
+RUN npm install -g pnpm
+
+WORKDIR /app
+
+# Copy package files
+ARG SERVICE_NAME
+COPY backend/services/${SERVICE_NAME}/package.json ./
+COPY pnpm-lock.yaml ./
+
+# Install all dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY backend/services/${SERVICE_NAME} ./
+COPY backend/shared ../shared/
+
+# Default command runs tests
+CMD ["pnpm", "test:ci"]

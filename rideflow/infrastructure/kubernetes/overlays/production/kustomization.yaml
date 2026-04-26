@@ -1,0 +1,313 @@
+# ===========================================
+# RideFlow Production Overlay
+# ===========================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+resources:
+  - ../../base
+
+namePrefix: ""
+nameSuffix: ""
+
+commonLabels:
+  environment: production
+
+# Strategic Merge Patches for anti-affinity rules
+patchesStrategicMerge:
+  - anti-affinity-patches.yaml
+
+patches:
+  # ===========================================
+  # CRITICAL TIER - Deployment Replicas
+  # ===========================================
+  - patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+    target:
+      kind: Deployment
+      name: api-gateway
+  - patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+    target:
+      kind: Deployment
+      name: auth-service
+  - patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+    target:
+      kind: Deployment
+      name: ride-service
+  - patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+    target:
+      kind: Deployment
+      name: payment-service
+
+  # ===========================================
+  # CRITICAL TIER - Resource Limits
+  # ===========================================
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "500m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "512Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "2000m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "1Gi"
+    target:
+      kind: Deployment
+      name: api-gateway
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "500m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "1Gi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "2000m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "2Gi"
+    target:
+      kind: Deployment
+      name: ride-service
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "300m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "512Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "1000m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "1Gi"
+    target:
+      kind: Deployment
+      name: auth-service
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "300m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "512Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "1500m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "1Gi"
+    target:
+      kind: Deployment
+      name: payment-service
+
+  # ===========================================
+  # CRITICAL TIER - HPA Settings (min: 3, max: 20)
+  # ===========================================
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+    target:
+      kind: HorizontalPodAutoscaler
+      name: api-gateway-hpa
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+    target:
+      kind: HorizontalPodAutoscaler
+      name: auth-service-hpa
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+    target:
+      kind: HorizontalPodAutoscaler
+      name: ride-service-hpa
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+    target:
+      kind: HorizontalPodAutoscaler
+      name: payment-service-hpa
+
+  # ===========================================
+  # HIGH TIER - HPA Settings (min: 2, max: 15)
+  # ===========================================
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 15
+    target:
+      kind: HorizontalPodAutoscaler
+      name: matching-service-hpa
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 15
+    target:
+      kind: HorizontalPodAutoscaler
+      name: pricing-service-hpa
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 15
+    target:
+      kind: HorizontalPodAutoscaler
+      name: notification-service-hpa
+
+  # ===========================================
+  # MEDIUM TIER - HPA Settings (min: 2, max: 10)
+  # Already set in base hpa.yaml
+  # ===========================================
+
+  # ===========================================
+  # Priority Classes for Production Workloads
+  # ===========================================
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-critical
+    target:
+      kind: Deployment
+      name: api-gateway
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-critical
+    target:
+      kind: Deployment
+      name: auth-service
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-critical
+    target:
+      kind: Deployment
+      name: ride-service
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-critical
+    target:
+      kind: Deployment
+      name: payment-service
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-high
+    target:
+      kind: Deployment
+      name: matching-service
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-high
+    target:
+      kind: Deployment
+      name: pricing-service
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: rideflow-high
+    target:
+      kind: Deployment
+      name: notification-service
+
+configMapGenerator:
+  - name: rideflow-common-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=warn
+      - NODE_ENV=production
+
+# IMPORTANT: Image tags are set by CD pipeline using kustomize edit set image
+# DO NOT use 'latest' tags - all production images must use immutable references
+# The CD pipeline sets these to version tags (e.g., v1.2.3) or SHA digests
+images:
+  # Core Services
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/api-gateway
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/auth-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/user-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/driver-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/ride-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/payment-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/notification-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  # Matching & Pricing
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/matching-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/pricing-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/negotiation-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/pooling-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  # Business Services
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/subscription-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/loyalty-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/admin-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/driver-finance-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  # Specialized Services
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/ai-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/analytics-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/maps-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/safety-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/sustainability-service
+    newTag: "0.0.0-placeholder"  # Set by CD pipeline

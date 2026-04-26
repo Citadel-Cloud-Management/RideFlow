@@ -1,0 +1,101 @@
+{
+  "description": "Realistic geographic data for RideFlow load testing",
+  "cities": {
+    "san_francisco": {
+      "name": "San Francisco",
+      "bounds": {
+        "minLat": 37.7,
+        "maxLat": 37.8,
+        "minLng": -122.5,
+        "maxLng": -122.4
+      },
+      "landmarks": [
+        {
+          "name": "Downtown SF",
+          "latitude": 37.7749,
+          "longitude": -122.4194,
+          "type": "business"
+        },
+        {
+          "name": "Financial District",
+          "latitude": 37.7900,
+          "longitude": -122.4161,
+          "type": "business"
+        },
+        {
+          "name": "Mission District",
+          "latitude": 37.7558,
+          "longitude": -122.4449,
+          "type": "residential"
+        },
+        {
+          "name": "Marina",
+          "latitude": 37.8044,
+          "longitude": -122.4381,
+          "type": "entertainment"
+        },
+        {
+          "name": "SFO Airport",
+          "latitude": 37.6213,
+          "longitude": -122.3790,
+          "type": "transit"
+        },
+        {
+          "name": "Oracle Park",
+          "latitude": 37.7786,
+          "longitude": -122.3893,
+          "type": "venue"
+        },
+        {
+          "name": "Chase Center",
+          "latitude": 37.7679,
+          "longitude": -122.3877,
+          "type": "venue"
+        }
+      ],
+      "peakHourZones": [
+        {
+          "name": "Downtown Morning Rush",
+          "center": { "latitude": 37.7900, "longitude": -122.4161 },
+          "radius": 2,
+          "peakHours": [7, 8, 9]
+        },
+        {
+          "name": "Financial District Evening Rush",
+          "center": { "latitude": 37.7900, "longitude": -122.4161 },
+          "radius": 2,
+          "peakHours": [17, 18, 19]
+        },
+        {
+          "name": "Event Zone - Oracle Park",
+          "center": { "latitude": 37.7786, "longitude": -122.3893 },
+          "radius": 1,
+          "peakHours": [19, 20, 21, 22]
+        }
+      ]
+    }
+  },
+  "eventScenarios": [
+    {
+      "name": "Concert at Chase Center",
+      "location": { "latitude": 37.7679, "longitude": -122.3877 },
+      "expectedRiders": 15000,
+      "duration": 180,
+      "surgeMultiplier": 2.5
+    },
+    {
+      "name": "Baseball Game at Oracle Park",
+      "location": { "latitude": 37.7786, "longitude": -122.3893 },
+      "expectedRiders": 35000,
+      "duration": 240,
+      "surgeMultiplier": 2.0
+    },
+    {
+      "name": "Friday Evening Rush Hour",
+      "location": { "latitude": 37.7900, "longitude": -122.4161 },
+      "expectedRiders": 50000,
+      "duration": 180,
+      "surgeMultiplier": 1.8
+    }
+  ]
+}

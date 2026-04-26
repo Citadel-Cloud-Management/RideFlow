@@ -1,0 +1,96 @@
+{
+  "index_patterns": ["drivers-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "refresh_interval": "5s",
+      "index.mapping.total_fields.limit": 300
+    },
+    "mappings": {
+      "properties": {
+        "driverId": {
+          "type": "keyword"
+        },
+        "tenantId": {
+          "type": "keyword"
+        },
+        "name": {
+          "type": "text",
+          "fields": {
+            "keyword": {
+              "type": "keyword",
+              "ignore_above": 256
+            }
+          }
+        },
+        "email": {
+          "type": "keyword"
+        },
+        "phone": {
+          "type": "keyword"
+        },
+        "location": {
+          "type": "geo_point"
+        },
+        "status": {
+          "type": "keyword"
+        },
+        "rating": {
+          "type": "float"
+        },
+        "totalRides": {
+          "type": "integer"
+        },
+        "vehicleType": {
+          "type": "keyword"
+        },
+        "vehicleMake": {
+          "type": "keyword"
+        },
+        "vehicleModel": {
+          "type": "keyword"
+        },
+        "vehicleYear": {
+          "type": "integer"
+        },
+        "licensePlate": {
+          "type": "keyword"
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "isVerified": {
+          "type": "boolean"
+        },
+        "serviceArea": {
+          "type": "keyword"
+        },
+        "tags": {
+          "type": "keyword"
+        },
+        "lastActiveAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "onboardedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "createdAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "updatedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "Index template for driver profiles and location search",
+    "version": "1.0.0"
+  }
+}

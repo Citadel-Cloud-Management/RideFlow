@@ -1,0 +1,445 @@
+# ===========================================
+# RideFlow AWS Kubernetes Network Policies
+# ===========================================
+# Network policies provide network segmentation and security
+# by controlling traffic flow between pods and external endpoints.
+#
+# Architecture:
+# - External traffic -> AWS ALB -> API Gateway -> Backend Services -> Databases
+# - Inter-service communication is restricted to necessary paths
+# ===========================================
+
+# -------------------------------------------
+# Default Deny All Ingress Policy
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+
+---
+# -------------------------------------------
+# Default Deny All Egress Policy
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+
+---
+# -------------------------------------------
+# Allow DNS Resolution for All Pods
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: infrastructure
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# -------------------------------------------
+# API Gateway Ingress Policy
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-api-gateway
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: ingress-allow
+spec:
+  podSelector:
+    matchLabels:
+      app: api-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    # Allow from AWS ALB Ingress Controller
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 4000
+    # Allow from any external source (LoadBalancer)
+    - from: []
+      ports:
+        - protocol: TCP
+          port: 4000
+    # Allow Prometheus scraping
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: rideflow-monitoring
+      ports:
+        - protocol: TCP
+          port: 4000
+
+---
+# -------------------------------------------
+# API Gateway Egress Policy
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-from-api-gateway
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: egress-allow
+spec:
+  podSelector:
+    matchLabels:
+      app: api-gateway
+  policyTypes:
+    - Egress
+  egress:
+    # Auth Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: auth-service
+      ports:
+        - protocol: TCP
+          port: 3001
+    # User Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: user-service
+      ports:
+        - protocol: TCP
+          port: 3002
+    # Driver Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: driver-service
+      ports:
+        - protocol: TCP
+          port: 3003
+    # Payment Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: payment-service
+      ports:
+        - protocol: TCP
+          port: 3004
+    # Notification Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: notification-service
+      ports:
+        - protocol: TCP
+          port: 3005
+    # Matching Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: matching-service
+      ports:
+        - protocol: TCP
+          port: 3007
+    # Pricing Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: pricing-service
+      ports:
+        - protocol: TCP
+          port: 3008
+    # Ride Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: ride-service
+      ports:
+        - protocol: TCP
+          port: 3010
+        - protocol: TCP
+          port: 3011
+    # Loyalty Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app: loyalty-service
+      ports:
+        - protocol: TCP
+          port: 3014
+
+---
+# -------------------------------------------
+# Backend Services Ingress from API Gateway
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-api-gateway
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: ingress-allow
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api-gateway
+    # Allow Prometheus scraping
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: rideflow-monitoring
+      ports:
+        - protocol: TCP
+
+---
+# -------------------------------------------
+# Auth Service can be called by all services
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-auth-service
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: inter-service
+spec:
+  podSelector:
+    matchLabels:
+      app: auth-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              tier: backend
+      ports:
+        - protocol: TCP
+          port: 3001
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api-gateway
+      ports:
+        - protocol: TCP
+          port: 3001
+
+---
+# -------------------------------------------
+# Database Access Policies - PostgreSQL (RDS)
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-postgres
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: database
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+    - Egress
+  egress:
+    # AWS RDS PostgreSQL
+    - ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# -------------------------------------------
+# Database Access Policies - Redis (ElastiCache)
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-redis
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: database
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+    - Egress
+  egress:
+    # AWS ElastiCache Redis
+    - ports:
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 6380
+
+---
+# -------------------------------------------
+# External Services - Maps APIs
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-external-maps
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: external
+spec:
+  podSelector:
+    matchLabels:
+      app: maps-service
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+
+---
+# -------------------------------------------
+# External Services - Payment Processors
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-external-payments
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: external
+spec:
+  podSelector:
+    matchLabels:
+      app: payment-service
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+
+---
+# -------------------------------------------
+# External Services - Notifications (SNS, SES, etc)
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-external-notifications
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: external
+spec:
+  podSelector:
+    matchLabels:
+      app: notification-service
+  policyTypes:
+    - Egress
+  egress:
+    # HTTPS for AWS SNS, SES, Firebase
+    - ports:
+        - protocol: TCP
+          port: 443
+    # SMTP for email
+    - ports:
+        - protocol: TCP
+          port: 587
+        - protocol: TCP
+          port: 465
+
+---
+# -------------------------------------------
+# Allow Prometheus Scraping
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scraping
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: monitoring
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: rideflow-monitoring
+          podSelector:
+            matchLabels:
+              app: prometheus
+
+---
+# -------------------------------------------
+# Allow AWS VPC Endpoints Access
+# -------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-aws-vpc-endpoints
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: aws
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+    - Egress
+  egress:
+    # AWS Services via VPC Endpoints (S3, Secrets Manager, etc)
+    - ports:
+        - protocol: TCP
+          port: 443

@@ -1,0 +1,175 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: health-check-config
+  namespace: rideflow
+  labels:
+    app: health-monitor
+data:
+  config.yaml: |
+    health_checks:
+      - name: api-gateway
+        endpoint: http://api-gateway:8080/health
+        interval: 10s
+        timeout: 5s
+        retries: 3
+
+      - name: auth-service
+        endpoint: http://auth-service:8081/health
+        interval: 10s
+        timeout: 5s
+        retries: 3
+
+      - name: ride-service
+        endpoint: http://ride-service:8082/health
+        interval: 10s
+        timeout: 5s
+        retries: 3
+
+      - name: postgres
+        type: tcp
+        endpoint: ${POSTGRES_HOST}:5432
+        interval: 30s
+        timeout: 10s
+
+      - name: redis
+        type: tcp
+        endpoint: ${REDIS_HOST}:6380
+        interval: 30s
+        timeout: 10s
+
+      - name: cosmos-db
+        type: tcp
+        endpoint: ${COSMOS_DB_HOST}:10255
+        interval: 30s
+        timeout: 10s
+
+    thresholds:
+      warning: 2
+      critical: 3
+      failover: 5
+
+    reporting:
+      interval: 60s
+      endpoint: /metrics
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-monitor
+  namespace: rideflow
+  labels:
+    app: health-monitor
+    scope: regional
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: health-monitor
+  template:
+    metadata:
+      labels:
+        app: health-monitor
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: health-monitor
+      containers:
+        - name: health-monitor
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/health-monitor:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: REGION_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: regional-config
+                  key: REGION_NAME
+            - name: POSTGRES_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: regional-config
+                  key: POSTGRES_HOST
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: regional-config
+                  key: REDIS_HOST
+            - name: COSMOS_DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: rideflow-global-config
+                  key: TRAFFIC_MANAGER_ENDPOINT
+          volumeMounts:
+            - name: config
+              mountPath: /etc/health-monitor
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: health-check-config
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: health-monitor
+  namespace: rideflow
+  labels:
+    app: health-monitor
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: health-monitor-role
+  namespace: rideflow
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: health-monitor-rolebinding
+  namespace: rideflow
+subjects:
+  - kind: ServiceAccount
+    name: health-monitor
+    namespace: rideflow
+roleRef:
+  kind: Role
+  name: health-monitor-role
+  apiGroup: rbac.authorization.k8s.io

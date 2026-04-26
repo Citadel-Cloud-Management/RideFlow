@@ -1,0 +1,58 @@
+# Default deny-all ingress and egress for rideflow namespace.
+# All traffic must be explicitly allowed by additional NetworkPolicies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress: []
+---
+# Default deny-all for rideflow-system namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: rideflow-system
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: rideflow-system
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    policy-type: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress: []

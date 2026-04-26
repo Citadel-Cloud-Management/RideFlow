@@ -1,0 +1,717 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Platform API
+  description: |
+    # RideFlow Ride-Hailing Platform API
+
+    Complete API documentation for the RideFlow ride-hailing platform.
+    This is a comprehensive microservices-based platform with 19 specialized services.
+
+    ## Architecture Overview
+
+    The platform follows a microservices architecture with an API Gateway as the single entry point.
+    All requests are routed through the gateway which handles authentication, rate limiting,
+    and request routing to appropriate backend services.
+
+    ## Base URLs
+
+    | Environment | Base URL |
+    |-------------|----------|
+    | Production | `https://api.rideflow.com` |
+    | Staging | `https://staging-api.rideflow.com` |
+    | Local Development | `http://localhost:3000` |
+
+    ## Authentication
+
+    Most endpoints require JWT Bearer token authentication. Obtain tokens via the Auth Service.
+
+    ```
+    Authorization: Bearer <your-jwt-token>
+    ```
+
+    ## Response Format
+
+    All API responses follow a consistent format:
+
+    **Success Response:**
+    ```json
+    {
+      "success": true,
+      "data": { ... },
+      "meta": { "timestamp": "2024-01-01T00:00:00Z" }
+    }
+    ```
+
+    **Error Response:**
+    ```json
+    {
+      "success": false,
+      "error": {
+        "code": "ERROR_CODE",
+        "message": "Human-readable error message",
+        "details": { ... }
+      }
+    }
+    ```
+
+    ## Rate Limiting
+
+    API requests are rate-limited per user/IP:
+    - Standard endpoints: 100 requests/minute
+    - Auth endpoints: 10 requests/minute
+    - Public endpoints: 50 requests/minute
+
+    Rate limit headers are included in all responses:
+    - `X-RateLimit-Limit`: Maximum requests allowed
+    - `X-RateLimit-Remaining`: Requests remaining
+    - `X-RateLimit-Reset`: Unix timestamp when the limit resets
+
+    ## Services Overview
+
+    | Service | Port | Description |
+    |---------|------|-------------|
+    | API Gateway | 3000 | Single entry point, routing, auth |
+    | Auth Service | 3001 | Authentication and authorization |
+    | User Service | 3002 | User profile management |
+    | Driver Service | 3003 | Driver management |
+    | Ride Service | 3004 | Ride lifecycle management |
+    | Payment Service | 3005 | Payment processing |
+    | Pricing Service | 3006 | Dynamic pricing and estimates |
+    | Matching Service | 3007 | Driver-rider matching |
+    | Notification Service | 3008 | Multi-channel notifications |
+    | Maps Service | 3009 | Geocoding and routing |
+    | Safety Service | 3010 | Safety features and SOS |
+    | Analytics Service | 3011 | Business intelligence |
+    | Sustainability Service | 3012 | Carbon footprint tracking |
+    | Pooling Service | 3013 | Ride pooling/sharing |
+    | Driver Finance Service | 3014 | Driver financial services |
+    | Subscription Service | 3015 | Subscription plans |
+    | Loyalty Service | 3016 | Loyalty program |
+    | Negotiation Service | 3017 | Fare negotiations |
+    | Admin Service | 3018 | Admin dashboard |
+    | AI Service | 3019 | ML predictions |
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+    url: https://developers.rideflow.com
+  license:
+    name: Proprietary
+    url: https://rideflow.com/terms
+  x-logo:
+    url: https://rideflow.com/logo.png
+    altText: RideFlow Logo
+
+servers:
+  - url: https://api.rideflow.com
+    description: Production server
+  - url: https://staging-api.rideflow.com
+    description: Staging server
+  - url: http://localhost:3000
+    description: Local development (API Gateway)
+
+tags:
+  # Core Services
+  - name: Authentication
+    description: User authentication, registration, and session management
+    x-displayName: Authentication
+  - name: Users
+    description: User profile and account management
+    x-displayName: Users
+  - name: Drivers
+    description: Driver management, vehicles, and locations
+    x-displayName: Drivers
+  - name: Rides
+    description: Ride requests, tracking, and lifecycle
+    x-displayName: Rides
+
+  # Financial Services
+  - name: Payments
+    description: Payment processing and transactions
+    x-displayName: Payments
+  - name: Pricing
+    description: Fare estimation and dynamic pricing
+    x-displayName: Pricing
+  - name: Driver Finance
+    description: Driver wallets, payouts, and loans
+    x-displayName: Driver Finance
+  - name: Subscriptions
+    description: Subscription plans and billing
+    x-displayName: Subscriptions
+
+  # Operational Services
+  - name: Matching
+    description: Driver-rider matching algorithms
+    x-displayName: Matching
+  - name: Notifications
+    description: Push, SMS, email, and in-app notifications
+    x-displayName: Notifications
+  - name: Maps
+    description: Geocoding, routing, and distance calculations
+    x-displayName: Maps
+  - name: Pooling
+    description: Ride pooling and shared rides
+    x-displayName: Pooling
+
+  # Safety and Compliance
+  - name: Safety
+    description: SOS, trip sharing, and safety features
+    x-displayName: Safety
+
+  # Engagement Services
+  - name: Loyalty
+    description: Points, rewards, and challenges
+    x-displayName: Loyalty
+  - name: Negotiation
+    description: Fare negotiation between riders and drivers
+    x-displayName: Negotiation
+
+  # Analytics and AI
+  - name: Analytics
+    description: Business intelligence and reporting
+    x-displayName: Analytics
+  - name: AI
+    description: ML-powered predictions and recommendations
+    x-displayName: AI
+  - name: Sustainability
+    description: Carbon footprint and green initiatives
+    x-displayName: Sustainability
+
+  # Administration
+  - name: Admin
+    description: Admin dashboard and management
+    x-displayName: Administration
+
+paths:
+  # ============================================
+  # HEALTH CHECK
+  # ============================================
+  /health:
+    get:
+      tags:
+        - Health
+      summary: API Gateway health check
+      description: Check if the API Gateway is healthy
+      operationId: healthCheck
+      responses:
+        '200':
+          description: API Gateway is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: api-gateway
+                  timestamp:
+                    type: string
+                    format: date-time
+                  version:
+                    type: string
+                    example: 1.0.0
+
+  # ============================================
+  # AUTHENTICATION SERVICE
+  # ============================================
+  /api/v1/auth/register:
+    $ref: 'auth-service.yaml#/paths/~1auth~1register'
+
+  /api/v1/auth/login:
+    $ref: 'auth-service.yaml#/paths/~1auth~1login'
+
+  /api/v1/auth/logout:
+    $ref: 'auth-service.yaml#/paths/~1auth~1logout'
+
+  /api/v1/auth/refresh:
+    $ref: 'auth-service.yaml#/paths/~1auth~1refresh'
+
+  /api/v1/auth/verify-email:
+    $ref: 'auth-service.yaml#/paths/~1auth~1verify-email'
+
+  /api/v1/auth/forgot-password:
+    $ref: 'auth-service.yaml#/paths/~1auth~1forgot-password'
+
+  /api/v1/auth/reset-password:
+    $ref: 'auth-service.yaml#/paths/~1auth~1reset-password'
+
+  /api/v1/auth/change-password:
+    $ref: 'auth-service.yaml#/paths/~1auth~1change-password'
+
+  # ============================================
+  # USER SERVICE
+  # ============================================
+  /api/v1/users/me:
+    $ref: 'user-service.yaml#/paths/~1users~1me'
+
+  /api/v1/users/{userId}:
+    $ref: 'user-service.yaml#/paths/~1users~1{userId}'
+
+  /api/v1/users/me/favorites:
+    $ref: 'user-service.yaml#/paths/~1users~1me~1favorites'
+
+  /api/v1/users/me/addresses:
+    $ref: 'user-service.yaml#/paths/~1users~1me~1addresses'
+
+  # ============================================
+  # DRIVER SERVICE
+  # ============================================
+  /api/v1/drivers/me:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1me'
+
+  /api/v1/drivers/{driverId}:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1{driverId}'
+
+  /api/v1/drivers/me/vehicles:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1me~1vehicles'
+
+  /api/v1/drivers/me/location:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1me~1location'
+
+  /api/v1/drivers/me/status:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1me~1status'
+
+  /api/v1/drivers/nearby:
+    $ref: 'driver-service.yaml#/paths/~1drivers~1nearby'
+
+  # ============================================
+  # RIDE SERVICE
+  # ============================================
+  /api/v1/rides/estimate:
+    $ref: 'ride-service.yaml#/paths/~1rides~1estimate'
+
+  /api/v1/rides/request:
+    $ref: 'ride-service.yaml#/paths/~1rides~1request'
+
+  /api/v1/rides/{rideId}:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}'
+
+  /api/v1/rides/{rideId}/accept:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}~1accept'
+
+  /api/v1/rides/{rideId}/start:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}~1start'
+
+  /api/v1/rides/{rideId}/complete:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}~1complete'
+
+  /api/v1/rides/{rideId}/cancel:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}~1cancel'
+
+  /api/v1/rides/{rideId}/rate:
+    $ref: 'ride-service.yaml#/paths/~1rides~1{rideId}~1rate'
+
+  /api/v1/rides/history:
+    $ref: 'ride-service.yaml#/paths/~1rides~1history'
+
+  # ============================================
+  # PAYMENT SERVICE
+  # ============================================
+  /api/v1/payments/methods:
+    $ref: 'payment-service.yaml#/paths/~1payments~1methods'
+
+  /api/v1/payments/process:
+    $ref: 'payment-service.yaml#/paths/~1payments~1process'
+
+  /api/v1/payments/wallet:
+    $ref: 'payment-service.yaml#/paths/~1payments~1wallet'
+
+  /api/v1/payments/transactions:
+    $ref: 'payment-service.yaml#/paths/~1payments~1transactions'
+
+  # ============================================
+  # PRICING SERVICE
+  # ============================================
+  /api/v1/pricing/estimate:
+    $ref: 'pricing-service.yaml#/paths/~1pricing~1estimate'
+
+  /api/v1/pricing/surge:
+    $ref: 'pricing-service.yaml#/paths/~1pricing~1surge'
+
+  /api/v1/pricing/promo/validate:
+    $ref: 'pricing-service.yaml#/paths/~1pricing~1promo~1validate'
+
+  # ============================================
+  # MATCHING SERVICE
+  # ============================================
+  /api/v1/matching/find:
+    $ref: 'matching-service.yaml#/paths/~1matching~1find'
+
+  /api/v1/matching/availability:
+    $ref: 'matching-service.yaml#/paths/~1matching~1availability'
+
+  # ============================================
+  # NOTIFICATION SERVICE
+  # ============================================
+  /api/v1/notifications:
+    $ref: 'notification-service.yaml#/paths/~1notifications'
+
+  /api/v1/notifications/devices:
+    $ref: 'notification-service.yaml#/paths/~1notifications~1devices'
+
+  /api/v1/notifications/preferences:
+    $ref: 'notification-service.yaml#/paths/~1notifications~1preferences'
+
+  # ============================================
+  # MAPS SERVICE
+  # ============================================
+  /api/v1/maps/geocode:
+    $ref: 'maps-service.yaml#/paths/~1maps~1geocode'
+
+  /api/v1/maps/reverse-geocode:
+    $ref: 'maps-service.yaml#/paths/~1maps~1reverse-geocode'
+
+  /api/v1/maps/route:
+    $ref: 'maps-service.yaml#/paths/~1maps~1route'
+
+  /api/v1/maps/distance:
+    $ref: 'maps-service.yaml#/paths/~1maps~1distance'
+
+  /api/v1/maps/eta:
+    $ref: 'maps-service.yaml#/paths/~1maps~1eta'
+
+  # ============================================
+  # SAFETY SERVICE
+  # ============================================
+  /api/v1/safety/sos:
+    $ref: 'safety-service.yaml#/paths/~1safety~1sos'
+
+  /api/v1/safety/share-trip:
+    $ref: 'safety-service.yaml#/paths/~1safety~1share-trip'
+
+  /api/v1/safety/emergency-contacts:
+    $ref: 'safety-service.yaml#/paths/~1safety~1emergency-contacts'
+
+  /api/v1/safety/incidents:
+    $ref: 'safety-service.yaml#/paths/~1safety~1incidents'
+
+  # ============================================
+  # ANALYTICS SERVICE
+  # ============================================
+  /api/v1/analytics/dashboard:
+    $ref: 'analytics-service.yaml#/paths/~1analytics~1dashboard'
+
+  /api/v1/analytics/rides:
+    $ref: 'analytics-service.yaml#/paths/~1analytics~1rides'
+
+  /api/v1/analytics/revenue:
+    $ref: 'analytics-service.yaml#/paths/~1analytics~1revenue'
+
+  /api/v1/analytics/events:
+    $ref: 'analytics-service.yaml#/paths/~1analytics~1events'
+
+  # ============================================
+  # SUSTAINABILITY SERVICE
+  # ============================================
+  /api/v1/sustainability/carbon-footprint:
+    $ref: 'sustainability-service.yaml#/paths/~1sustainability~1carbon-footprint'
+
+  /api/v1/sustainability/green-credits:
+    $ref: 'sustainability-service.yaml#/paths/~1sustainability~1green-credits'
+
+  /api/v1/sustainability/ev/vehicles:
+    $ref: 'sustainability-service.yaml#/paths/~1sustainability~1ev~1vehicles'
+
+  /api/v1/sustainability/charging/stations:
+    $ref: 'sustainability-service.yaml#/paths/~1sustainability~1charging~1stations'
+
+  # ============================================
+  # POOLING SERVICE
+  # ============================================
+  /api/v1/pool/request:
+    $ref: 'pooling-service.yaml#/paths/~1pool~1request'
+
+  /api/v1/pool/rides/{poolRideId}:
+    $ref: 'pooling-service.yaml#/paths/~1pool~1rides~1{poolRideId}'
+
+  /api/v1/pool/rides/{poolRideId}/join:
+    $ref: 'pooling-service.yaml#/paths/~1pool~1rides~1{poolRideId}~1join'
+
+  # ============================================
+  # DRIVER FINANCE SERVICE
+  # ============================================
+  /api/v1/driver-finance/wallet:
+    $ref: 'driver-finance-service.yaml#/paths/~1driver-finance~1wallet'
+
+  /api/v1/driver-finance/payouts:
+    $ref: 'driver-finance-service.yaml#/paths/~1driver-finance~1payouts'
+
+  /api/v1/driver-finance/loans:
+    $ref: 'driver-finance-service.yaml#/paths/~1driver-finance~1loans'
+
+  /api/v1/driver-finance/savings:
+    $ref: 'driver-finance-service.yaml#/paths/~1driver-finance~1savings'
+
+  # ============================================
+  # SUBSCRIPTION SERVICE
+  # ============================================
+  /api/v1/subscriptions/plans:
+    $ref: 'subscription-service.yaml#/paths/~1subscriptions~1plans'
+
+  /api/v1/subscriptions/me:
+    $ref: 'subscription-service.yaml#/paths/~1subscriptions~1me'
+
+  /api/v1/subscriptions:
+    $ref: 'subscription-service.yaml#/paths/~1subscriptions'
+
+  /api/v1/subscriptions/checkout:
+    $ref: 'subscription-service.yaml#/paths/~1subscriptions~1checkout'
+
+  # ============================================
+  # LOYALTY SERVICE
+  # ============================================
+  /api/v1/loyalty/status:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1status'
+
+  /api/v1/loyalty/tiers:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1tiers'
+
+  /api/v1/loyalty/rewards:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1rewards'
+
+  /api/v1/loyalty/challenges:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1challenges'
+
+  /api/v1/loyalty/referral:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1referral'
+
+  /api/v1/loyalty/leaderboard:
+    $ref: 'loyalty-service.yaml#/paths/~1loyalty~1leaderboard'
+
+  # ============================================
+  # NEGOTIATION SERVICE
+  # ============================================
+  /api/v1/negotiations/fare-suggestion:
+    $ref: 'negotiation-service.yaml#/paths/~1negotiations~1fare-suggestion'
+
+  /api/v1/negotiations:
+    $ref: 'negotiation-service.yaml#/paths/~1negotiations'
+
+  /api/v1/negotiations/active:
+    $ref: 'negotiation-service.yaml#/paths/~1negotiations~1active'
+
+  /api/v1/negotiations/{negotiationId}:
+    $ref: 'negotiation-service.yaml#/paths/~1negotiations~1{negotiationId}'
+
+  # ============================================
+  # AI SERVICE
+  # ============================================
+  /api/v1/ai/predictions/demand:
+    $ref: 'ai-service.yaml#/paths/~1predictions~1demand'
+
+  /api/v1/ai/predictions/hotspots:
+    $ref: 'ai-service.yaml#/paths/~1predictions~1hotspots'
+
+  /api/v1/ai/predictions/eta:
+    $ref: 'ai-service.yaml#/paths/~1predictions~1eta'
+
+  /api/v1/ai/predictions/price:
+    $ref: 'ai-service.yaml#/paths/~1predictions~1price'
+
+  /api/v1/ai/recommendations/drivers:
+    $ref: 'ai-service.yaml#/paths/~1recommendations~1drivers'
+
+  # ============================================
+  # ADMIN SERVICE
+  # ============================================
+  /api/v1/admin/auth/login:
+    $ref: 'admin-service.yaml#/paths/~1admin~1auth~1login'
+
+  /api/v1/admin/dashboard:
+    $ref: 'admin-service.yaml#/paths/~1admin~1dashboard'
+
+  /api/v1/admin/users:
+    $ref: 'admin-service.yaml#/paths/~1admin~1users'
+
+  /api/v1/admin/drivers:
+    $ref: 'admin-service.yaml#/paths/~1admin~1drivers'
+
+  /api/v1/admin/rides:
+    $ref: 'admin-service.yaml#/paths/~1admin~1rides'
+
+  /api/v1/admin/promotions:
+    $ref: 'admin-service.yaml#/paths/~1admin~1promotions'
+
+  /api/v1/admin/tickets:
+    $ref: 'admin-service.yaml#/paths/~1admin~1tickets'
+
+  /api/v1/admin/audit-logs:
+    $ref: 'admin-service.yaml#/paths/~1admin~1audit-logs'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT token obtained from the Auth Service login endpoint.
+        Include in requests as: `Authorization: Bearer <token>`
+
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for service-to-service communication
+
+  schemas:
+    # Common schemas used across services
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Invalid request parameters
+            details:
+              type: object
+
+    Location:
+      type: object
+      properties:
+        lat:
+          type: number
+          format: double
+          example: 6.5244
+        lng:
+          type: number
+          format: double
+          example: 3.3792
+        address:
+          type: string
+          example: "123 Main Street, Lagos"
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 100
+        totalPages:
+          type: integer
+          example: 5
+
+    Money:
+      type: object
+      properties:
+        amount:
+          type: number
+          format: double
+          example: 2500.00
+        currency:
+          type: string
+          example: NGN
+
+  responses:
+    BadRequest:
+      description: Bad request - validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Invalid request parameters
+              details:
+                field: email
+                issue: Invalid email format
+
+    Unauthorized:
+      description: Unauthorized - missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    Forbidden:
+      description: Forbidden - insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: FORBIDDEN
+              message: You do not have permission to access this resource
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: NOT_FOUND
+              message: Resource not found
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: RATE_LIMIT_EXCEEDED
+              message: Too many requests, please try again later
+      headers:
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+          description: Request limit per minute
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+          description: Remaining requests
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+          description: Unix timestamp when limit resets
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred
+
+security:
+  - bearerAuth: []
+
+externalDocs:
+  description: RideFlow Developer Documentation
+  url: https://developers.rideflow.com/docs

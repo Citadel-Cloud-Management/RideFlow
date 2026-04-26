@@ -1,0 +1,27 @@
+# ===========================================
+# RideFlow Web App Development Dockerfile
+# Next.js with hot reload
+# ===========================================
+
+FROM node:20-alpine
+
+# Install pnpm
+RUN npm install -g pnpm
+
+WORKDIR /app
+
+# Copy package files
+COPY web/package.json ./
+
+# Install all dependencies
+RUN pnpm install
+
+# Set environment
+ENV NODE_ENV=development \
+    WATCHPACK_POLLING=true
+
+# Expose Next.js port
+EXPOSE 3000
+
+# Default command with hot reload
+CMD ["pnpm", "dev"]

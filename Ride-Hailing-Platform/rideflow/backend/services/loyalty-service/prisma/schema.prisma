@@ -1,0 +1,821 @@
+// Prisma schema for Loyalty Service
+// Handles loyalty accounts, points, tiers, rewards, challenges, and gamification
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// LOYALTY ACCOUNT MODEL
+// ===========================================
+
+model LoyaltyAccount {
+  id                String        @id @default(uuid())
+  userId            String        @unique @map("user_id")
+  userType          UserType      @map("user_type")
+
+  // Points
+  currentPoints     Int           @default(0) @map("current_points")
+  lifetimePoints    Int           @default(0) @map("lifetime_points")
+  pendingPoints     Int           @default(0) @map("pending_points")
+
+  // Tier
+  tier              LoyaltyTier   @default(bronze)
+  tierPoints        Int           @default(0) @map("tier_points") // Points earned in current tier period
+  tierExpiresAt     DateTime      @map("tier_expires_at")
+  tierLockedUntil   DateTime?     @map("tier_locked_until") // Prevents downgrade
+
+  // XP & Level (Gamification)
+  currentXp         Int           @default(0) @map("current_xp")
+  totalXp           Int           @default(0) @map("total_xp")
+  level             Int           @default(1)
+
+  // Streaks
+  currentStreak     Int           @default(0) @map("current_streak")
+  longestStreak     Int           @default(0) @map("longest_streak")
+  lastRideAt        DateTime?     @map("last_ride_at")
+  streakFreezeCount Int           @default(0) @map("streak_freeze_count")
+
+  // Referrals
+  referralCode      String        @unique @map("referral_code")
+  referralCount     Int           @default(0) @map("referral_count")
+  referralEarnings  Int           @default(0) @map("referral_earnings")
+
+  // Statistics
+  totalRides        Int           @default(0) @map("total_rides")
+  totalSpending     Int           @default(0) @map("total_spending") // In cents
+  averageRating     Float         @default(5.0) @map("average_rating")
+
+  // Gamification
+  spinWheelSpins    Int           @default(0) @map("spin_wheel_spins")
+  lastSpinAt        DateTime?     @map("last_spin_at")
+  freeSpinsAvailable Int          @default(0) @map("free_spins_available")
+
+  // Metadata
+  metadata          Json?
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  transactions      PointTransaction[]
+  userChallenges    UserChallenge[]
+  userRewards       UserReward[]
+  userAchievements  UserAchievement[]
+  userMissions      UserMission[]
+  referralsSent     Referral[]        @relation("ReferrerRelation")
+  referralsReceived Referral[]        @relation("ReferredRelation")
+  spinHistory       SpinWheelResult[]
+
+  @@index([userId])
+  @@index([tier])
+  @@index([referralCode])
+  @@index([lifetimePoints])
+  @@index([currentPoints])
+  @@map("loyalty_accounts")
+}
+
+enum UserType {
+  rider
+  driver
+
+  @@map("user_type")
+}
+
+enum LoyaltyTier {
+  bronze
+  silver
+  gold
+  platinum
+
+  @@map("loyalty_tier")
+}
+
+// ===========================================
+// TIER CONFIGURATION MODEL
+// ===========================================
+
+model TierConfiguration {
+  id                String      @id @default(uuid())
+  tier              LoyaltyTier @unique
+  name              String
+  minPoints         Int         @map("min_points")
+  maxPoints         Int?        @map("max_points") // null for platinum
+  color             String
+  icon              String
+
+  // Benefits
+  pointsMultiplier      Float   @default(1.0) @map("points_multiplier")
+  rideDiscountPercent   Int     @default(0) @map("ride_discount_percent")
+  freeRidesPerMonth     Int     @default(0) @map("free_rides_per_month")
+  priorityMatching      Boolean @default(false) @map("priority_matching")
+  dedicatedSupport      Boolean @default(false) @map("dedicated_support")
+  surgeProtection       Boolean @default(false) @map("surge_protection")
+  surgeProtectionCap    Float?  @map("surge_protection_cap") // Max surge multiplier
+  freeCancellations     Int     @default(0) @map("free_cancellations")
+  partnerDiscounts      Boolean @default(false) @map("partner_discounts")
+
+  isActive          Boolean     @default(true) @map("is_active")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  @@map("tier_configurations")
+}
+
+// ===========================================
+// POINT TRANSACTION MODEL
+// ===========================================
+
+model PointTransaction {
+  id              String                @id @default(uuid())
+  accountId       String                @map("account_id")
+  userId          String                @map("user_id")
+  type            PointTransactionType
+  points          Int                   // Positive for earn, negative for spend
+  balance         Int                   // Balance after transaction
+  multiplier      Float                 @default(1.0) // Applied multiplier
+  basePoints      Int?                  @map("base_points") // Before multiplier
+  description     String
+
+  // Reference
+  referenceId     String?               @map("reference_id")
+  referenceType   String?               @map("reference_type") // ride, challenge, reward, referral
+
+  // Expiration
+  expiresAt       DateTime?             @map("expires_at")
+  expiredPoints   Int?                  @map("expired_points") // If partially used
+
+  // Metadata
+  metadata        Json?
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  account         LoyaltyAccount        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([userId])
+  @@index([type])
+  @@index([referenceId, referenceType])
+  @@index([createdAt])
+  @@index([expiresAt])
+  @@index([userId, createdAt])
+  @@map("point_transactions")
+}
+
+enum PointTransactionType {
+  // Earning
+  ride_completed
+  ride_bonus
+  referral_bonus
+  streak_bonus
+  challenge_completed
+  rating_bonus
+  promo_bonus
+  signup_bonus
+  tier_bonus
+  mission_completed
+  achievement_unlocked
+  spin_wheel_win
+
+  // Spending
+  redemption
+  ride_discount
+  transfer
+
+  // Adjustments
+  expiry
+  adjustment
+  tier_reset
+  admin_adjustment
+
+  @@map("point_transaction_type")
+}
+
+// ===========================================
+// REWARD MODEL
+// ===========================================
+
+model Reward {
+  id                String        @id @default(uuid())
+  code              String        @unique
+  name              String
+  description       String
+  type              RewardType
+  value             Int           // Depends on type (percentage, cents, count)
+  pointsCost        Int           @map("points_cost")
+
+  // Requirements
+  tier              LoyaltyTier?  // Minimum tier required
+  userType          UserType?     @map("user_type")
+  minLifetimePoints Int?          @map("min_lifetime_points")
+
+  // Availability
+  isActive          Boolean       @default(true) @map("is_active")
+  isFeatured        Boolean       @default(false) @map("is_featured")
+  maxRedemptions    Int?          @map("max_redemptions")
+  currentRedemptions Int          @default(0) @map("current_redemptions")
+  maxPerUser        Int?          @map("max_per_user")
+
+  // Timing
+  expirationDays    Int           @default(30) @map("expiration_days")
+  availableFrom     DateTime      @default(now()) @map("available_from")
+  availableUntil    DateTime?     @map("available_until")
+
+  // Display
+  imageUrl          String?       @map("image_url")
+  category          RewardCategory @default(other)
+  sortOrder         Int           @default(0) @map("sort_order")
+
+  // Partner rewards
+  partnerId         String?       @map("partner_id")
+  partnerName       String?       @map("partner_name")
+
+  metadata          Json?
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  userRewards       UserReward[]
+
+  @@index([code])
+  @@index([type])
+  @@index([isActive])
+  @@index([tier])
+  @@index([category])
+  @@map("rewards")
+}
+
+enum RewardType {
+  ride_discount_percent
+  ride_discount_flat
+  free_ride
+  cashback
+  priority_matching
+  surge_protection
+  free_cancellation
+  partner_discount
+  merchandise
+  experience
+
+  @@map("reward_type")
+}
+
+enum RewardCategory {
+  rides
+  discounts
+  experiences
+  merchandise
+  partner
+  other
+
+  @@map("reward_category")
+}
+
+// ===========================================
+// USER REWARD (REDEMPTION) MODEL
+// ===========================================
+
+model UserReward {
+  id              String          @id @default(uuid())
+  userId          String          @map("user_id")
+  accountId       String          @map("account_id")
+  rewardId        String          @map("reward_id")
+
+  // Reward snapshot
+  rewardName      String          @map("reward_name")
+  rewardType      RewardType      @map("reward_type")
+  rewardValue     Int             @map("reward_value")
+  pointsSpent     Int             @map("points_spent")
+
+  // Redemption code
+  code            String          @unique
+  qrCode          String?         @map("qr_code") // Base64 or URL
+
+  // Status
+  status          RedemptionStatus @default(available)
+  usedAt          DateTime?       @map("used_at")
+  usedOnRideId    String?         @map("used_on_ride_id")
+  expiresAt       DateTime        @map("expires_at")
+
+  // Metadata
+  metadata        Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  account         LoyaltyAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reward          Reward          @relation(fields: [rewardId], references: [id])
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([rewardId])
+  @@index([code])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("user_rewards")
+}
+
+enum RedemptionStatus {
+  available
+  used
+  expired
+  cancelled
+
+  @@map("redemption_status")
+}
+
+// ===========================================
+// CHALLENGE MODEL
+// ===========================================
+
+model Challenge {
+  id              String          @id @default(uuid())
+  code            String          @unique
+  title           String
+  description     String
+  type            ChallengeType
+  userType        UserType        @map("user_type")
+
+  // Target
+  targetValue     Int             @map("target_value")
+  targetUnit      String          @map("target_unit") // rides, dollars, days, ratings
+
+  // Rewards
+  pointsReward    Int             @map("points_reward")
+  xpReward        Int             @default(0) @map("xp_reward")
+  bonusRewardType RewardType?     @map("bonus_reward_type")
+  bonusRewardValue Int?           @map("bonus_reward_value")
+
+  // Requirements
+  tier            LoyaltyTier?
+  minLevel        Int?            @map("min_level")
+
+  // Availability
+  isActive        Boolean         @default(true) @map("is_active")
+  isFeatured      Boolean         @default(false) @map("is_featured")
+  maxParticipants Int?            @map("max_participants")
+  currentParticipants Int         @default(0) @map("current_participants")
+
+  // Timing
+  startDate       DateTime        @map("start_date")
+  endDate         DateTime        @map("end_date")
+
+  // Display
+  imageUrl        String?         @map("image_url")
+  badgeUrl        String?         @map("badge_url")
+  difficulty      ChallengeDifficulty @default(medium)
+
+  metadata        Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  userChallenges  UserChallenge[]
+
+  @@index([code])
+  @@index([type])
+  @@index([isActive])
+  @@index([startDate, endDate])
+  @@index([userType])
+  @@map("challenges")
+}
+
+enum ChallengeType {
+  ride_count
+  spending
+  streak
+  time_based
+  referral
+  rating
+  distance
+  vehicle_type
+
+  @@map("challenge_type")
+}
+
+enum ChallengeDifficulty {
+  easy
+  medium
+  hard
+  extreme
+
+  @@map("challenge_difficulty")
+}
+
+// ===========================================
+// USER CHALLENGE MODEL
+// ===========================================
+
+model UserChallenge {
+  id              String          @id @default(uuid())
+  userId          String          @map("user_id")
+  accountId       String          @map("account_id")
+  challengeId     String          @map("challenge_id")
+
+  // Progress
+  currentValue    Int             @default(0) @map("current_value")
+  targetValue     Int             @map("target_value")
+  progressPercent Float           @default(0) @map("progress_percent")
+
+  // Status
+  status          ChallengeStatus @default(active)
+  completedAt     DateTime?       @map("completed_at")
+  claimedAt       DateTime?       @map("claimed_at")
+
+  // Rewards earned
+  pointsEarned    Int?            @map("points_earned")
+  xpEarned        Int?            @map("xp_earned")
+
+  metadata        Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  account         LoyaltyAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  challenge       Challenge       @relation(fields: [challengeId], references: [id])
+
+  @@unique([userId, challengeId])
+  @@index([userId])
+  @@index([accountId])
+  @@index([challengeId])
+  @@index([status])
+  @@map("user_challenges")
+}
+
+enum ChallengeStatus {
+  active
+  completed
+  expired
+  claimed
+
+  @@map("challenge_status")
+}
+
+// ===========================================
+// REFERRAL MODEL
+// ===========================================
+
+model Referral {
+  id                String          @id @default(uuid())
+  referrerId        String          @map("referrer_id")
+  referredUserId    String          @map("referred_user_id")
+  referralCode      String          @map("referral_code")
+
+  // Status
+  status            ReferralStatus  @default(pending)
+
+  // Rewards
+  referrerBonus     Int             @map("referrer_bonus")
+  referredBonus     Int             @map("referred_bonus")
+  referrerBonusPaid Boolean         @default(false) @map("referrer_bonus_paid")
+  referredBonusPaid Boolean         @default(false) @map("referred_bonus_paid")
+
+  // Completion
+  firstRideId       String?         @map("first_ride_id")
+  completedAt       DateTime?       @map("completed_at")
+  rewardedAt        DateTime?       @map("rewarded_at")
+
+  // Metadata
+  signupSource      String?         @map("signup_source")
+  metadata          Json?
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  referrer          LoyaltyAccount  @relation("ReferrerRelation", fields: [referrerId], references: [id])
+  referred          LoyaltyAccount  @relation("ReferredRelation", fields: [referredUserId], references: [id])
+
+  @@unique([referredUserId])
+  @@index([referrerId])
+  @@index([referralCode])
+  @@index([status])
+  @@index([createdAt])
+  @@map("referrals")
+}
+
+enum ReferralStatus {
+  pending
+  completed
+  rewarded
+  expired
+  cancelled
+
+  @@map("referral_status")
+}
+
+// ===========================================
+// ACHIEVEMENT MODEL
+// ===========================================
+
+model Achievement {
+  id                String              @id @default(uuid())
+  code              String              @unique
+  name              String
+  description       String
+  category          AchievementCategory
+  rarity            AchievementRarity
+
+  // Requirement
+  requirementType   String              @map("requirement_type") // ride_count, spending, streak, referrals
+  requirementValue  Int                 @map("requirement_value")
+
+  // Rewards
+  pointsReward      Int                 @default(0) @map("points_reward")
+  xpReward          Int                 @default(0) @map("xp_reward")
+  badgeId           String?             @map("badge_id")
+
+  // Display
+  iconUrl           String              @map("icon_url")
+  isSecret          Boolean             @default(false) @map("is_secret")
+  isActive          Boolean             @default(true) @map("is_active")
+  sortOrder         Int                 @default(0) @map("sort_order")
+
+  metadata          Json?
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  userAchievements  UserAchievement[]
+
+  @@index([code])
+  @@index([category])
+  @@index([rarity])
+  @@index([isActive])
+  @@map("achievements")
+}
+
+enum AchievementCategory {
+  rides
+  spending
+  streaks
+  referrals
+  social
+  special
+
+  @@map("achievement_category")
+}
+
+enum AchievementRarity {
+  common
+  uncommon
+  rare
+  epic
+  legendary
+
+  @@map("achievement_rarity")
+}
+
+// ===========================================
+// USER ACHIEVEMENT MODEL
+// ===========================================
+
+model UserAchievement {
+  id                String        @id @default(uuid())
+  userId            String        @map("user_id")
+  accountId         String        @map("account_id")
+  achievementId     String        @map("achievement_id")
+
+  // Progress
+  progress          Int           @default(0)
+  targetValue       Int           @map("target_value")
+  progressPercent   Float         @default(0) @map("progress_percent")
+
+  // Unlock status
+  unlockedAt        DateTime?     @map("unlocked_at")
+  claimed           Boolean       @default(false)
+  claimedAt         DateTime?     @map("claimed_at")
+
+  // Rewards received
+  pointsReceived    Int?          @map("points_received")
+  xpReceived        Int?          @map("xp_received")
+
+  metadata          Json?
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  account           LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  achievement       Achievement    @relation(fields: [achievementId], references: [id])
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+  @@index([accountId])
+  @@index([achievementId])
+  @@index([unlockedAt])
+  @@map("user_achievements")
+}
+
+// ===========================================
+// DAILY MISSION MODEL
+// ===========================================
+
+model DailyMission {
+  id                String            @id @default(uuid())
+  code              String            @unique
+  title             String
+  description       String
+  type              MissionType
+  userType          UserType          @map("user_type")
+  difficulty        MissionDifficulty
+
+  // Target
+  targetValue       Int               @map("target_value")
+
+  // Rewards
+  pointsReward      Int               @map("points_reward")
+  xpReward          Int               @default(0) @map("xp_reward")
+  bonusRewardType   RewardType?       @map("bonus_reward_type")
+  bonusRewardValue  Int?              @map("bonus_reward_value")
+
+  // Availability
+  isActive          Boolean           @default(true) @map("is_active")
+  weight            Int               @default(1) // For random selection
+
+  metadata          Json?
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  userMissions      UserMission[]
+
+  @@index([type])
+  @@index([userType])
+  @@index([isActive])
+  @@map("daily_missions")
+}
+
+enum MissionType {
+  complete_ride
+  rate_rides
+  share_app
+  peak_hour_ride
+  invite_friend
+  try_new_vehicle
+  save_money
+  consecutive_rides
+  tip_driver
+  eco_ride
+
+  @@map("mission_type")
+}
+
+enum MissionDifficulty {
+  easy
+  medium
+  hard
+
+  @@map("mission_difficulty")
+}
+
+// ===========================================
+// USER MISSION MODEL
+// ===========================================
+
+model UserMission {
+  id                String        @id @default(uuid())
+  userId            String        @map("user_id")
+  accountId         String        @map("account_id")
+  missionId         String        @map("mission_id")
+
+  // Progress
+  currentValue      Int           @default(0) @map("current_value")
+  targetValue       Int           @map("target_value")
+
+  // Status
+  completed         Boolean       @default(false)
+  completedAt       DateTime?     @map("completed_at")
+  claimed           Boolean       @default(false)
+  claimedAt         DateTime?     @map("claimed_at")
+
+  // Timing
+  assignedAt        DateTime      @default(now()) @map("assigned_at")
+  expiresAt         DateTime      @map("expires_at")
+
+  metadata          Json?
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  account           LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  mission           DailyMission   @relation(fields: [missionId], references: [id])
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([missionId])
+  @@index([expiresAt])
+  @@index([userId, assignedAt])
+  @@map("user_missions")
+}
+
+// ===========================================
+// SPIN WHEEL PRIZE MODEL
+// ===========================================
+
+model SpinWheelPrize {
+  id              String          @id @default(uuid())
+  name            String
+  type            SpinPrizeType
+  value           Int             // Points, percentage, or cents
+  probability     Float           // 0-100
+  color           String
+  iconUrl         String          @map("icon_url")
+  isActive        Boolean         @default(true) @map("is_active")
+  minTier         LoyaltyTier?    @map("min_tier")
+  sortOrder       Int             @default(0) @map("sort_order")
+
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  spinResults     SpinWheelResult[]
+
+  @@index([isActive])
+  @@map("spin_wheel_prizes")
+}
+
+enum SpinPrizeType {
+  points
+  discount
+  free_ride
+  badge
+  xp
+  nothing
+
+  @@map("spin_prize_type")
+}
+
+// ===========================================
+// SPIN WHEEL RESULT MODEL
+// ===========================================
+
+model SpinWheelResult {
+  id              String          @id @default(uuid())
+  userId          String          @map("user_id")
+  accountId       String          @map("account_id")
+  prizeId         String          @map("prize_id")
+
+  // Prize snapshot
+  prizeName       String          @map("prize_name")
+  prizeType       SpinPrizeType   @map("prize_type")
+  prizeValue      Int             @map("prize_value")
+
+  // Status
+  claimed         Boolean         @default(false)
+  claimedAt       DateTime?       @map("claimed_at")
+
+  // Spin details
+  spinType        SpinType        @default(free) @map("spin_type")
+  pointsSpent     Int             @default(0) @map("points_spent")
+
+  spinTime        DateTime        @default(now()) @map("spin_time")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  account         LoyaltyAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  prize           SpinWheelPrize  @relation(fields: [prizeId], references: [id])
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([spinTime])
+  @@map("spin_wheel_results")
+}
+
+enum SpinType {
+  free
+  paid
+  bonus
+
+  @@map("spin_type")
+}
+
+// ===========================================
+// LEADERBOARD MODEL (Monthly Rankings)
+// ===========================================
+
+model LeaderboardEntry {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  period          String    // YYYY-MM format
+
+  // Scores
+  points          Int       @default(0)
+  rides           Int       @default(0)
+  spending        Int       @default(0)
+  referrals       Int       @default(0)
+
+  // Ranks
+  pointsRank      Int?      @map("points_rank")
+  ridesRank       Int?      @map("rides_rank")
+
+  // User snapshot
+  userName        String?   @map("user_name")
+  userAvatar      String?   @map("user_avatar")
+  userTier        LoyaltyTier @map("user_tier")
+
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, period])
+  @@index([period])
+  @@index([period, points])
+  @@index([period, rides])
+  @@map("leaderboard_entries")
+}

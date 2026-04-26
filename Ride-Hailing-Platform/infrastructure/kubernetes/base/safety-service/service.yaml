@@ -1,0 +1,22 @@
+# ===========================================
+# Safety Service - ClusterIP Service
+# ===========================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: safety-service
+  namespace: rideflow
+  labels:
+    app: safety-service
+    app.kubernetes.io/name: safety-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3018
+      targetPort: 3018
+      protocol: TCP
+      name: http
+  selector:
+    app: safety-service

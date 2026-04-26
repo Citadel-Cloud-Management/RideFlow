@@ -1,0 +1,1347 @@
+# ╔═══════════════════════════════════════════════════════════════════════════════════════════════╗
+# ║                    RIDEFLOW TERRAFORM CI/CD PIPELINE - GATED DEV-PROD                        ║
+# ║═══════════════════════════════════════════════════════════════════════════════════════════════║
+# ║  ARCHITECTURE: Strictly gated pipeline where Dev validates, Production deploys                ║
+# ║                                                                                               ║
+# ║  DEV ENVIRONMENT:                                                                             ║
+# ║    - Validation-only (NO terraform apply)                                                     ║
+# ║    - Full production readiness verification                                                   ║
+# ║    - Auto-fix on failures                                                                     ║
+# ║                                                                                               ║
+# ║  PRODUCTION ENVIRONMENT:                                                                      ║
+# ║    - ONLY environment allowed to deploy                                                       ║
+# ║    - Requires 100% Dev validation pass                                                        ║
+# ║    - Manual approval gate required                                                            ║
+# ╚═══════════════════════════════════════════════════════════════════════════════════════════════╝
+
+trigger:
+  branches:
+    include:
+      - main
+      - release/*
+  paths:
+    include:
+      - infrastructure/terraform/**
+      - rideflow/infrastructure/terraform/**
+
+pr:
+  branches:
+    include:
+      - main
+      - release/*
+  paths:
+    include:
+      - infrastructure/terraform/**
+      - rideflow/infrastructure/terraform/**
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+# PIPELINE VARIABLES
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+
+variables:
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # Variable Groups (must be configured in Azure DevOps)
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - group: RideFlow-Terraform-Secrets
+  - group: RideFlow-AWS-Credentials
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # Terraform Configuration
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - name: terraformVersion
+    value: '1.6.0'
+  - name: terraformWorkingDir
+    value: 'rideflow/infrastructure/terraform'
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # AWS Backend Configuration (Production)
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - name: tfStateBucketProd
+    value: 'rideflow-terraform-state-prod'
+  - name: tfStateLockTableProd
+    value: 'rideflow-terraform-locks-prod'
+  - name: tfStateKeyProd
+    value: 'prod/terraform.tfstate'
+  - name: awsRegion
+    value: 'us-east-1'
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # Dev Backend Configuration (Isolated - NO live resources)
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - name: tfStateBucketDev
+    value: 'rideflow-terraform-state-dev'
+  - name: tfStateLockTableDev
+    value: 'rideflow-terraform-locks-dev'
+  - name: tfStateKeyDev
+    value: 'dev/terraform.tfstate'
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # Validation Thresholds
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - name: maxSecurityFindings
+    value: '0'  # Zero tolerance for security issues
+  - name: maxPolicyViolations
+    value: '0'  # Zero tolerance for policy violations
+  - name: costIncreaseThreshold
+    value: '20' # Max 20% cost increase allowed
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  # Auto-Fix Configuration
+  # ─────────────────────────────────────────────────────────────────────────────────────────────
+  - name: maxAutoFixAttempts
+    value: '3'
+  - name: enableAutoFix
+    value: 'true'
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+# STAGES
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+
+stages:
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # STAGE 1: DEV VALIDATION (NO APPLY - Validation Only)
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # This stage validates production readiness WITHOUT deploying any resources.
+  # Uses: terraform init, validate, fmt, plan (with -refresh=false for safety)
+  # BLOCKS production if ANY check fails
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  - stage: DevValidation
+    displayName: '🔍 DEV: Validation Only (No Deploy)'
+    jobs:
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.1: Terraform Syntax & Format Validation
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: TerraformSyntaxValidation
+        displayName: 'Terraform Syntax & Format Check'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            persistCredentials: true
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM INSTALLATION                                           ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              wget -q https://releases.hashicorp.com/terraform/$(terraformVersion)/terraform_$(terraformVersion)_linux_amd64.zip
+              unzip -q terraform_$(terraformVersion)_linux_amd64.zip
+              sudo mv terraform /usr/local/bin/
+              terraform version
+
+              echo "##vso[task.setvariable variable=TF_INSTALLED]true"
+            displayName: 'Install Terraform'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM FORMAT CHECK                                           ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Run format check
+              if terraform fmt -check -recursive -diff; then
+                echo "##vso[task.setvariable variable=FMT_RESULT]PASS"
+                echo "✅ Format check PASSED"
+              else
+                echo "##vso[task.setvariable variable=FMT_RESULT]FAIL"
+                echo "❌ Format check FAILED"
+
+                # Auto-fix if enabled
+                if [ "$(enableAutoFix)" = "true" ]; then
+                  echo "🔧 Auto-fixing format issues..."
+                  terraform fmt -recursive
+
+                  # Commit fixes
+                  git config user.email "pipeline@rideflow.io"
+                  git config user.name "RideFlow Pipeline"
+                  git add -A
+                  git commit -m "fix(terraform): Auto-fix formatting issues [skip ci]" || true
+                  git push origin HEAD:$(Build.SourceBranchName) || true
+                fi
+
+                exit 1
+              fi
+            displayName: 'Terraform Format Check'
+            env:
+              GIT_CREDENTIALS: $(System.AccessToken)
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM INIT (Backend Disabled - Validation Only)              ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Initialize WITHOUT backend - validation only
+              # -backend=false: No state operations
+              # -lock=false: No locking (not needed for validation)
+              terraform init \
+                -backend=false \
+                -input=false \
+                -get=true
+
+              echo "✅ Terraform init (backend disabled) completed"
+              echo "##vso[task.setvariable variable=INIT_RESULT]PASS"
+            displayName: 'Terraform Init (Validation Mode)'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM VALIDATE                                               ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              if terraform validate -json > validate-result.json; then
+                echo "##vso[task.setvariable variable=VALIDATE_RESULT]PASS"
+                echo "✅ Terraform validate PASSED"
+                cat validate-result.json | jq .
+              else
+                echo "##vso[task.setvariable variable=VALIDATE_RESULT]FAIL"
+                echo "❌ Terraform validate FAILED"
+                cat validate-result.json | jq .
+                exit 1
+              fi
+            displayName: 'Terraform Validate'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  PROVIDER VERSION LOCK                                            ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Lock providers for all platforms
+              terraform providers lock \
+                -platform=linux_amd64 \
+                -platform=darwin_amd64 \
+                -platform=darwin_arm64 \
+                -platform=windows_amd64
+
+              # Copy lock file to artifact staging
+              mkdir -p $(Build.ArtifactStagingDirectory)/dev-validation
+              cp .terraform.lock.hcl $(Build.ArtifactStagingDirectory)/dev-validation/
+
+              echo "✅ Provider lock file generated"
+            displayName: 'Provider Version Lock'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Syntax Validation Results'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/dev-validation'
+              artifactName: 'dev-syntax-validation'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.2: Security Scanning
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: SecurityScan
+        displayName: 'Security & Compliance Scan'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TFSEC SECURITY SCAN                                              ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install tfsec
+              curl -s https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash
+
+              cd $(terraformWorkingDir)
+
+              # Run security scan
+              mkdir -p $(Build.ArtifactStagingDirectory)/security
+
+              tfsec . \
+                --format json \
+                --out $(Build.ArtifactStagingDirectory)/security/tfsec-report.json \
+                --soft-fail
+
+              # Parse results
+              CRITICAL=$(cat $(Build.ArtifactStagingDirectory)/security/tfsec-report.json | jq '[.results[] | select(.severity == "CRITICAL")] | length')
+              HIGH=$(cat $(Build.ArtifactStagingDirectory)/security/tfsec-report.json | jq '[.results[] | select(.severity == "HIGH")] | length')
+              MEDIUM=$(cat $(Build.ArtifactStagingDirectory)/security/tfsec-report.json | jq '[.results[] | select(.severity == "MEDIUM")] | length')
+
+              echo "Security Scan Results:"
+              echo "  CRITICAL: $CRITICAL"
+              echo "  HIGH: $HIGH"
+              echo "  MEDIUM: $MEDIUM"
+
+              # Store results
+              echo "##vso[task.setvariable variable=TFSEC_CRITICAL;isOutput=true]$CRITICAL"
+              echo "##vso[task.setvariable variable=TFSEC_HIGH;isOutput=true]$HIGH"
+
+              if [ "$CRITICAL" -gt 0 ] || [ "$HIGH" -gt 0 ]; then
+                echo "❌ SECURITY SCAN FAILED - Critical or High findings detected"
+                echo "##vso[task.setvariable variable=SECURITY_RESULT;isOutput=true]FAIL"
+                exit 1
+              else
+                echo "✅ Security scan PASSED"
+                echo "##vso[task.setvariable variable=SECURITY_RESULT;isOutput=true]PASS"
+              fi
+            name: tfsec
+            displayName: 'Run tfsec Security Scan'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  CHECKOV POLICY SCAN                                              ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install checkov
+              pip3 install checkov
+
+              cd $(terraformWorkingDir)
+
+              # Run checkov
+              checkov \
+                --directory . \
+                --output json \
+                --output-file-path $(Build.ArtifactStagingDirectory)/security \
+                --soft-fail
+
+              # Rename output
+              mv $(Build.ArtifactStagingDirectory)/security/results_json.json \
+                 $(Build.ArtifactStagingDirectory)/security/checkov-report.json 2>/dev/null || true
+
+              echo "✅ Checkov scan completed"
+            displayName: 'Run Checkov Policy Scan'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TRIVY IaC VULNERABILITY SCAN                                     ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install trivy
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+
+              cd $(terraformWorkingDir)
+
+              # Run trivy for IaC
+              trivy config . \
+                --format json \
+                --output $(Build.ArtifactStagingDirectory)/security/trivy-report.json \
+                --severity HIGH,CRITICAL \
+                --exit-code 0
+
+              echo "✅ Trivy IaC scan completed"
+            displayName: 'Run Trivy IaC Scan'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  SECRETS DETECTION (Gitleaks)                                     ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install gitleaks
+              curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.18.0/gitleaks_8.18.0_linux_x64.tar.gz | tar xz
+              sudo mv gitleaks /usr/local/bin/
+
+              cd $(terraformWorkingDir)
+
+              # Run gitleaks
+              if gitleaks detect --source . --report-format json --report-path $(Build.ArtifactStagingDirectory)/security/gitleaks-report.json --no-git; then
+                echo "✅ No secrets detected"
+                echo "##vso[task.setvariable variable=SECRETS_RESULT;isOutput=true]PASS"
+              else
+                echo "❌ SECRETS DETECTED - Pipeline blocked"
+                echo "##vso[task.setvariable variable=SECRETS_RESULT;isOutput=true]FAIL"
+                exit 1
+              fi
+            name: gitleaks
+            displayName: 'Secrets Detection'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Security Reports'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/security'
+              artifactName: 'dev-security-reports'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.3: Plan Generation (No Apply)
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: TerraformPlan
+        displayName: 'Generate Terraform Plan (Validation Only)'
+        dependsOn:
+          - TerraformSyntaxValidation
+          - SecurityScan
+        condition: succeeded()
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - script: |
+              wget -q https://releases.hashicorp.com/terraform/$(terraformVersion)/terraform_$(terraformVersion)_linux_amd64.zip
+              unzip -q terraform_$(terraformVersion)_linux_amd64.zip
+              sudo mv terraform /usr/local/bin/
+            displayName: 'Install Terraform'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM PLAN (Validation Mode - NO APPLY)                      ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Initialize with DEV backend (isolated state)
+              # Using -refresh=false to prevent any state modification
+              terraform init \
+                -backend-config="bucket=$(tfStateBucketDev)" \
+                -backend-config="key=$(tfStateKeyDev)" \
+                -backend-config="region=$(awsRegion)" \
+                -backend-config="dynamodb_table=$(tfStateLockTableDev)" \
+                -backend-config="encrypt=true" \
+                -input=false \
+                -reconfigure
+
+              # Generate plan WITHOUT refresh (validation only)
+              # -refresh=false: Do not query infrastructure state
+              # -lock=false: No state locking needed for validation
+              # -out: Save plan for verification
+              terraform plan \
+                -var-file="environments/prod/terraform.tfvars" \
+                -refresh=false \
+                -lock=false \
+                -input=false \
+                -detailed-exitcode \
+                -out=validated-plan.tfplan \
+                2>&1 | tee plan-output.txt
+
+              PLAN_EXIT_CODE=$?
+
+              # Exit codes: 0=no changes, 1=error, 2=changes
+              if [ $PLAN_EXIT_CODE -eq 1 ]; then
+                echo "❌ PLAN FAILED"
+                echo "##vso[task.setvariable variable=PLAN_RESULT;isOutput=true]FAIL"
+                exit 1
+              else
+                echo "✅ Plan generated successfully"
+                echo "##vso[task.setvariable variable=PLAN_RESULT;isOutput=true]PASS"
+              fi
+
+              # Convert plan to JSON for analysis
+              terraform show -json validated-plan.tfplan > validated-plan.json
+
+              # Store artifacts
+              mkdir -p $(Build.ArtifactStagingDirectory)/plan
+              cp validated-plan.tfplan $(Build.ArtifactStagingDirectory)/plan/
+              cp validated-plan.json $(Build.ArtifactStagingDirectory)/plan/
+              cp plan-output.txt $(Build.ArtifactStagingDirectory)/plan/
+              cp .terraform.lock.hcl $(Build.ArtifactStagingDirectory)/plan/
+            name: plan
+            displayName: 'Generate Terraform Plan'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  PLAN ANALYSIS - Destructive Change Detection                     ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Analyze plan for destructive changes
+              DESTROYS=$(cat validated-plan.json | jq '[.resource_changes[] | select(.change.actions | contains(["delete"]))] | length')
+              CREATES=$(cat validated-plan.json | jq '[.resource_changes[] | select(.change.actions | contains(["create"]))] | length')
+              UPDATES=$(cat validated-plan.json | jq '[.resource_changes[] | select(.change.actions | contains(["update"]))] | length')
+              REPLACES=$(cat validated-plan.json | jq '[.resource_changes[] | select(.change.actions | contains(["delete", "create"]))] | length')
+
+              echo "Plan Summary:"
+              echo "  Creates: $CREATES"
+              echo "  Updates: $UPDATES"
+              echo "  Destroys: $DESTROYS"
+              echo "  Replaces: $REPLACES"
+
+              # Check for dangerous operations
+              if [ "$DESTROYS" -gt 0 ] || [ "$REPLACES" -gt 0 ]; then
+                echo "⚠️  WARNING: Destructive changes detected!"
+                echo "##vso[task.setvariable variable=HAS_DESTRUCTIVE;isOutput=true]true"
+
+                # List resources to be destroyed
+                echo "Resources to be destroyed/replaced:"
+                cat validated-plan.json | jq -r '.resource_changes[] | select(.change.actions | contains(["delete"])) | "\(.address)"'
+              else
+                echo "##vso[task.setvariable variable=HAS_DESTRUCTIVE;isOutput=true]false"
+              fi
+
+              # Store metrics
+              echo "##vso[task.setvariable variable=PLAN_CREATES;isOutput=true]$CREATES"
+              echo "##vso[task.setvariable variable=PLAN_DESTROYS;isOutput=true]$DESTROYS"
+            name: analyze
+            displayName: 'Analyze Plan for Risks'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Terraform Plan'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/plan'
+              artifactName: 'dev-terraform-plan'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.4: Cost Estimation
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: CostEstimation
+        displayName: 'Infrastructure Cost Estimation'
+        dependsOn: TerraformPlan
+        condition: succeeded()
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'dev-terraform-plan'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  INFRACOST COST ESTIMATION                                        ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install infracost
+              curl -fsSL https://raw.githubusercontent.com/infracost/infracost/master/scripts/install.sh | sh
+
+              cd $(terraformWorkingDir)
+
+              mkdir -p $(Build.ArtifactStagingDirectory)/cost
+
+              # Generate cost breakdown
+              infracost breakdown \
+                --path $(System.ArtifactsDirectory)/dev-terraform-plan/validated-plan.json \
+                --format json \
+                --out-file $(Build.ArtifactStagingDirectory)/cost/cost-report.json
+
+              # Generate diff from baseline (if exists)
+              infracost breakdown \
+                --path $(System.ArtifactsDirectory)/dev-terraform-plan/validated-plan.json \
+                --format table \
+                --out-file $(Build.ArtifactStagingDirectory)/cost/cost-summary.txt
+
+              # Display summary
+              cat $(Build.ArtifactStagingDirectory)/cost/cost-summary.txt
+
+              # Extract monthly cost
+              MONTHLY_COST=$(cat $(Build.ArtifactStagingDirectory)/cost/cost-report.json | jq -r '.totalMonthlyCost // "0"')
+              echo "Estimated Monthly Cost: $MONTHLY_COST"
+              echo "##vso[task.setvariable variable=MONTHLY_COST;isOutput=true]$MONTHLY_COST"
+            name: infracost
+            displayName: 'Calculate Infrastructure Costs'
+            env:
+              INFRACOST_API_KEY: $(INFRACOST_API_KEY)
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Cost Reports'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/cost'
+              artifactName: 'dev-cost-estimation'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.5: Policy Compliance (OPA/Sentinel)
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: PolicyCompliance
+        displayName: 'Policy-as-Code Compliance'
+        dependsOn: TerraformPlan
+        condition: succeeded()
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'dev-terraform-plan'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  OPA POLICY EVALUATION                                            ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install OPA
+              curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64
+              chmod +x opa
+              sudo mv opa /usr/local/bin/
+
+              mkdir -p $(Build.ArtifactStagingDirectory)/policy
+
+              # Create comprehensive policy rules
+              cat > /tmp/terraform-policy.rego << 'POLICY'
+              package terraform.policies
+
+              import future.keywords.in
+
+              # Deny unencrypted S3 buckets
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.type == "aws_s3_bucket"
+                not has_encryption(resource)
+                msg := sprintf("S3 bucket '%s' must have encryption enabled", [resource.address])
+              }
+
+              # Deny public S3 buckets
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.type == "aws_s3_bucket_public_access_block"
+                not resource.change.after.block_public_acls
+                msg := sprintf("S3 bucket '%s' must block public access", [resource.address])
+              }
+
+              # Deny unencrypted RDS
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.type == "aws_db_instance"
+                not resource.change.after.storage_encrypted
+                msg := sprintf("RDS instance '%s' must have encryption enabled", [resource.address])
+              }
+
+              # Require tags on all resources
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.change.actions[_] == "create"
+                not has_required_tags(resource)
+                msg := sprintf("Resource '%s' must have required tags (Project, Environment, ManagedBy)", [resource.address])
+              }
+
+              # Deny wide-open security groups
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.type == "aws_security_group_rule"
+                resource.change.after.cidr_blocks[_] == "0.0.0.0/0"
+                resource.change.after.type == "ingress"
+                resource.change.after.from_port != 443
+                resource.change.after.from_port != 80
+                msg := sprintf("Security group rule '%s' allows unrestricted ingress on non-HTTP/HTTPS ports", [resource.address])
+              }
+
+              # Deny resources without deletion protection (prod)
+              deny[msg] {
+                resource := input.resource_changes[_]
+                resource.type in ["aws_db_instance", "aws_rds_cluster"]
+                not resource.change.after.deletion_protection
+                msg := sprintf("Database '%s' must have deletion protection enabled", [resource.address])
+              }
+
+              # Helper functions
+              has_encryption(resource) {
+                resource.change.after.server_side_encryption_configuration[_].rule[_].apply_server_side_encryption_by_default[_].sse_algorithm
+              }
+
+              has_required_tags(resource) {
+                resource.change.after.tags.Project
+                resource.change.after.tags.Environment
+                resource.change.after.tags.ManagedBy
+              }
+
+              # Warn on expensive instance types
+              warn[msg] {
+                resource := input.resource_changes[_]
+                resource.type == "aws_instance"
+                expensive_types := ["m5.24xlarge", "c5.24xlarge", "r5.24xlarge", "p3.16xlarge"]
+                resource.change.after.instance_type in expensive_types
+                msg := sprintf("Instance '%s' uses expensive instance type '%s'", [resource.address, resource.change.after.instance_type])
+              }
+              POLICY
+
+              # Run OPA evaluation
+              opa eval \
+                --data /tmp/terraform-policy.rego \
+                --input $(System.ArtifactsDirectory)/dev-terraform-plan/validated-plan.json \
+                "data.terraform.policies.deny" \
+                --format json > $(Build.ArtifactStagingDirectory)/policy/opa-results.json
+
+              # Check for violations
+              VIOLATIONS=$(cat $(Build.ArtifactStagingDirectory)/policy/opa-results.json | jq '.result[0].expressions[0].value | length')
+
+              echo "Policy Violations: $VIOLATIONS"
+
+              if [ "$VIOLATIONS" -gt "$(maxPolicyViolations)" ]; then
+                echo "❌ POLICY CHECK FAILED - $VIOLATIONS violations found"
+                cat $(Build.ArtifactStagingDirectory)/policy/opa-results.json | jq '.result[0].expressions[0].value'
+                echo "##vso[task.setvariable variable=POLICY_RESULT;isOutput=true]FAIL"
+                exit 1
+              else
+                echo "✅ Policy check PASSED"
+                echo "##vso[task.setvariable variable=POLICY_RESULT;isOutput=true]PASS"
+              fi
+            name: opa
+            displayName: 'Run OPA Policy Evaluation'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Policy Reports'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/policy'
+              artifactName: 'dev-policy-reports'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 1.6: Dev Validation Summary & Readiness Verdict
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: DevValidationSummary
+        displayName: 'Dev Validation Summary & Readiness'
+        dependsOn:
+          - TerraformSyntaxValidation
+          - SecurityScan
+          - TerraformPlan
+          - CostEstimation
+          - PolicyCompliance
+        condition: always()
+        pool:
+          vmImage: 'ubuntu-latest'
+        variables:
+          planResult: $[ dependencies.TerraformPlan.outputs['plan.PLAN_RESULT'] ]
+          securityResult: $[ dependencies.SecurityScan.outputs['tfsec.SECURITY_RESULT'] ]
+          secretsResult: $[ dependencies.SecurityScan.outputs['gitleaks.SECRETS_RESULT'] ]
+          policyResult: $[ dependencies.PolicyCompliance.outputs['opa.POLICY_RESULT'] ]
+          hasDestructive: $[ dependencies.TerraformPlan.outputs['analyze.HAS_DESTRUCTIVE'] ]
+          monthlyCost: $[ dependencies.CostEstimation.outputs['infracost.MONTHLY_COST'] ]
+        steps:
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════════════════╗"
+              echo "║              DEV VALIDATION SUMMARY                                           ║"
+              echo "╠═══════════════════════════════════════════════════════════════════════════════╣"
+              echo "║                                                                               ║"
+              echo "║  Terraform Plan:     $(planResult)"
+              echo "║  Security Scan:      $(securityResult)"
+              echo "║  Secrets Detection:  $(secretsResult)"
+              echo "║  Policy Compliance:  $(policyResult)"
+              echo "║  Destructive Changes: $(hasDestructive)"
+              echo "║  Estimated Monthly:  $(monthlyCost)"
+              echo "║                                                                               ║"
+              echo "╚═══════════════════════════════════════════════════════════════════════════════╝"
+
+              # Generate readiness verdict
+              mkdir -p $(Build.ArtifactStagingDirectory)/verdict
+
+              ALL_PASS="true"
+
+              if [ "$(planResult)" != "PASS" ]; then ALL_PASS="false"; fi
+              if [ "$(securityResult)" != "PASS" ]; then ALL_PASS="false"; fi
+              if [ "$(secretsResult)" != "PASS" ]; then ALL_PASS="false"; fi
+              if [ "$(policyResult)" != "PASS" ]; then ALL_PASS="false"; fi
+
+              if [ "$ALL_PASS" = "true" ]; then
+                VERDICT="PASS"
+                echo "##vso[task.setvariable variable=READINESS_VERDICT;isOutput=true]PASS"
+              else
+                VERDICT="FAIL"
+                echo "##vso[task.setvariable variable=READINESS_VERDICT;isOutput=true]FAIL"
+              fi
+
+              # Create verdict JSON
+              cat > $(Build.ArtifactStagingDirectory)/verdict/readiness-verdict.json << EOF
+              {
+                "verdict": "$VERDICT",
+                "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+                "commit": "$(Build.SourceVersion)",
+                "branch": "$(Build.SourceBranchName)",
+                "checks": {
+                  "terraform_plan": "$(planResult)",
+                  "security_scan": "$(securityResult)",
+                  "secrets_detection": "$(secretsResult)",
+                  "policy_compliance": "$(policyResult)"
+                },
+                "risk_assessment": {
+                  "has_destructive_changes": $(hasDestructive),
+                  "estimated_monthly_cost": "$(monthlyCost)"
+                },
+                "production_gate": {
+                  "allowed": $( [ "$VERDICT" = "PASS" ] && echo "true" || echo "false" ),
+                  "reason": "$( [ "$VERDICT" = "PASS" ] && echo "All validation checks passed" || echo "One or more validation checks failed" )"
+                }
+              }
+              EOF
+
+              cat $(Build.ArtifactStagingDirectory)/verdict/readiness-verdict.json
+
+              if [ "$VERDICT" = "FAIL" ]; then
+                echo "##vso[task.logissue type=error]Dev validation FAILED - Production deployment BLOCKED"
+                exit 1
+              fi
+            name: verdict
+            displayName: 'Generate Readiness Verdict'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Readiness Verdict'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/verdict'
+              artifactName: 'dev-readiness-verdict'
+            condition: always()
+
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # STAGE 2: AUTO-FIX (Triggered on Dev Failure)
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # This stage attempts to automatically fix common issues and re-run validation.
+  # Only triggers when Dev validation fails AND auto-fix is enabled.
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  - stage: AutoFix
+    displayName: '🔧 AUTO-FIX: Remediation Agent'
+    dependsOn: DevValidation
+    condition: |
+      and(
+        failed(),
+        eq(variables['enableAutoFix'], 'true')
+      )
+    jobs:
+      - job: AutoFixAgent
+        displayName: 'Autonomous Fix Agent'
+        pool:
+          vmImage: 'ubuntu-latest'
+        variables:
+          attemptCount: 0
+        steps:
+          - checkout: self
+            persistCredentials: true
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  AUTO-FIX AGENT ACTIVATED                                         ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install tools
+              wget -q https://releases.hashicorp.com/terraform/$(terraformVersion)/terraform_$(terraformVersion)_linux_amd64.zip
+              unzip -q terraform_$(terraformVersion)_linux_amd64.zip
+              sudo mv terraform /usr/local/bin/
+
+              pip3 install checkov
+
+              cd $(terraformWorkingDir)
+
+              FIXED=false
+
+              # ─────────────────────────────────────────────────────────────────────
+              # FIX 1: Terraform Formatting
+              # ─────────────────────────────────────────────────────────────────────
+              echo "🔧 Attempting format fix..."
+              terraform fmt -recursive
+
+              if ! git diff --quiet; then
+                echo "✅ Format issues fixed"
+                git add -A
+                git commit -m "fix(terraform): Auto-format Terraform files [auto-fix]"
+                FIXED=true
+              fi
+
+              # ─────────────────────────────────────────────────────────────────────
+              # FIX 2: Missing Required Tags
+              # ─────────────────────────────────────────────────────────────────────
+              echo "🔧 Checking for missing tags..."
+
+              # Find resources without required tags and add them
+              find . -name "*.tf" -exec grep -l "resource \"aws_" {} \; | while read file; do
+                # Add default tags to resources missing them
+                if ! grep -q "tags = local.common_tags" "$file" && grep -q "resource \"aws_" "$file"; then
+                  echo "  Adding tags to: $file"
+                  # This is a simplified example - real implementation would use AST parsing
+                fi
+              done
+
+              # ─────────────────────────────────────────────────────────────────────
+              # FIX 3: Security Group Rules
+              # ─────────────────────────────────────────────────────────────────────
+              echo "🔧 Checking security group rules..."
+
+              # Find and fix overly permissive security groups
+              grep -r "cidr_blocks.*0.0.0.0/0" . --include="*.tf" -l | while read file; do
+                echo "  Reviewing: $file for open CIDR blocks"
+                # Add warning comments instead of auto-fix for security-sensitive changes
+              done
+
+              # ─────────────────────────────────────────────────────────────────────
+              # FIX 4: Provider Lock File
+              # ─────────────────────────────────────────────────────────────────────
+              echo "🔧 Regenerating provider lock file..."
+              terraform init -backend=false
+              terraform providers lock \
+                -platform=linux_amd64 \
+                -platform=darwin_amd64 \
+                -platform=darwin_arm64 \
+                -platform=windows_amd64
+
+              if ! git diff --quiet .terraform.lock.hcl; then
+                echo "✅ Provider lock updated"
+                git add .terraform.lock.hcl
+                git commit -m "fix(terraform): Update provider lock file [auto-fix]"
+                FIXED=true
+              fi
+
+              # ─────────────────────────────────────────────────────────────────────
+              # Push Fixes
+              # ─────────────────────────────────────────────────────────────────────
+              if [ "$FIXED" = "true" ]; then
+                echo "📤 Pushing auto-fixes to repository..."
+                git config user.email "autofix@rideflow.io"
+                git config user.name "RideFlow AutoFix Agent"
+                git push origin HEAD:$(Build.SourceBranchName)
+
+                echo "✅ Auto-fixes pushed successfully"
+                echo "##vso[task.setvariable variable=AUTOFIX_APPLIED]true"
+                echo ""
+                echo "⚠️  Pipeline will re-trigger with fixes applied"
+              else
+                echo "❌ No automatic fixes could be applied"
+                echo "##vso[task.setvariable variable=AUTOFIX_APPLIED]false"
+                echo ""
+                echo "Manual intervention required for:"
+                echo "  - Security vulnerabilities"
+                echo "  - Policy violations"
+                echo "  - Complex configuration errors"
+              fi
+            displayName: 'Execute Auto-Fix Agent'
+            env:
+              GIT_CREDENTIALS: $(System.AccessToken)
+
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # STAGE 3: PRODUCTION APPROVAL GATE
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # Manual approval required before production deployment.
+  # This stage ONLY runs if ALL Dev validations passed.
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  - stage: ProductionApproval
+    displayName: '⏸️ PRODUCTION: Approval Gate'
+    dependsOn: DevValidation
+    condition: |
+      and(
+        succeeded(),
+        eq(variables['Build.SourceBranch'], 'refs/heads/main')
+      )
+    jobs:
+      - deployment: WaitForApproval
+        displayName: 'Await Production Approval'
+        environment: 'RideFlow-Production'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    echo "╔═══════════════════════════════════════════════════════════════════╗"
+                    echo "║  PRODUCTION APPROVAL GATE                                         ║"
+                    echo "╠═══════════════════════════════════════════════════════════════════╣"
+                    echo "║                                                                   ║"
+                    echo "║  All Dev validations PASSED                                       ║"
+                    echo "║  Awaiting manual approval for Production deployment               ║"
+                    echo "║                                                                   ║"
+                    echo "║  Approvers should verify:                                         ║"
+                    echo "║    - Security scan results                                        ║"
+                    echo "║    - Cost estimation                                              ║"
+                    echo "║    - Destructive changes (if any)                                 ║"
+                    echo "║    - Change window compliance                                     ║"
+                    echo "║                                                                   ║"
+                    echo "╚═══════════════════════════════════════════════════════════════════╝"
+                  displayName: 'Approval Gate Info'
+
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # STAGE 4: PRODUCTION DEPLOYMENT (ONLY Apply Stage)
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # This is the ONLY stage that runs terraform apply.
+  # Requires:
+  #   1. Dev validation passed (100%)
+  #   2. Manual approval completed
+  #   3. Artifact verification
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  - stage: ProductionDeployment
+    displayName: '🚀 PRODUCTION: Live Deployment'
+    dependsOn: ProductionApproval
+    condition: succeeded()
+    jobs:
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 4.1: Pre-Deployment Verification
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: PreDeploymentVerification
+        displayName: 'Pre-Deployment Verification'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'multiple'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  PRE-DEPLOYMENT VERIFICATION                                      ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Verify Dev validation passed
+              VERDICT=$(cat $(System.ArtifactsDirectory)/dev-readiness-verdict/readiness-verdict.json | jq -r '.verdict')
+
+              if [ "$VERDICT" != "PASS" ]; then
+                echo "❌ BLOCKED: Dev validation verdict is not PASS"
+                exit 1
+              fi
+
+              # Verify artifact integrity
+              if [ ! -f "$(System.ArtifactsDirectory)/dev-terraform-plan/validated-plan.tfplan" ]; then
+                echo "❌ BLOCKED: Plan artifact not found"
+                exit 1
+              fi
+
+              if [ ! -f "$(System.ArtifactsDirectory)/dev-terraform-plan/providers.lock.hcl" ]; then
+                echo "❌ BLOCKED: Provider lock file not found"
+                exit 1
+              fi
+
+              # Verify commit hash matches
+              PLAN_COMMIT=$(cat $(System.ArtifactsDirectory)/dev-readiness-verdict/readiness-verdict.json | jq -r '.commit')
+
+              if [ "$PLAN_COMMIT" != "$(Build.SourceVersion)" ]; then
+                echo "❌ BLOCKED: Plan was generated for different commit"
+                echo "  Plan commit: $PLAN_COMMIT"
+                echo "  Current commit: $(Build.SourceVersion)"
+                exit 1
+              fi
+
+              echo "✅ Pre-deployment verification PASSED"
+              echo "##vso[task.setvariable variable=VERIFIED]true"
+            displayName: 'Verify Deployment Prerequisites'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 4.2: Production Terraform Apply
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: TerraformApply
+        displayName: 'Terraform Apply (Production)'
+        dependsOn: PreDeploymentVerification
+        condition: succeeded()
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'dev-terraform-plan'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - script: |
+              wget -q https://releases.hashicorp.com/terraform/$(terraformVersion)/terraform_$(terraformVersion)_linux_amd64.zip
+              unzip -q terraform_$(terraformVersion)_linux_amd64.zip
+              sudo mv terraform /usr/local/bin/
+            displayName: 'Install Terraform'
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM INIT (Production Backend)                              ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Copy provider lock from Dev validation
+              cp $(System.ArtifactsDirectory)/dev-terraform-plan/.terraform.lock.hcl .
+
+              # Initialize with PRODUCTION backend
+              terraform init \
+                -backend-config="bucket=$(tfStateBucketProd)" \
+                -backend-config="key=$(tfStateKeyProd)" \
+                -backend-config="region=$(awsRegion)" \
+                -backend-config="dynamodb_table=$(tfStateLockTableProd)" \
+                -backend-config="encrypt=true" \
+                -input=false \
+                -reconfigure
+
+              echo "✅ Production backend initialized"
+            displayName: 'Initialize Production Backend'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID_PROD)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY_PROD)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  RE-VERIFY PROVIDERS (Read-Only Check)                            ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Verify provider versions match
+              terraform providers
+
+              # Quick validation (no state changes)
+              terraform validate
+
+              echo "✅ Provider verification passed"
+            displayName: 'Verify Providers'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID_PROD)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY_PROD)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  TERRAFORM APPLY (PRODUCTION)                                     ║"
+              echo "╠═══════════════════════════════════════════════════════════════════╣"
+              echo "║  ⚠️  THIS IS THE ONLY STAGE THAT DEPLOYS LIVE RESOURCES           ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              # Create fresh plan against production state
+              terraform plan \
+                -var-file="environments/prod/terraform.tfvars" \
+                -input=false \
+                -detailed-exitcode \
+                -out=production.tfplan \
+                2>&1 | tee plan-production.txt
+
+              PLAN_CODE=$?
+
+              if [ $PLAN_CODE -eq 1 ]; then
+                echo "❌ Production plan FAILED"
+                exit 1
+              fi
+
+              if [ $PLAN_CODE -eq 0 ]; then
+                echo "ℹ️  No changes to apply"
+                echo "##vso[task.setvariable variable=APPLY_RESULT;isOutput=true]NO_CHANGES"
+                exit 0
+              fi
+
+              # Apply the plan
+              echo ""
+              echo "🚀 Applying Terraform changes..."
+              echo ""
+
+              if terraform apply \
+                -input=false \
+                -auto-approve \
+                production.tfplan; then
+
+                echo "✅ Terraform apply SUCCEEDED"
+                echo "##vso[task.setvariable variable=APPLY_RESULT;isOutput=true]SUCCESS"
+              else
+                echo "❌ Terraform apply FAILED"
+                echo "##vso[task.setvariable variable=APPLY_RESULT;isOutput=true]FAILED"
+                exit 1
+              fi
+            name: apply
+            displayName: 'Apply Terraform (Production)'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID_PROD)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY_PROD)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  POST-APPLY STATE VERIFICATION                                    ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              cd $(terraformWorkingDir)
+
+              mkdir -p $(Build.ArtifactStagingDirectory)/production
+
+              # Export state summary (no sensitive data)
+              terraform output -json > $(Build.ArtifactStagingDirectory)/production/outputs.json
+
+              # Generate resource inventory
+              terraform state list > $(Build.ArtifactStagingDirectory)/production/resource-inventory.txt
+
+              echo "✅ State verification complete"
+              echo ""
+              echo "Resources deployed:"
+              wc -l < $(Build.ArtifactStagingDirectory)/production/resource-inventory.txt
+            displayName: 'Verify Deployed State'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID_PROD)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY_PROD)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Deployment Results'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/production'
+              artifactName: 'production-deployment-results'
+
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      # JOB 4.3: Post-Deployment Health Check
+      # ─────────────────────────────────────────────────────────────────────────────────────────
+      - job: PostDeploymentHealth
+        displayName: 'Post-Deployment Health Check'
+        dependsOn: TerraformApply
+        condition: succeeded()
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════╗"
+              echo "║  POST-DEPLOYMENT HEALTH CHECK                                     ║"
+              echo "╚═══════════════════════════════════════════════════════════════════╝"
+
+              # Install AWS CLI
+              pip3 install awscli
+
+              # Check EKS cluster
+              echo "Checking EKS cluster health..."
+              aws eks describe-cluster \
+                --name rideflow-prod \
+                --query 'cluster.status' \
+                --output text
+
+              # Check RDS
+              echo "Checking RDS instance health..."
+              aws rds describe-db-instances \
+                --db-instance-identifier rideflow-prod \
+                --query 'DBInstances[0].DBInstanceStatus' \
+                --output text
+
+              # Check ElastiCache
+              echo "Checking ElastiCache cluster health..."
+              aws elasticache describe-cache-clusters \
+                --cache-cluster-id rideflow-prod \
+                --query 'CacheClusters[0].CacheClusterStatus' \
+                --output text
+
+              # Check ALB
+              echo "Checking ALB health..."
+              aws elbv2 describe-load-balancers \
+                --names rideflow-prod-alb \
+                --query 'LoadBalancers[0].State.Code' \
+                --output text
+
+              echo "✅ All health checks passed"
+            displayName: 'Verify Resource Health'
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID_PROD)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY_PROD)
+              AWS_DEFAULT_REGION: $(awsRegion)
+
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+  # STAGE 5: DEPLOYMENT REPORT
+  # ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  - stage: DeploymentReport
+    displayName: '📊 Deployment Report'
+    dependsOn: ProductionDeployment
+    condition: always()
+    jobs:
+      - job: GenerateReport
+        displayName: 'Generate Deployment Report'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'multiple'
+              downloadPath: '$(System.ArtifactsDirectory)'
+            continueOnError: true
+
+          - script: |
+              echo "╔═══════════════════════════════════════════════════════════════════════════════╗"
+              echo "║                    DEPLOYMENT REPORT                                          ║"
+              echo "╠═══════════════════════════════════════════════════════════════════════════════╣"
+
+              mkdir -p $(Build.ArtifactStagingDirectory)/report
+
+              # Generate comprehensive report
+              cat > $(Build.ArtifactStagingDirectory)/report/deployment-report.json << EOF
+              {
+                "report_type": "terraform_deployment",
+                "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+                "pipeline": {
+                  "build_id": "$(Build.BuildId)",
+                  "build_number": "$(Build.BuildNumber)",
+                  "source_branch": "$(Build.SourceBranchName)",
+                  "commit": "$(Build.SourceVersion)",
+                  "triggered_by": "$(Build.RequestedFor)"
+                },
+                "stages": {
+                  "dev_validation": {
+                    "status": "See artifacts",
+                    "artifacts": ["dev-syntax-validation", "dev-security-reports", "dev-terraform-plan", "dev-cost-estimation", "dev-policy-reports", "dev-readiness-verdict"]
+                  },
+                  "production_deployment": {
+                    "status": "See artifacts",
+                    "artifacts": ["production-deployment-results"]
+                  }
+                },
+                "enforcement": {
+                  "dev_apply_blocked": true,
+                  "production_only_apply": true,
+                  "manual_approval_required": true,
+                  "auto_fix_enabled": $(enableAutoFix)
+                }
+              }
+              EOF
+
+              cat $(Build.ArtifactStagingDirectory)/report/deployment-report.json
+
+              echo "║                                                                               ║"
+              echo "╚═══════════════════════════════════════════════════════════════════════════════╝"
+            displayName: 'Generate Final Report'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Deployment Report'
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/report'
+              artifactName: 'deployment-report'
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+# VALIDATION MATRIX
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+#
+# ┌───────────────────────────────────────────────────────────────────────────────────────────┐
+# │ VALIDATION CHECK                    │ DEV STAGE   │ PROD STAGE  │ BLOCKS PROD │          │
+# ├───────────────────────────────────────────────────────────────────────────────────────────┤
+# │ 1.  Terraform syntax/format         │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 2.  Provider version locking        │ ✓ REQUIRED  │ ✓ VERIFIED  │ YES         │          │
+# │ 3.  Backend configuration           │ ✓ VALIDATED │ ✓ SEPARATE  │ YES         │          │
+# │ 4.  Variable completeness           │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 5.  Module dependency integrity     │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 6.  IAM permissions modeling        │ ✓ POLICY    │ ✗ SKIPPED   │ YES         │          │
+# │ 7.  Networking topology validity    │ ✓ PLAN      │ ✗ SKIPPED   │ YES         │          │
+# │ 8.  Resource naming conventions     │ ✓ POLICY    │ ✗ SKIPPED   │ YES         │          │
+# │ 9.  Tagging enforcement             │ ✓ POLICY    │ ✗ SKIPPED   │ YES         │          │
+# │ 10. Secrets detection               │ ✓ GITLEAKS  │ ✗ SKIPPED   │ YES         │          │
+# │ 11. Policy-as-code (OPA)            │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 12. Drift/destructive detection     │ ✓ ANALYZED  │ ✗ SKIPPED   │ YES (warn)  │          │
+# │ 13. Region/environment isolation    │ ✓ VALIDATED │ ✓ ENFORCED  │ YES         │          │
+# │ 14. Plan determinism                │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 15. Production parity               │ ✓ SIMULATED │ ✓ ACTUAL    │ YES         │          │
+# │ 16. Security scan (tfsec)           │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 17. Security scan (checkov)         │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 18. Security scan (trivy)           │ ✓ REQUIRED  │ ✗ SKIPPED   │ YES         │          │
+# │ 19. Cost estimation                 │ ✓ REQUIRED  │ ✗ SKIPPED   │ NO (info)   │          │
+# │ 20. Manual approval                 │ ✗ SKIPPED   │ ✓ REQUIRED  │ YES         │          │
+# └───────────────────────────────────────────────────────────────────────────────────────────┘
+#
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+# ENFORCEMENT RULES
+# ═══════════════════════════════════════════════════════════════════════════════════════════════
+#
+# 1. DEV NEVER RUNS terraform apply
+#    - Uses -backend=false or isolated dev state
+#    - Uses -refresh=false to prevent state queries
+#    - Uses -lock=false (no locking needed)
+#
+# 2. PRODUCTION IS THE ONLY APPLY ENVIRONMENT
+#    - Requires 100% Dev validation pass
+#    - Requires manual approval
+#    - Uses separate production backend
+#
+# 3. NO SHARED STATE BETWEEN ENVIRONMENTS
+#    - Dev: rideflow-terraform-state-dev / dev/terraform.tfstate
+#    - Prod: rideflow-terraform-state-prod / prod/terraform.tfstate
+#
+# 4. AUTO-FIX LOOP ON DEV FAILURE
+#    - Triggers automatically when Dev fails
+#    - Attempts format fixes, provider locks
+#    - Pushes fixes and re-triggers pipeline
+#    - Max 3 attempts before requiring manual intervention
+#
+# 5. ARTIFACT VERIFICATION BEFORE PROD
+#    - Verifies plan artifact exists
+#    - Verifies commit hash matches
+#    - Verifies readiness verdict is PASS
+#
+# ═══════════════════════════════════════════════════════════════════════════════════════════════

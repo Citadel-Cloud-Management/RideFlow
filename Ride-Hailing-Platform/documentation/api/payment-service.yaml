@@ -1,0 +1,825 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Payment Service API
+  description: |
+    Payment processing service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - Payment method management
+    - Payment processing
+    - Refunds and disputes
+    - Payment history
+    - Wallet management
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/payments
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/payments
+    description: Staging server
+  - url: http://localhost:3007/api/v1/payments
+    description: Local development
+
+tags:
+  - name: Payment Methods
+    description: Payment method management
+  - name: Payments
+    description: Payment processing
+  - name: Wallet
+    description: Wallet operations
+  - name: Transactions
+    description: Transaction history
+  - name: Admin
+    description: Administrative endpoints
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+
+  /methods:
+    get:
+      tags: [Payment Methods]
+      summary: Get user's payment methods
+      operationId: getPaymentMethods
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of payment methods
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PaymentMethod'
+
+    post:
+      tags: [Payment Methods]
+      summary: Add a new payment method
+      operationId: addPaymentMethod
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPaymentMethodRequest'
+      responses:
+        '201':
+          description: Payment method added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethod'
+
+  /methods/{methodId}:
+    get:
+      tags: [Payment Methods]
+      summary: Get payment method details
+      operationId: getPaymentMethod
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MethodId'
+      responses:
+        '200':
+          description: Payment method details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethod'
+
+    delete:
+      tags: [Payment Methods]
+      summary: Remove a payment method
+      operationId: removePaymentMethod
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MethodId'
+      responses:
+        '200':
+          description: Payment method removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /methods/{methodId}/default:
+    put:
+      tags: [Payment Methods]
+      summary: Set as default payment method
+      operationId: setDefaultPaymentMethod
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MethodId'
+      responses:
+        '200':
+          description: Default payment method set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+
+  /process:
+    post:
+      tags: [Payments]
+      summary: Process a payment
+      operationId: processPayment
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessPaymentRequest'
+      responses:
+        '200':
+          description: Payment processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /process/intent:
+    post:
+      tags: [Payments]
+      summary: Create a payment intent
+      operationId: createPaymentIntent
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIntentRequest'
+      responses:
+        '200':
+          description: Payment intent created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+
+  /process/confirm:
+    post:
+      tags: [Payments]
+      summary: Confirm a payment intent
+      operationId: confirmPayment
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentIntentId]
+              properties:
+                paymentIntentId:
+                  type: string
+                paymentMethodId:
+                  type: string
+      responses:
+        '200':
+          description: Payment confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+
+  /refund:
+    post:
+      tags: [Payments]
+      summary: Process a refund
+      operationId: processRefund
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '200':
+          description: Refund processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResult'
+
+  /wallet:
+    get:
+      tags: [Wallet]
+      summary: Get wallet balance
+      operationId: getWalletBalance
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Wallet balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalance'
+
+  /wallet/topup:
+    post:
+      tags: [Wallet]
+      summary: Top up wallet
+      operationId: topUpWallet
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, paymentMethodId]
+              properties:
+                amount:
+                  type: number
+                  minimum: 1
+                paymentMethodId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Wallet topped up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTransaction'
+
+  /wallet/withdraw:
+    post:
+      tags: [Wallet]
+      summary: Withdraw from wallet
+      operationId: withdrawFromWallet
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, bankAccountId]
+              properties:
+                amount:
+                  type: number
+                  minimum: 1
+                bankAccountId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Withdrawal initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTransaction'
+
+  /transactions:
+    get:
+      tags: [Transactions]
+      summary: Get transaction history
+      operationId: getTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [payment, refund, topup, withdrawal]
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Transaction history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransactions'
+
+  /transactions/{transactionId}:
+    get:
+      tags: [Transactions]
+      summary: Get transaction details
+      operationId: getTransaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Transaction details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+
+  /rides/{rideId}/receipt:
+    get:
+      tags: [Transactions]
+      summary: Get ride payment receipt
+      operationId: getRideReceipt
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: rideId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+
+  /tip:
+    post:
+      tags: [Payments]
+      summary: Add tip to a completed ride
+      operationId: addTip
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rideId, amount]
+              properties:
+                rideId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  minimum: 0
+      responses:
+        '200':
+          description: Tip added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  transactionId:
+                    type: string
+
+  /admin/transactions:
+    get:
+      tags: [Admin]
+      summary: List all transactions (admin)
+      operationId: listAllTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, completed, failed, refunded]
+      responses:
+        '200':
+          description: All transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransactions'
+
+  /admin/disputes:
+    get:
+      tags: [Admin]
+      summary: List payment disputes (admin)
+      operationId: listDisputes
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, under_review, resolved, closed]
+      responses:
+        '200':
+          description: Payment disputes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Dispute'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    MethodId:
+      name: methodId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    PaymentMethod:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [card, bank_account, mobile_money, wallet]
+        isDefault:
+          type: boolean
+        card:
+          type: object
+          properties:
+            brand:
+              type: string
+            last4:
+              type: string
+            expMonth:
+              type: integer
+            expYear:
+              type: integer
+        bankAccount:
+          type: object
+          properties:
+            bankName:
+              type: string
+            last4:
+              type: string
+        mobileMoney:
+          type: object
+          properties:
+            provider:
+              type: string
+            phoneNumber:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    AddPaymentMethodRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [card, bank_account, mobile_money]
+        token:
+          type: string
+          description: Payment provider token
+        setAsDefault:
+          type: boolean
+          default: false
+
+    ProcessPaymentRequest:
+      type: object
+      required: [rideId, amount]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        currency:
+          type: string
+          default: NGN
+        paymentMethodId:
+          type: string
+          format: uuid
+        useWallet:
+          type: boolean
+          default: false
+
+    CreateIntentRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: number
+        currency:
+          type: string
+          default: NGN
+        rideId:
+          type: string
+          format: uuid
+        description:
+          type: string
+
+    PaymentIntent:
+      type: object
+      properties:
+        id:
+          type: string
+        clientSecret:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    PaymentResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        transactionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [succeeded, pending, failed]
+        amount:
+          type: number
+        currency:
+          type: string
+        paymentMethodType:
+          type: string
+        receiptUrl:
+          type: string
+        message:
+          type: string
+
+    RefundRequest:
+      type: object
+      required: [transactionId, amount, reason]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        reason:
+          type: string
+
+    RefundResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        refundId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        status:
+          type: string
+          enum: [succeeded, pending, failed]
+
+    WalletBalance:
+      type: object
+      properties:
+        balance:
+          type: number
+        currency:
+          type: string
+        pendingBalance:
+          type: number
+        lastUpdated:
+          type: string
+          format: date-time
+
+    WalletTransaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [topup, withdrawal, payment, refund, bonus]
+        amount:
+          type: number
+        balanceAfter:
+          type: number
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+        paymentMethodType:
+          type: string
+        rideId:
+          type: string
+          format: uuid
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PaginatedTransactions:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+
+    Receipt:
+      type: object
+      properties:
+        rideId:
+          type: string
+        transactionId:
+          type: string
+        rider:
+          type: object
+          properties:
+            name:
+              type: string
+            email:
+              type: string
+        driver:
+          type: object
+          properties:
+            name:
+              type: string
+        pickup:
+          type: string
+        dropoff:
+          type: string
+        fareBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              amount:
+                type: number
+        totalAmount:
+          type: number
+        tip:
+          type: number
+        paymentMethod:
+          type: string
+        paidAt:
+          type: string
+          format: date-time
+
+    Dispute:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        transactionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        reason:
+          type: string
+        status:
+          type: string
+          enum: [open, under_review, resolved, closed]
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+        resolution:
+          type: string
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

@@ -1,0 +1,109 @@
+name: rideflow-ai-agent
+version: "1.0.0"
+description: Primary AI agent configuration for RideFlow platform
+
+model:
+  default: claude-sonnet-4-6
+  reasoning: claude-opus-4-6
+  fast: claude-haiku-4-5
+  routing_strategy: complexity_based  # route to model based on task complexity
+
+system_prompt_ref: prompts/system/base.md
+
+tools:
+  - name: get_ride_details
+    ref: prompts/tools/example_tool.md
+    endpoint: /api/v1/rides/:id
+    method: GET
+    auth: bearer_token
+    timeout_ms: 5000
+
+  - name: search_rides
+    endpoint: /api/v1/rides
+    method: GET
+    auth: bearer_token
+    timeout_ms: 10000
+
+  - name: get_driver_location
+    endpoint: /api/v1/drivers/:id/location
+    method: GET
+    auth: bearer_token
+    timeout_ms: 3000
+
+  - name: calculate_fare
+    endpoint: /api/v1/pricing/estimate
+    method: POST
+    auth: bearer_token
+    timeout_ms: 5000
+
+  - name: get_tenant_usage
+    endpoint: /api/v1/tenants/:tenantId/usage
+    method: GET
+    auth: bearer_token
+    timeout_ms: 5000
+
+  - name: get_platform_metrics
+    endpoint: /api/v1/admin/metrics/overview
+    method: GET
+    auth: bearer_token
+    requires_role: SUPER_ADMIN
+    timeout_ms: 10000
+
+skills:
+  - name: demand_forecasting
+    ref: prompts/tasks/example_task.md
+    description: Predict ride demand for geographic zones
+    model: claude-opus-4-6
+
+  - name: support_triage
+    description: Classify and route customer support requests
+    model: claude-haiku-4-5
+
+  - name: fraud_analysis
+    description: Analyze transactions for fraud indicators
+    model: claude-sonnet-4-6
+
+  - name: driver_matching_optimization
+    description: Suggest optimal driver-rider matching parameters
+    model: claude-opus-4-6
+
+memory:
+  type: hybrid
+  vector_store: opensearch
+  relational_store: postgresql
+  cache: redis
+  conversation_ttl_hours: 24
+  long_term_ttl_days: 90
+
+guardrails:
+  max_tokens_per_response: 4096
+  max_tool_calls_per_turn: 5
+  max_retries_per_tool: 2
+  require_human_approval:
+    - refund_processing
+    - account_suspension
+    - driver_deactivation
+  blocked_topics:
+    - internal_architecture
+    - competitor_data
+    - employee_information
+  pii_detection: enabled
+  pii_action: redact_and_log
+
+eval_threshold:
+  accuracy: 0.85
+  format_compliance: 0.95
+  tool_use_correctness: 0.90
+  latency_p95_ms: 3000
+
+observability:
+  logging: structured_json
+  tracing: opentelemetry
+  metrics: prometheus
+  trace_sampling_rate: 0.1  # 10% in production
+  log_level: info
+
+tenant_isolation:
+  strategy: context_scoped
+  enforce_at: [prompt, tool_call, response]
+  audit_cross_tenant_attempts: true

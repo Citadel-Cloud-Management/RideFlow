@@ -1,0 +1,98 @@
+# ===========================================
+# Redis Cluster Configuration for Docker Compose
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.redis-cluster.yml up
+# ===========================================
+version: '3.8'
+
+services:
+  # ===========================================
+  # REDIS CLUSTER (For Local Testing)
+  # ===========================================
+  redis-node-1:
+    image: redis:7.2-alpine
+    container_name: rideflow-redis-node-1
+    restart: unless-stopped
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --port 6379
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-node-1-data:/data
+    networks:
+      - rideflow-backend
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+  redis-node-2:
+    image: redis:7.2-alpine
+    container_name: rideflow-redis-node-2
+    restart: unless-stopped
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --port 6379
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-node-2-data:/data
+    networks:
+      - rideflow-backend
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+  redis-node-3:
+    image: redis:7.2-alpine
+    container_name: rideflow-redis-node-3
+    restart: unless-stopped
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --port 6379
+    ports:
+      - "6381:6379"
+    volumes:
+      - redis-node-3-data:/data
+    networks:
+      - rideflow-backend
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+  redis-cluster-init:
+    image: redis:7.2-alpine
+    container_name: rideflow-redis-cluster-init
+    depends_on:
+      - redis-node-1
+      - redis-node-2
+      - redis-node-3
+    command: >
+      sh -c "sleep 5 && redis-cli --cluster create
+      redis-node-1:6379 redis-node-2:6379 redis-node-3:6379
+      --cluster-replicas 0 --cluster-yes"
+    networks:
+      - rideflow-backend
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+# ===========================================
+# VOLUMES
+# ===========================================
+volumes:
+  redis-node-1-data:
+    name: rideflow-redis-node-1-data
+  redis-node-2-data:
+    name: rideflow-redis-node-2-data
+  redis-node-3-data:
+    name: rideflow-redis-node-3-data
+
+networks:
+  rideflow-backend:
+    external: true

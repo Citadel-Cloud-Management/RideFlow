@@ -1,0 +1,110 @@
+{
+  "index_patterns": ["rides-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "refresh_interval": "5s",
+      "index.mapping.total_fields.limit": 500,
+      "analysis": {
+        "normalizer": {
+          "lowercase_normalizer": {
+            "type": "custom",
+            "filter": ["lowercase"]
+          }
+        }
+      }
+    },
+    "mappings": {
+      "properties": {
+        "rideId": {
+          "type": "keyword"
+        },
+        "tenantId": {
+          "type": "keyword"
+        },
+        "riderId": {
+          "type": "keyword"
+        },
+        "driverId": {
+          "type": "keyword"
+        },
+        "status": {
+          "type": "keyword"
+        },
+        "rideType": {
+          "type": "keyword"
+        },
+        "pickupLocation": {
+          "type": "geo_point"
+        },
+        "dropoffLocation": {
+          "type": "geo_point"
+        },
+        "pickupAddress": {
+          "type": "text",
+          "fields": {
+            "keyword": {
+              "type": "keyword",
+              "ignore_above": 256
+            }
+          }
+        },
+        "dropoffAddress": {
+          "type": "text",
+          "fields": {
+            "keyword": {
+              "type": "keyword",
+              "ignore_above": 256
+            }
+          }
+        },
+        "fareAmount": {
+          "type": "float"
+        },
+        "currency": {
+          "type": "keyword"
+        },
+        "distance": {
+          "type": "float"
+        },
+        "duration": {
+          "type": "integer"
+        },
+        "surgeMultiplier": {
+          "type": "float"
+        },
+        "rating": {
+          "type": "float"
+        },
+        "cancelReason": {
+          "type": "keyword"
+        },
+        "paymentMethod": {
+          "type": "keyword"
+        },
+        "createdAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "acceptedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "completedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "cancelledAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "Index template for ride events and ride search",
+    "version": "1.0.0"
+  }
+}

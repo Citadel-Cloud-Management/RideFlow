@@ -1,0 +1,270 @@
+{
+  "dashboard": {
+    "title": "RideFlow Load Testing Dashboard",
+    "tags": ["load-testing", "k6", "artillery", "performance"],
+    "timezone": "browser",
+    "schemaVersion": 16,
+    "version": 1,
+    "refresh": "10s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Active Virtual Users",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "k6_vus",
+            "legendFormat": "Virtual Users",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "VUs", "format": "short" },
+          { "show": false }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "HTTP Request Rate",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+        "targets": [
+          {
+            "expr": "rate(k6_http_reqs_total[1m])",
+            "legendFormat": "Requests/sec",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "req/s", "format": "short" },
+          { "show": false }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Response Time Percentiles",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, rate(k6_http_req_duration_bucket[1m]))",
+            "legendFormat": "P50",
+            "refId": "A"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(k6_http_req_duration_bucket[1m]))",
+            "legendFormat": "P95",
+            "refId": "B"
+          },
+          {
+            "expr": "histogram_quantile(0.99, rate(k6_http_req_duration_bucket[1m]))",
+            "legendFormat": "P99",
+            "refId": "C"
+          }
+        ],
+        "yaxes": [
+          { "label": "Duration (ms)", "format": "ms" },
+          { "show": false }
+        ],
+        "thresholds": [
+          { "value": 500, "colorMode": "critical", "fill": false, "line": true, "op": "gt" },
+          { "value": 1000, "colorMode": "critical", "fill": true, "line": true, "op": "gt" }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Error Rate",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+        "targets": [
+          {
+            "expr": "rate(k6_http_req_failed_total[1m])",
+            "legendFormat": "Failed Requests/sec",
+            "refId": "A"
+          },
+          {
+            "expr": "rate(k6_http_req_failed_total[1m]) / rate(k6_http_reqs_total[1m])",
+            "legendFormat": "Error Rate %",
+            "refId": "B"
+          }
+        ],
+        "yaxes": [
+          { "label": "Errors", "format": "short" },
+          { "label": "Error %", "format": "percent" }
+        ],
+        "alert": {
+          "name": "High Error Rate",
+          "conditions": [
+            {
+              "evaluator": { "params": [0.01], "type": "gt" },
+              "query": { "params": ["B", "5m", "now"] }
+            }
+          ]
+        }
+      },
+      {
+        "id": 5,
+        "title": "WebSocket Connections",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+        "targets": [
+          {
+            "expr": "k6_ws_sessions",
+            "legendFormat": "Active WebSocket Sessions",
+            "refId": "A"
+          },
+          {
+            "expr": "rate(k6_ws_msgs_sent_total[1m])",
+            "legendFormat": "Messages Sent/sec",
+            "refId": "B"
+          },
+          {
+            "expr": "rate(k6_ws_msgs_received_total[1m])",
+            "legendFormat": "Messages Received/sec",
+            "refId": "C"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Custom Metrics - Ride Booking",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(k6_ride_request_duration_bucket[1m]))",
+            "legendFormat": "Ride Request P95",
+            "refId": "A"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(k6_ride_match_duration_bucket[1m]))",
+            "legendFormat": "Match Duration P95",
+            "refId": "B"
+          },
+          {
+            "expr": "rate(k6_ride_booking_success_rate_total[1m])",
+            "legendFormat": "Booking Success Rate",
+            "refId": "C"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "System Resources - CPU Usage",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+        "targets": [
+          {
+            "expr": "100 - (avg by (instance) (irate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+            "legendFormat": "{{instance}} CPU",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "CPU %", "format": "percent", "max": 100 },
+          { "show": false }
+        ],
+        "thresholds": [
+          { "value": 70, "colorMode": "warning", "fill": false, "line": true, "op": "gt" },
+          { "value": 85, "colorMode": "critical", "fill": true, "line": true, "op": "gt" }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "System Resources - Memory Usage",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+        "targets": [
+          {
+            "expr": "100 * (1 - ((node_memory_MemAvailable_bytes) / (node_memory_MemTotal_bytes)))",
+            "legendFormat": "{{instance}} Memory",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "Memory %", "format": "percent", "max": 100 },
+          { "show": false }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Database Connections",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+        "targets": [
+          {
+            "expr": "pg_stat_database_numbackends",
+            "legendFormat": "{{datname}} connections",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "Connections", "format": "short" },
+          { "show": false }
+        ]
+      },
+      {
+        "id": 10,
+        "title": "Cache Hit Rate",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+        "targets": [
+          {
+            "expr": "rate(redis_keyspace_hits_total[1m]) / (rate(redis_keyspace_hits_total[1m]) + rate(redis_keyspace_misses_total[1m]))",
+            "legendFormat": "Cache Hit Rate",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          { "label": "Hit Rate", "format": "percentunit", "max": 1 },
+          { "show": false }
+        ]
+      },
+      {
+        "id": 11,
+        "title": "Test Summary",
+        "type": "stat",
+        "gridPos": { "h": 4, "w": 6, "x": 0, "y": 40 },
+        "targets": [
+          {
+            "expr": "k6_iterations_total",
+            "legendFormat": "Total Iterations",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "graphMode": "none",
+          "colorMode": "value",
+          "orientation": "auto"
+        }
+      },
+      {
+        "id": 12,
+        "title": "Success Rate",
+        "type": "stat",
+        "gridPos": { "h": 4, "w": 6, "x": 6, "y": 40 },
+        "targets": [
+          {
+            "expr": "1 - (k6_http_req_failed_total / k6_http_reqs_total)",
+            "legendFormat": "Success Rate",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "graphMode": "area",
+          "colorMode": "value",
+          "orientation": "auto"
+        },
+        "thresholds": {
+          "mode": "absolute",
+          "steps": [
+            { "value": null, "color": "red" },
+            { "value": 0.95, "color": "yellow" },
+            { "value": 0.99, "color": "green" }
+          ]
+        }
+      }
+    ]
+  }
+}

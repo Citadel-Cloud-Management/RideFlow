@@ -1,0 +1,31 @@
+{{- if and .Values.tenantService.enabled .Values.tenantService.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-tenant-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tenant-service
+spec:
+  minAvailable: {{ .Values.tenantService.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "rideflow-saas.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: tenant-service
+{{- end }}
+---
+{{- if and .Values.billingService.enabled .Values.billingService.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-billing-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: billing-service
+spec:
+  minAvailable: {{ .Values.billingService.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "rideflow-saas.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: billing-service
+{{- end }}

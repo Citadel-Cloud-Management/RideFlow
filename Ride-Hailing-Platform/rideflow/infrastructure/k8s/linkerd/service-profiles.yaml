@@ -1,0 +1,391 @@
+# Linkerd ServiceProfile CRDs for critical RideFlow services.
+# Defines per-route retry policies, timeouts, and observability.
+
+# =============================================================================
+# api-gateway: 10s timeout, no retry on POST (mutations are not safe to retry)
+# =============================================================================
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: api-gateway.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  routes:
+    - name: "GET /api/v1/{service}"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/.*"
+      timeout: 10s
+      retryBudget:
+        retryRatio: 0.2
+        minRetriesPerSecond: 10
+        ttl: 120s
+    - name: "POST /api/v1/{service}"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/.*"
+      timeout: 10s
+      # No retries for POST — mutations are not idempotent by default
+    - name: "PUT /api/v1/{service}"
+      condition:
+        method: PUT
+        pathRegex: "/api/v1/.*"
+      timeout: 10s
+    - name: "PATCH /api/v1/{service}"
+      condition:
+        method: PATCH
+        pathRegex: "/api/v1/.*"
+      timeout: 10s
+    - name: "DELETE /api/v1/{service}"
+      condition:
+        method: DELETE
+        pathRegex: "/api/v1/.*"
+      timeout: 10s
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+    - name: "GET /ready"
+      condition:
+        method: GET
+        pathRegex: "/ready"
+      timeout: 5s
+      isRetryable: true
+
+# =============================================================================
+# ride-service: 5s timeout, 1 retry on GET
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: ride-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  retryBudget:
+    retryRatio: 0.2
+    minRetriesPerSecond: 10
+    ttl: 120s
+  routes:
+    - name: "GET /api/v1/rides"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/rides"
+      timeout: 5s
+      isRetryable: true
+    - name: "GET /api/v1/rides/{id}"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/rides/[^/]+"
+      timeout: 5s
+      isRetryable: true
+    - name: "POST /api/v1/rides"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/rides"
+      timeout: 5s
+      # No retry — ride creation is not idempotent
+    - name: "POST /api/v1/rides/{id}/cancel"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/rides/[^/]+/cancel"
+      timeout: 5s
+    - name: "PUT /api/v1/rides/{id}"
+      condition:
+        method: PUT
+        pathRegex: "/api/v1/rides/[^/]+"
+      timeout: 5s
+    - name: "GET /api/v1/rides/{id}/status"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/rides/[^/]+/status"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+    - name: "GET /ready"
+      condition:
+        method: GET
+        pathRegex: "/ready"
+      timeout: 5s
+      isRetryable: true
+
+# =============================================================================
+# payment-service: 30s timeout, no retry (idempotency concern)
+# Payment operations must never be retried automatically to avoid double charges.
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: payment-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  routes:
+    - name: "POST /api/v1/payments"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/payments"
+      timeout: 30s
+      # No retry — payment creation must never be retried automatically
+    - name: "POST /api/v1/payments/{id}/refund"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/payments/[^/]+/refund"
+      timeout: 30s
+      # No retry — refund processing must not be duplicated
+    - name: "GET /api/v1/payments/{id}"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/payments/[^/]+"
+      timeout: 10s
+      isRetryable: true
+    - name: "GET /api/v1/payments"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/payments"
+      timeout: 10s
+      isRetryable: true
+    - name: "POST /api/v1/payments/webhook"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/payments/webhook"
+      timeout: 30s
+      # No retry — webhooks have their own delivery guarantees
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+    - name: "GET /ready"
+      condition:
+        method: GET
+        pathRegex: "/ready"
+      timeout: 5s
+      isRetryable: true
+
+# =============================================================================
+# matching-service: 3s timeout, 2 retries (fast, latency-sensitive)
+# Matching must be fast; retries are safe because matching is idempotent reads.
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: matching-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  retryBudget:
+    retryRatio: 0.4
+    minRetriesPerSecond: 20
+    ttl: 60s
+  routes:
+    - name: "POST /api/v1/match"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/match"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /api/v1/match/{id}"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/match/[^/]+"
+      timeout: 3s
+      isRetryable: true
+    - name: "POST /api/v1/match/nearby-drivers"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/match/nearby-drivers"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+    - name: "GET /ready"
+      condition:
+        method: GET
+        pathRegex: "/ready"
+      timeout: 3s
+      isRetryable: true
+
+# =============================================================================
+# auth-service: 5s timeout, retry on GET only
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: auth-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  retryBudget:
+    retryRatio: 0.2
+    minRetriesPerSecond: 10
+    ttl: 120s
+  routes:
+    - name: "POST /api/v1/auth/login"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/auth/login"
+      timeout: 5s
+    - name: "POST /api/v1/auth/register"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/auth/register"
+      timeout: 5s
+    - name: "POST /api/v1/auth/refresh"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/auth/refresh"
+      timeout: 5s
+    - name: "GET /api/v1/auth/verify"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/auth/verify"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+
+# =============================================================================
+# driver-service: 5s timeout, retry on GET
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: driver-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  retryBudget:
+    retryRatio: 0.2
+    minRetriesPerSecond: 10
+    ttl: 120s
+  routes:
+    - name: "GET /api/v1/drivers"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/drivers"
+      timeout: 5s
+      isRetryable: true
+    - name: "GET /api/v1/drivers/{id}"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/drivers/[^/]+"
+      timeout: 5s
+      isRetryable: true
+    - name: "GET /api/v1/drivers/{id}/location"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/drivers/[^/]+/location"
+      timeout: 3s
+      isRetryable: true
+    - name: "PUT /api/v1/drivers/{id}/status"
+      condition:
+        method: PUT
+        pathRegex: "/api/v1/drivers/[^/]+/status"
+      timeout: 5s
+    - name: "PUT /api/v1/drivers/{id}/location"
+      condition:
+        method: PUT
+        pathRegex: "/api/v1/drivers/[^/]+/location"
+      timeout: 3s
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+
+# =============================================================================
+# pricing-service: 3s timeout, retry on GET
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: pricing-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  retryBudget:
+    retryRatio: 0.2
+    minRetriesPerSecond: 10
+    ttl: 120s
+  routes:
+    - name: "POST /api/v1/pricing/estimate"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/pricing/estimate"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /api/v1/pricing/surge"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/pricing/surge"
+      timeout: 3s
+      isRetryable: true
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true
+
+# =============================================================================
+# notification-service: 10s timeout, no retry on POST
+# =============================================================================
+---
+apiVersion: linkerd.io/v1alpha2
+kind: ServiceProfile
+metadata:
+  name: notification-service.rideflow.svc.cluster.local
+  namespace: rideflow
+  labels:
+    app.kubernetes.io/part-of: rideflow
+spec:
+  routes:
+    - name: "POST /api/v1/notifications"
+      condition:
+        method: POST
+        pathRegex: "/api/v1/notifications"
+      timeout: 10s
+    - name: "GET /api/v1/notifications"
+      condition:
+        method: GET
+        pathRegex: "/api/v1/notifications"
+      timeout: 5s
+      isRetryable: true
+    - name: "GET /health"
+      condition:
+        method: GET
+        pathRegex: "/health"
+      timeout: 2s
+      isRetryable: true

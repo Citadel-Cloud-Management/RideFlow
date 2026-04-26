@@ -1,0 +1,114 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "rideflow-platform.fullname" . }}
+  labels:
+    {{- include "rideflow-platform.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    {{- toYaml .Values.ingress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          # Auth service
+          {{- if (index .Values.services "auth-service").enabled }}
+          - path: /api/v1/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-auth-service
+                port:
+                  name: http
+          {{- end }}
+          # User service
+          {{- if (index .Values.services "user-service").enabled }}
+          - path: /api/v1/users
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-user-service
+                port:
+                  name: http
+          {{- end }}
+          # Ride service
+          {{- if (index .Values.services "ride-service").enabled }}
+          - path: /api/v1/rides
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-ride-service
+                port:
+                  name: http
+          {{- end }}
+          # Driver service
+          {{- if (index .Values.services "driver-service").enabled }}
+          - path: /api/v1/drivers
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-driver-service
+                port:
+                  name: http
+          {{- end }}
+          # Payment service
+          {{- if (index .Values.services "payment-service").enabled }}
+          - path: /api/v1/payments
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-payment-service
+                port:
+                  name: http
+          {{- end }}
+          # Tenant service
+          {{- if (index .Values.services "tenant-service").enabled }}
+          - path: /api/v1/tenants
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-tenant-service
+                port:
+                  name: http
+          {{- end }}
+          # Billing service
+          {{- if (index .Values.services "billing-service").enabled }}
+          - path: /api/v1/billing
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-billing-service
+                port:
+                  name: http
+          {{- end }}
+          # SaaS Admin service
+          {{- if (index .Values.services "saas-admin-service").enabled }}
+          - path: /api/v1/admin
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-saas-admin-service
+                port:
+                  name: http
+          {{- end }}
+          # API Gateway — default catch-all (must be last)
+          {{- if (index .Values.services "api-gateway").enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "rideflow-platform.fullname" . }}-api-gateway
+                port:
+                  name: http
+          {{- end }}
+{{- end }}

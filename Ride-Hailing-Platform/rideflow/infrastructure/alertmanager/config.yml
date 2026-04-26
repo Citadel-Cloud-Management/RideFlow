@@ -1,0 +1,167 @@
+global:
+  resolve_timeout: 5m
+  slack_api_url: '{{ .SlackWebhookURL }}'
+  # AWS SES SMTP Configuration
+  smtp_smarthost: 'email-smtp.{{ .AWSRegion }}.amazonaws.com:587'
+  smtp_from: 'alerts@{{ .Domain }}'
+  smtp_auth_username: '{{ .SESSmtpUsername }}'
+  smtp_auth_password: '{{ .SESSmtpPassword }}'
+  smtp_require_tls: true
+
+# Alert routing tree
+route:
+  group_by: ['alertname', 'component', 'service']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 12h
+  receiver: 'default'
+
+  routes:
+    # Critical alerts - page immediately
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 0s
+      repeat_interval: 5m
+      continue: true
+
+    # Payment service alerts
+    - match:
+        component: payment-service
+      receiver: 'payment-team'
+      group_wait: 30s
+      continue: true
+
+    # Matching service alerts
+    - match:
+        component: matching-service
+      receiver: 'matching-team'
+      group_wait: 30s
+      continue: true
+
+    # Database alerts
+    - match:
+        component: database
+      receiver: 'database-team'
+      continue: true
+
+    # Security alerts (auth failures, brute force)
+    - match_re:
+        alertname: '(HighAuthFailureRate|PossibleBruteForceAttack)'
+      receiver: 'security-team'
+      group_wait: 0s
+      repeat_interval: 1h
+      continue: true
+
+# Alert receivers
+receivers:
+  # Default receiver
+  - name: 'default'
+    slack_configs:
+      - channel: '#rideflow-alerts'
+        title: 'RideFlow Alert'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Severity:* {{ .Labels.severity }}
+          *Component:* {{ .Labels.component }}
+          {{ end }}
+        send_resolved: true
+
+  # Critical alerts - multiple channels
+  - name: 'critical-alerts'
+    slack_configs:
+      - channel: '#rideflow-critical'
+        title: 'CRITICAL: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          :rotating_light: *CRITICAL ALERT* :rotating_light:
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Service:* {{ .Labels.service }}
+          *Component:* {{ .Labels.component }}
+          {{ end }}
+        send_resolved: true
+    pagerduty_configs:
+      - service_key: '{{ .PagerDutyServiceKey }}'
+        description: '{{ .GroupLabels.alertname }}: {{ .GroupLabels.component }}'
+    webhook_configs:
+      - url: 'http://incident-manager:8080/alerts'
+        send_resolved: true
+
+  # Payment team
+  - name: 'payment-team'
+    slack_configs:
+      - channel: '#payment-alerts'
+        title: 'Payment Service Alert'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Provider:* {{ .Labels.provider }}
+          {{ end }}
+        send_resolved: true
+    email_configs:
+      - to: 'payment-team@{{ .Domain }}'
+        headers:
+          subject: 'Payment Alert: {{ .GroupLabels.alertname }}'
+
+  # Matching team
+  - name: 'matching-team'
+    slack_configs:
+      - channel: '#matching-alerts'
+        title: 'Matching Service Alert'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          {{ end }}
+        send_resolved: true
+
+  # Database team
+  - name: 'database-team'
+    slack_configs:
+      - channel: '#database-alerts'
+        title: 'Database Alert'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Table:* {{ .Labels.table }}
+          {{ end }}
+        send_resolved: true
+
+  # Security team
+  - name: 'security-team'
+    slack_configs:
+      - channel: '#security-alerts'
+        title: ':warning: Security Alert'
+        text: |
+          {{ range .Alerts }}
+          :warning: *SECURITY ALERT* :warning:
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Component:* {{ .Labels.component }}
+          {{ end }}
+        send_resolved: true
+    email_configs:
+      - to: 'security@{{ .Domain }}'
+        headers:
+          subject: 'Security Alert: {{ .GroupLabels.alertname }}'
+
+# Inhibition rules
+inhibit_rules:
+  # Inhibit warnings if critical alert is firing
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'component']
+
+  # Inhibit resolved alerts
+  - source_match:
+      alertname: 'ServiceDown'
+    target_match_re:
+      alertname: '.*'
+    equal: ['instance']

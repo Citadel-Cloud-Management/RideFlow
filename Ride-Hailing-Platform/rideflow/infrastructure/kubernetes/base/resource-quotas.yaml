@@ -1,0 +1,380 @@
+# ===========================================
+# RideFlow Resource Quotas Configuration
+# ===========================================
+# Namespace-level resource quotas and limit ranges
+# to ensure fair resource allocation and prevent
+# resource exhaustion across environments.
+#
+# Environments:
+# - Development: Lower limits for cost optimization
+# - Staging: Medium limits for testing
+# - Production: Higher limits for scalability
+# ===========================================
+
+# ===========================================
+# PRODUCTION ENVIRONMENT QUOTAS
+# ===========================================
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-production-quota
+  namespace: rideflow
+  labels:
+    environment: production
+spec:
+  hard:
+    # Compute Resources
+    requests.cpu: "200"
+    requests.memory: "400Gi"
+    limits.cpu: "400"
+    limits.memory: "800Gi"
+
+    # Object Counts
+    pods: "500"
+    services: "100"
+    secrets: "200"
+    configmaps: "100"
+    persistentvolumeclaims: "50"
+    replicationcontrollers: "50"
+
+    # Service-specific limits
+    services.loadbalancers: "5"
+    services.nodeports: "20"
+
+    # Storage
+    requests.storage: "500Gi"
+
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: rideflow-production-limits
+  namespace: rideflow
+  labels:
+    environment: production
+spec:
+  limits:
+    # Container Defaults
+    - type: Container
+      default:
+        cpu: "500m"
+        memory: "512Mi"
+      defaultRequest:
+        cpu: "100m"
+        memory: "128Mi"
+      min:
+        cpu: "50m"
+        memory: "64Mi"
+      max:
+        cpu: "4"
+        memory: "8Gi"
+
+    # Pod Limits
+    - type: Pod
+      min:
+        cpu: "50m"
+        memory: "64Mi"
+      max:
+        cpu: "8"
+        memory: "16Gi"
+
+    # PVC Limits
+    - type: PersistentVolumeClaim
+      min:
+        storage: "1Gi"
+      max:
+        storage: "100Gi"
+
+# ===========================================
+# STAGING ENVIRONMENT QUOTAS
+# ===========================================
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-staging-quota
+  namespace: rideflow-staging
+  labels:
+    environment: staging
+spec:
+  hard:
+    # Compute Resources
+    requests.cpu: "100"
+    requests.memory: "200Gi"
+    limits.cpu: "200"
+    limits.memory: "400Gi"
+
+    # Object Counts
+    pods: "250"
+    services: "50"
+    secrets: "100"
+    configmaps: "50"
+    persistentvolumeclaims: "25"
+    replicationcontrollers: "25"
+
+    # Service-specific limits
+    services.loadbalancers: "3"
+    services.nodeports: "10"
+
+    # Storage
+    requests.storage: "200Gi"
+
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: rideflow-staging-limits
+  namespace: rideflow-staging
+  labels:
+    environment: staging
+spec:
+  limits:
+    # Container Defaults
+    - type: Container
+      default:
+        cpu: "250m"
+        memory: "256Mi"
+      defaultRequest:
+        cpu: "50m"
+        memory: "64Mi"
+      min:
+        cpu: "25m"
+        memory: "32Mi"
+      max:
+        cpu: "2"
+        memory: "4Gi"
+
+    # Pod Limits
+    - type: Pod
+      min:
+        cpu: "25m"
+        memory: "32Mi"
+      max:
+        cpu: "4"
+        memory: "8Gi"
+
+    # PVC Limits
+    - type: PersistentVolumeClaim
+      min:
+        storage: "1Gi"
+      max:
+        storage: "50Gi"
+
+# ===========================================
+# DEVELOPMENT ENVIRONMENT QUOTAS
+# ===========================================
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-dev-quota
+  namespace: rideflow-dev
+  labels:
+    environment: development
+spec:
+  hard:
+    # Compute Resources
+    requests.cpu: "50"
+    requests.memory: "100Gi"
+    limits.cpu: "100"
+    limits.memory: "200Gi"
+
+    # Object Counts
+    pods: "100"
+    services: "30"
+    secrets: "50"
+    configmaps: "30"
+    persistentvolumeclaims: "15"
+    replicationcontrollers: "15"
+
+    # Service-specific limits
+    services.loadbalancers: "2"
+    services.nodeports: "5"
+
+    # Storage
+    requests.storage: "100Gi"
+
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: rideflow-dev-limits
+  namespace: rideflow-dev
+  labels:
+    environment: development
+spec:
+  limits:
+    # Container Defaults
+    - type: Container
+      default:
+        cpu: "200m"
+        memory: "256Mi"
+      defaultRequest:
+        cpu: "50m"
+        memory: "64Mi"
+      min:
+        cpu: "10m"
+        memory: "16Mi"
+      max:
+        cpu: "1"
+        memory: "2Gi"
+
+    # Pod Limits
+    - type: Pod
+      min:
+        cpu: "10m"
+        memory: "16Mi"
+      max:
+        cpu: "2"
+        memory: "4Gi"
+
+    # PVC Limits
+    - type: PersistentVolumeClaim
+      min:
+        storage: "1Gi"
+      max:
+        storage: "20Gi"
+
+# ===========================================
+# PRIORITY CLASSES FOR PRODUCTION WORKLOADS
+# ===========================================
+
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: rideflow-critical
+  labels:
+    app.kubernetes.io/part-of: rideflow
+description: "Critical priority for core RideFlow services (api-gateway, auth, ride, payment)"
+value: 1000000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: rideflow-high
+  labels:
+    app.kubernetes.io/part-of: rideflow
+description: "High priority for important RideFlow services (matching, pricing, notification)"
+value: 750000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: rideflow-medium
+  labels:
+    app.kubernetes.io/part-of: rideflow
+description: "Medium priority for standard RideFlow services"
+value: 500000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: rideflow-low
+  labels:
+    app.kubernetes.io/part-of: rideflow
+description: "Low priority for background RideFlow services"
+value: 250000
+preemptionPolicy: Never
+globalDefault: false
+
+# ===========================================
+# NETWORK BANDWIDTH QUOTAS (requires bandwidth plugin)
+# ===========================================
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-network-quota
+  namespace: rideflow
+  labels:
+    environment: production
+spec:
+  hard:
+    # Ephemeral storage limits
+    requests.ephemeral-storage: "100Gi"
+    limits.ephemeral-storage: "200Gi"
+
+# ===========================================
+# SCOPED QUOTAS FOR CRITICAL VS NON-CRITICAL WORKLOADS
+# ===========================================
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-critical-workloads
+  namespace: rideflow
+  labels:
+    tier: critical
+spec:
+  hard:
+    requests.cpu: "80"
+    requests.memory: "160Gi"
+    limits.cpu: "160"
+    limits.memory: "320Gi"
+    pods: "100"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          - rideflow-critical
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-high-workloads
+  namespace: rideflow
+  labels:
+    tier: high
+spec:
+  hard:
+    requests.cpu: "60"
+    requests.memory: "120Gi"
+    limits.cpu: "120"
+    limits.memory: "240Gi"
+    pods: "150"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          - rideflow-high
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rideflow-medium-workloads
+  namespace: rideflow
+  labels:
+    tier: medium
+spec:
+  hard:
+    requests.cpu: "60"
+    requests.memory: "120Gi"
+    limits.cpu: "120"
+    limits.memory: "240Gi"
+    pods: "250"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          - rideflow-medium

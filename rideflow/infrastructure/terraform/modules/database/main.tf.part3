@@ -1,0 +1,193 @@
+
+  tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      zone,
+      high_availability[0].standby_availability_zone
+    ]
+  }
+}
+
+# ===========================================
+# POSTGRESQL DATABASES
+# ===========================================
+resource "azurerm_postgresql_flexible_server_database" "main" {
+  name      = "rideflow"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  collation = "en_US.utf8"
+  charset   = "UTF8"
+}
+
+resource "azurerm_postgresql_flexible_server_database" "analytics" {
+  name      = "rideflow_analytics"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  collation = "en_US.utf8"
+  charset   = "UTF8"
+}
+
+# ===========================================
+# POSTGRESQL CONFIGURATION
+# ===========================================
+resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
+  name      = "azure.extensions"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  value     = "POSTGIS,UUID-OSSP,PG_TRGM,BTREE_GIN"
+}
+
+resource "azurerm_postgresql_flexible_server_configuration" "max_connections" {
+  name      = "max_connections"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  value     = "500"
+}
+
+resource "azurerm_postgresql_flexible_server_configuration" "shared_buffers" {
+  name      = "shared_buffers"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  value     = "262144" # 2GB in 8KB pages
+}
+
+resource "azurerm_postgresql_flexible_server_configuration" "work_mem" {
+  name      = "work_mem"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  value     = "65536" # 64MB
+}
+
+# ===========================================
+# COSMOS DB (MongoDB API)
+# ===========================================
+resource "azurerm_cosmosdb_account" "main" {
+  name                = "${var.resource_prefix}-cosmos"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  offer_type          = "Standard"
+  kind                = "MongoDB"
+  tags                = var.tags
+
+  enable_automatic_failover = var.environment == "prod"
+
+  capabilities {
+    name = "EnableMongo"
+  }
+
+  capabilities {
+    name = "MongoDBv3.4"
+  }
+
+  capabilities {
+    name = "EnableServerless"
+  }
+
+  consistency_policy {
+    consistency_level       = "Session"
+    max_interval_in_seconds = 5
+    max_staleness_prefix    = 100
+  }
+
+  geo_location {
+    location          = var.location
+    failover_priority = 0
+  }
+
+  dynamic "geo_location" {
+    for_each = var.environment == "prod" ? [1] : []
+    content {
+      location          = "westus"
+      failover_priority = 1
+    }
+  }
+
+  backup {
+    type                = "Continuous"
+    tier                = var.environment == "prod" ? "Continuous30Days" : "Continuous7Days"
+  }
+}
+
+# ===========================================
+# COSMOS DB DATABASE
+# ===========================================
+resource "azurerm_cosmosdb_mongo_database" "main" {
+  name                = "rideflow"
+  resource_group_name = var.resource_group_name
+  account_name        = azurerm_cosmosdb_account.main.name
+}
+
+# ===========================================
+# COSMOS DB COLLECTIONS
+# ===========================================
+resource "azurerm_cosmosdb_mongo_collection" "driver_locations" {
+  name                = "driver_locations"
+  resource_group_name = var.resource_group_name
+  account_name        = azurerm_cosmosdb_account.main.name
+  database_name       = azurerm_cosmosdb_mongo_database.main.name
+
+  index {
+    keys   = ["_id"]
+    unique = true
+  }
+
+  index {
+    keys = ["location"]
+  }
+
+  index {
+    keys = ["driver_id"]
+  }
+
+  index {
+    keys = ["updated_at"]
+  }
+}
+
+resource "azurerm_cosmosdb_mongo_collection" "trip_routes" {
+  name                = "trip_routes"
+  resource_group_name = var.resource_group_name
+  account_name        = azurerm_cosmosdb_account.main.name
+  database_name       = azurerm_cosmosdb_mongo_database.main.name
+
+  index {
+    keys   = ["_id"]
+    unique = true
+  }
+
+  index {
+    keys = ["trip_id"]
+  }
+}
+
+resource "azurerm_cosmosdb_mongo_collection" "geofences" {
+  name                = "geofences"
+  resource_group_name = var.resource_group_name
+  account_name        = azurerm_cosmosdb_account.main.name
+  database_name       = azurerm_cosmosdb_mongo_database.main.name
+
+  index {
+    keys   = ["_id"]
+    unique = true
+  }
+
+  index {
+    keys = ["boundary"]
+  }
+}
+
+# ===========================================
+# KEY VAULT SECRETS
+# ===========================================
+resource "azurerm_key_vault_secret" "postgres_password" {
+  name         = "postgres-admin-password"
+  value        = random_password.postgres.result
+  key_vault_id = var.key_vault_id
+}
+
+resource "azurerm_key_vault_secret" "postgres_connection_string" {
+  name         = "postgres-connection-string"
+  value        = "postgresql://${var.postgres_admin_login}:${random_password.postgres.result}@${azurerm_postgresql_flexible_server.main.fqdn}:5432/rideflow?sslmode=require"
+  key_vault_id = var.key_vault_id
+}
+
+resource "azurerm_key_vault_secret" "cosmos_connection_string" {
+  name         = "cosmos-connection-string"
+  value        = azurerm_cosmosdb_account.main.primary_mongodb_connection_string
+  key_vault_id = var.key_vault_id
+}

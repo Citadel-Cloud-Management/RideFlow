@@ -1,0 +1,558 @@
+global:
+  environment: production
+  namespace: rideflow-production
+  image:
+    pullPolicy: Always
+
+# Production: 3+ replicas, full resources, HPA and PDB enabled
+services:
+  api-gateway:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3000"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 20
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  auth-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3001"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  user-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3002"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  ride-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: 1500m
+        memory: 1536Mi
+    env:
+      NODE_ENV: production
+      PORT: "3003"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 25
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 2
+
+  driver-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: 1500m
+        memory: 1536Mi
+    env:
+      NODE_ENV: production
+      PORT: "3004"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 25
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 2
+
+  payment-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3005"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 2
+
+  notification-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3006"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  matching-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: 1500m
+        memory: 1536Mi
+    env:
+      NODE_ENV: production
+      PORT: "3007"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 20
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 2
+
+  pricing-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3008"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  analytics-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: 1500m
+        memory: 2Gi
+    env:
+      PYTHON_ENV: production
+      PORT: "3009"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  subscription-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3010"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  loyalty-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3011"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  pooling-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3012"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  negotiation-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3013"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  driver-finance-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3014"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  fraud-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3015"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  admin-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3016"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  ai-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+    env:
+      PYTHON_ENV: production
+      PORT: "3017"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  marketing-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3018"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  tenant-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3020"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  billing-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1536Mi
+    env:
+      NODE_ENV: production
+      PORT: "3021"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 15
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  onboarding-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3022"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+  saas-admin-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    env:
+      NODE_ENV: production
+      PORT: "3023"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+ingress:
+  host: api.rideflow.io
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/wafv2-acl-arn: arn:aws:wafv2:us-east-1:ACCOUNT_ID:regional/webacl/rideflow-waf/REPLACE
+  tls:
+    - secretName: rideflow-tls
+      hosts:
+        - api.rideflow.io
+
+config:
+  logLevel: info
+  nodeEnv: production
+
+networkPolicies:
+  enabled: true

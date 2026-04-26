@@ -1,0 +1,100 @@
+# ===========================================
+# RideFlow Multi-Region Configuration Example (AWS)
+# Copy this file to terraform.tfvars and customize
+# ===========================================
+
+# ===========================================
+# GENERAL
+# ===========================================
+project_name   = "rideflow"
+environment    = "prod"
+owner          = "platform-team"
+aws_account_id = "992382449461"
+
+# ===========================================
+# REGIONS (AWS)
+# ===========================================
+primary_region   = "us-east-1"   # US East - Primary active region
+secondary_region = "us-west-2"   # US West - Hot standby
+tertiary_region  = "eu-west-1"   # EU West - Warm standby for GDPR compliance
+
+# ===========================================
+# TRAFFIC ROUTING
+# ===========================================
+# Options: Performance, Priority, Weighted, Geographic
+traffic_routing_method = "Performance"
+
+# ===========================================
+# DISASTER RECOVERY
+# ===========================================
+enable_multi_master        = true
+enable_automatic_failover  = true
+rto_minutes               = 15  # Recovery Time Objective
+rpo_minutes               = 5   # Recovery Point Objective
+
+# ===========================================
+# PRIMARY REGION (US East)
+# ===========================================
+primary_vnet_address_space    = ["10.0.0.0/16"]
+primary_aks_subnet_prefix     = "10.0.0.0/20"
+primary_db_subnet_prefix      = "10.0.16.0/24"
+primary_cache_subnet_prefix   = "10.0.17.0/24"
+
+primary_aks_node_count = 5
+primary_aks_min_count  = 5
+primary_aks_max_count  = 15
+
+# ===========================================
+# SECONDARY REGION (US West)
+# ===========================================
+secondary_vnet_address_space  = ["10.1.0.0/16"]
+secondary_aks_subnet_prefix   = "10.1.0.0/20"
+secondary_db_subnet_prefix    = "10.1.16.0/24"
+secondary_cache_subnet_prefix = "10.1.17.0/24"
+
+secondary_aks_node_count = 3
+secondary_aks_min_count  = 3
+secondary_aks_max_count  = 12
+
+# ===========================================
+# TERTIARY REGION (EU West)
+# ===========================================
+tertiary_vnet_address_space   = ["10.2.0.0/16"]
+tertiary_aks_subnet_prefix    = "10.2.0.0/20"
+tertiary_db_subnet_prefix     = "10.2.16.0/24"
+tertiary_cache_subnet_prefix  = "10.2.17.0/24"
+
+tertiary_aks_node_count = 2
+tertiary_aks_min_count  = 2
+tertiary_aks_max_count  = 10
+
+# ===========================================
+# KUBERNETES
+# ===========================================
+kubernetes_version = "1.28"
+aks_vm_size       = "Standard_D4s_v3"
+
+# ===========================================
+# DATABASE
+# ===========================================
+postgres_sku        = "GP_Standard_D4s_v3"
+postgres_storage_mb = 131072  # 128 GB
+
+# ===========================================
+# CACHE
+# ===========================================
+redis_sku      = "Premium"
+redis_capacity = 1
+
+# ===========================================
+# MONITORING
+# ===========================================
+log_retention_days     = 90
+alert_email_recipients = ["devops@rideflow.com", "oncall@rideflow.com"]
+
+# ===========================================
+# COST MANAGEMENT
+# ===========================================
+enable_cost_alerts            = true
+monthly_budget_usd            = 12000
+cost_alert_threshold_percent  = 80

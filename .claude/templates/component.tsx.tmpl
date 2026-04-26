@@ -1,0 +1,160 @@
+/**
+ * React Component Template: {{COMPONENT_NAME}}
+ *
+ * Functional component with TypeScript props and Tailwind classes.
+ *
+ * Usage:
+ *   Replace {{COMPONENT_NAME}} with actual component name.
+ *   Copy to: src/components/{{ComponentName}}/{{ComponentName}}.tsx
+ */
+
+import { type FC, type ReactNode, memo, useCallback } from 'react';
+import { cn } from '@/lib/utils';
+
+// --- Types ---
+
+export interface {{COMPONENT_NAME}}Props {
+  /** Unique identifier for the component instance */
+  id?: string;
+  /** Primary content or label */
+  title: string;
+  /** Optional description text */
+  description?: string;
+  /** Visual variant */
+  variant?: 'default' | 'primary' | 'secondary' | 'danger' | 'ghost';
+  /** Size variant */
+  size?: 'sm' | 'md' | 'lg';
+  /** Whether the component is in a loading state */
+  isLoading?: boolean;
+  /** Whether the component is disabled */
+  isDisabled?: boolean;
+  /** Optional icon element to render */
+  icon?: ReactNode;
+  /** Child elements */
+  children?: ReactNode;
+  /** Additional CSS classes */
+  className?: string;
+  /** Click handler */
+  onClick?: (id: string) => void;
+  /** Test ID for E2E testing */
+  'data-testid'?: string;
+}
+
+// --- Variant Styles ---
+
+const variantStyles: Record<string, string> = {
+  default: 'bg-white border border-gray-200 text-gray-900 hover:bg-gray-50',
+  primary: 'bg-blue-600 text-white hover:bg-blue-700 border border-blue-600',
+  secondary: 'bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-200',
+  danger: 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200',
+  ghost: 'bg-transparent text-gray-600 hover:bg-gray-100 border border-transparent',
+};
+
+const sizeStyles: Record<string, string> = {
+  sm: 'px-3 py-2 text-sm gap-2',
+  md: 'px-4 py-3 text-base gap-3',
+  lg: 'px-6 py-4 text-lg gap-4',
+};
+
+// --- Component ---
+
+const {{COMPONENT_NAME}}Base: FC<{{COMPONENT_NAME}}Props> = ({
+  id,
+  title,
+  description,
+  variant = 'default',
+  size = 'md',
+  isLoading = false,
+  isDisabled = false,
+  icon,
+  children,
+  className,
+  onClick,
+  'data-testid': testId,
+}) => {
+  const handleClick = useCallback(() => {
+    if (!isDisabled && !isLoading && onClick && id) {
+      onClick(id);
+    }
+  }, [id, isDisabled, isLoading, onClick]);
+
+  const isInteractive = Boolean(onClick) && !isDisabled && !isLoading;
+
+  return (
+    <div
+      data-testid={testId ?? `{{component-name}}`}
+      className={cn(
+        'rounded-lg transition-all duration-200',
+        variantStyles[variant],
+        sizeStyles[size],
+        isInteractive && 'cursor-pointer',
+        isDisabled && 'opacity-50 cursor-not-allowed',
+        isLoading && 'animate-pulse',
+        className,
+      )}
+      onClick={isInteractive ? handleClick : undefined}
+      role={isInteractive ? 'button' : undefined}
+      tabIndex={isInteractive ? 0 : undefined}
+      onKeyDown={
+        isInteractive
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleClick();
+              }
+            }
+          : undefined
+      }
+      aria-disabled={isDisabled}
+      aria-busy={isLoading}
+    >
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        {icon && (
+          <span className="flex-shrink-0" aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        <h3 className="font-semibold truncate">{title}</h3>
+      </div>
+
+      {/* Description */}
+      {description && (
+        <p className="mt-1 text-sm text-gray-500 line-clamp-2">{description}</p>
+      )}
+
+      {/* Loading Indicator */}
+      {isLoading && (
+        <div className="mt-2 flex items-center gap-2 text-sm text-gray-400">
+          <svg
+            className="animate-spin h-4 w-4"
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+          >
+            <circle
+              className="opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              strokeWidth="4"
+            />
+            <path
+              className="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+            />
+          </svg>
+          <span>Loading...</span>
+        </div>
+      )}
+
+      {/* Children */}
+      {children && <div className="mt-3">{children}</div>}
+    </div>
+  );
+};
+
+export const {{COMPONENT_NAME}} = memo({{COMPONENT_NAME}}Base);
+{{COMPONENT_NAME}}.displayName = '{{COMPONENT_NAME}}';

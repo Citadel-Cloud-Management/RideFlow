@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Audit log entry - immutable record of actions
+model AuditLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  timestamp       DateTime @default(now()) @db.Timestamptz
+
+  // Actor information
+  actor_id        String?  @db.Uuid
+  actor_type      ActorType @default(user)
+  actor_email     String?
+  actor_ip        String?
+  actor_user_agent String?
+
+  // Action details
+  action          String   // e.g., "user.created", "ride.completed", "payment.refunded"
+  action_category ActionCategory
+
+  // Resource affected
+  resource_type   String   // e.g., "user", "ride", "payment", "driver"
+  resource_id     String?  @db.Uuid
+
+  // Multi-tenancy
+  tenant_id       String?  @db.Uuid
+
+  // Request context
+  request_id      String?  // X-Request-Id correlation
+  session_id      String?  @db.Uuid
+
+  // Change tracking
+  old_values      Json?    // Previous state (for updates)
+  new_values      Json?    // New state
+  metadata        Json?    // Additional context
+
+  // Result
+  status          AuditStatus @default(success)
+  error_message   String?
+
+  // Retention
+  retention_days  Int      @default(365)
+  expires_at      DateTime?
+
+  @@index([actor_id])
+  @@index([action])
+  @@index([resource_type, resource_id])
+  @@index([tenant_id])
+  @@index([timestamp])
+  @@index([request_id])
+  @@index([expires_at])
+  @@map("audit_logs")
+}
+
+// Audit log retention policy per tenant
+model AuditRetentionPolicy {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenant_id       String?  @db.Uuid @unique
+
+  // Retention periods (days) by category
+  security_days   Int      @default(730)  // 2 years
+  financial_days  Int      @default(2555) // 7 years (compliance)
+  operational_days Int     @default(365)  // 1 year
+  system_days     Int      @default(90)   // 90 days
+
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@map("audit_retention_policies")
+}
+
+enum ActorType {
+  user
+  admin
+  system
+  service
+  anonymous
+}
+
+enum ActionCategory {
+  authentication  // Login, logout, password changes
+  authorization   // Permission changes, role assignments
+  data_access     // Read operations on sensitive data
+  data_mutation   // Create, update, delete operations
+  financial       // Payments, refunds, wallet operations
+  security        // Security-related events
+  system          // System events, config changes
+  operational     // Rides, bookings, etc.
+}
+
+enum AuditStatus {
+  success
+  failure
+  denied
+}

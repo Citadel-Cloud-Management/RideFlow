@@ -1,0 +1,840 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Sustainability Service API
+  description: |
+    Sustainability and green initiatives service for the RideFlow ride-hailing platform.
+
+    ## Features
+    - EV vehicle management
+    - Charging station locator
+    - Carbon footprint tracking
+    - Green credits rewards
+    - Sustainability campaigns
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+
+servers:
+  - url: https://api.rideflow.io/api/v1/sustainability
+    description: Production server
+  - url: https://staging-api.rideflow.io/api/v1/sustainability
+    description: Staging server
+  - url: http://localhost:3018/api/v1/sustainability
+    description: Local development
+
+tags:
+  - name: EV Vehicles
+    description: Electric vehicle management
+  - name: Charging Stations
+    description: Charging station endpoints
+  - name: Charging Sessions
+    description: Charging session management
+  - name: Carbon
+    description: Carbon footprint tracking
+  - name: Credits
+    description: Green credits and rewards
+  - name: Campaigns
+    description: Sustainability campaigns
+
+paths:
+  /ev-vehicles:
+    get:
+      tags: [EV Vehicles]
+      summary: Get driver's EV vehicles
+      operationId: getEVVehicles
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of EV vehicles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EVVehiclesResponse'
+
+    post:
+      tags: [EV Vehicles]
+      summary: Register EV vehicle
+      operationId: registerEVVehicle
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterEVVehicleRequest'
+      responses:
+        '201':
+          description: EV vehicle registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EVVehicleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /ev-vehicles/{vehicleId}/battery:
+    put:
+      tags: [EV Vehicles]
+      summary: Update battery status
+      operationId: updateBatteryStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batteryLevel]
+              properties:
+                batteryLevel:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                estimatedRange:
+                  type: number
+                  description: Estimated range in km
+      responses:
+        '200':
+          description: Battery status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EVVehicleResponse'
+
+  /charging-stations:
+    get:
+      tags: [Charging Stations]
+      summary: Get nearby charging stations
+      operationId: getChargingStations
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: radius
+          in: query
+          schema:
+            type: number
+          description: Search radius in km
+        - name: chargerTypes
+          in: query
+          schema:
+            type: string
+          description: Comma-separated charger types
+        - name: onlyAvailable
+          in: query
+          schema:
+            type: boolean
+        - name: onlyPartner
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: List of charging stations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargingStationsResponse'
+
+  /charging-stations/{id}:
+    get:
+      tags: [Charging Stations]
+      summary: Get charging station details
+      operationId: getChargingStation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Charging station details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargingStationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /charging-stations/{id}/review:
+    post:
+      tags: [Charging Stations]
+      summary: Add station review
+      operationId: addStationReview
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationReviewRequest'
+      responses:
+        '201':
+          description: Review added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+
+  /charging-sessions:
+    get:
+      tags: [Charging Sessions]
+      summary: Get driver's charging sessions
+      operationId: getChargingSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: List of charging sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargingSessionsResponse'
+
+    post:
+      tags: [Charging Sessions]
+      summary: Start charging session
+      operationId: startChargingSession
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartChargingRequest'
+      responses:
+        '201':
+          description: Charging session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargingSessionResponse'
+
+  /charging-sessions/{id}/end:
+    put:
+      tags: [Charging Sessions]
+      summary: End charging session
+      operationId: endChargingSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endBatteryLevel]
+              properties:
+                endBatteryLevel:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+      responses:
+        '200':
+          description: Charging session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargingSessionResponse'
+
+  /carbon/track:
+    post:
+      tags: [Carbon]
+      summary: Track ride emissions (internal)
+      operationId: trackRideEmissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackEmissionsRequest'
+      responses:
+        '200':
+          description: Emissions tracked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmissionsResponse'
+
+  /carbon/footprint:
+    get:
+      tags: [Carbon]
+      summary: Get carbon footprint
+      operationId: getCarbonFootprint
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [DAILY, WEEKLY, MONTHLY, YEARLY, ALL_TIME]
+            default: MONTHLY
+      responses:
+        '200':
+          description: Carbon footprint data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarbonFootprintResponse'
+
+  /credits:
+    get:
+      tags: [Credits]
+      summary: Get green credits balance
+      operationId: getGreenCreditsBalance
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Green credits balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenCreditsResponse'
+
+  /rewards:
+    get:
+      tags: [Credits]
+      summary: Get available rewards
+      operationId: getAvailableRewards
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Available rewards
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenRewardsResponse'
+
+  /rewards/{id}/redeem:
+    post:
+      tags: [Credits]
+      summary: Redeem a reward
+      operationId: redeemReward
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reward redeemed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemedRewardResponse'
+        '400':
+          description: Insufficient credits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /campaigns:
+    get:
+      tags: [Campaigns]
+      summary: Get active sustainability campaigns
+      operationId: getActiveCampaigns
+      responses:
+        '200':
+          description: Active campaigns
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignsResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+
+    EVVehicle:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        batteryCapacityKwh:
+          type: number
+        rangeKm:
+          type: number
+        chargerTypes:
+          type: array
+          items:
+            type: string
+        isPluginHybrid:
+          type: boolean
+        currentBatteryLevel:
+          type: number
+        estimatedRange:
+          type: number
+        lastUpdated:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    RegisterEVVehicleRequest:
+      type: object
+      required: [vehicleId, make, model, year, batteryCapacityKwh, rangeKm, chargerTypes]
+      properties:
+        vehicleId:
+          type: string
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        batteryCapacityKwh:
+          type: number
+        rangeKm:
+          type: number
+        chargerTypes:
+          type: array
+          items:
+            type: string
+        isPluginHybrid:
+          type: boolean
+
+    EVVehiclesResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EVVehicle'
+
+    EVVehicleResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/EVVehicle'
+
+    ChargingStation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        address:
+          type: string
+        distance:
+          type: number
+          description: Distance in km
+        chargerTypes:
+          type: array
+          items:
+            type: string
+        availableChargers:
+          type: integer
+        totalChargers:
+          type: integer
+        pricePerKwh:
+          type: number
+        currency:
+          type: string
+        isPartner:
+          type: boolean
+        rating:
+          type: number
+        reviewCount:
+          type: integer
+        amenities:
+          type: array
+          items:
+            type: string
+        openHours:
+          type: string
+        photos:
+          type: array
+          items:
+            type: string
+
+    ChargingStationsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargingStation'
+
+    ChargingStationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/ChargingStation'
+
+    StationReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+
+    ReviewResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            rating:
+              type: integer
+            comment:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+
+    ChargingSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+        vehicleId:
+          type: string
+        stationId:
+          type: string
+        stationName:
+          type: string
+        startBatteryLevel:
+          type: number
+        endBatteryLevel:
+          type: number
+        energyConsumedKwh:
+          type: number
+        cost:
+          type: number
+        currency:
+          type: string
+        carbonSavedKg:
+          type: number
+        greenCreditsEarned:
+          type: integer
+        status:
+          type: string
+          enum: [in_progress, completed, cancelled]
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+
+    ChargingSessionsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargingSession'
+
+    ChargingSessionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/ChargingSession'
+
+    StartChargingRequest:
+      type: object
+      required: [vehicleId, stationId, startBatteryLevel]
+      properties:
+        vehicleId:
+          type: string
+        stationId:
+          type: string
+        startBatteryLevel:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    TrackEmissionsRequest:
+      type: object
+      required: [userId, userType, distanceKm]
+      properties:
+        userId:
+          type: string
+        userType:
+          type: string
+          enum: [RIDER, DRIVER]
+        distanceKm:
+          type: number
+        isEV:
+          type: boolean
+        isPooled:
+          type: boolean
+        vehicleType:
+          type: string
+
+    EmissionsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            emissionsKg:
+              type: number
+            emissionsSavedKg:
+              type: number
+            greenCreditsEarned:
+              type: integer
+            totalEmissions:
+              type: number
+            totalSaved:
+              type: number
+
+    CarbonFootprintResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            period:
+              type: string
+            totalEmissionsKg:
+              type: number
+            totalSavedKg:
+              type: number
+            totalRides:
+              type: integer
+            evRides:
+              type: integer
+            pooledRides:
+              type: integer
+            averageEmissionsPerRide:
+              type: number
+            comparisonToAverage:
+              type: number
+            treeEquivalent:
+              type: number
+              description: CO2 saved equivalent to trees planted
+
+    GreenCreditsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            balance:
+              type: integer
+            lifetimeEarned:
+              type: integer
+            lifetimeSpent:
+              type: integer
+            pendingCredits:
+              type: integer
+
+    GreenReward:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [RIDE_CREDIT, DISCOUNT, DONATION, PARTNER_OFFER]
+        creditsCost:
+          type: integer
+        value:
+          type: number
+        valueType:
+          type: string
+        imageUrl:
+          type: string
+        available:
+          type: boolean
+
+    GreenRewardsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/GreenReward'
+
+    RedeemedRewardResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            reward:
+              $ref: '#/components/schemas/GreenReward'
+            redemptionCode:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
+            redeemedAt:
+              type: string
+              format: date-time
+
+    Campaign:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [EV_BONUS, POOLING_BONUS, CARBON_CHALLENGE, TREE_PLANTING]
+        bonusMultiplier:
+          type: number
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        goal:
+          type: number
+        currentProgress:
+          type: number
+        imageUrl:
+          type: string
+
+    CampaignsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Campaign'
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

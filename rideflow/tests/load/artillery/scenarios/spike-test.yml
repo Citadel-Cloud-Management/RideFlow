@@ -1,0 +1,187 @@
+# Artillery Spike Test Configuration
+# Simulates sudden traffic spikes (e.g., event ending, marketing campaign)
+
+config:
+  target: "{{ $processEnvironment.API_GATEWAY || 'http://localhost:3000' }}"
+  phases:
+    # Normal baseline traffic
+    - duration: 120
+      arrivalRate: 20
+      name: "Baseline traffic"
+
+    # Sudden spike (e.g., concert ends)
+    - duration: 30
+      arrivalRate: 500
+      name: "Initial spike"
+
+    # Sustained high traffic
+    - duration: 180
+      arrivalRate: 300
+      name: "Sustained spike"
+
+    # Another spike wave
+    - duration: 30
+      arrivalRate: 600
+      name: "Secondary spike"
+
+    # Gradual decline
+    - duration: 120
+      arrivalRate: 100
+      name: "Traffic decline"
+
+    # Return to baseline
+    - duration: 60
+      arrivalRate: 20
+      name: "Return to baseline"
+
+  processor: "../processors/auth-processor.js"
+
+  variables:
+    rideServiceUrl: "{{ $processEnvironment.RIDE_SERVICE || 'http://localhost:3002' }}"
+    pricingServiceUrl: "{{ $processEnvironment.PRICING_SERVICE || 'http://localhost:3004' }}"
+
+  plugins:
+    expect: {}
+    metrics-by-endpoint:
+      stripQueryString: true
+      metricsNamespace: "spike_test"
+
+  # More lenient thresholds for spike test
+  ensure:
+    maxErrorRate: 5   # Allow up to 5% errors during spike
+    p95: 2000         # Higher latency tolerance
+    p99: 5000
+
+scenarios:
+  # Simulates users requesting rides after event
+  - name: "Event End - Mass Ride Requests"
+    weight: 60
+    flow:
+      - function: "generateAuthToken"
+
+      # Quick price check
+      - post:
+          url: "/api/pricing/estimate"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: 37.7749  # Same location (event venue)
+              longitude: -122.4194
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "{{ $randomString('economy,comfort,premium,xl') }}"
+          afterResponse: "logPricingResponse"
+
+      # Immediate ride request (no think time - urgency)
+      - post:
+          url: "/api/rides/request"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: 37.7749
+              longitude: -122.4194
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "{{ $randomString('economy,comfort,premium,xl') }}"
+            passengers: "{{ $randomNumber(1, 4) }}"
+          capture:
+            - json: "$.rideId"
+              as: "rideId"
+
+      # Aggressive status checking
+      - loop:
+          - get:
+              url: "/api/rides/{{ rideId }}"
+              headers:
+                Authorization: "Bearer {{ authToken }}"
+
+          - think: 2  # Short polling interval
+        count: 5
+
+      # Some users cancel if no match
+      - think: 10
+
+      - post:
+          url: "/api/rides/{{ rideId }}/cancel"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            reason: "No driver found"
+          ifTrue: "{{ $randomNumber(0, 100) < 30 }}"  # 30% cancel
+
+  # Simulates users checking prices during spike
+  - name: "Price Checking During Surge"
+    weight: 30
+    flow:
+      - function: "generateAuthToken"
+
+      # Multiple price checks from same location
+      - loop:
+          - post:
+              url: "/api/pricing/estimate"
+              headers:
+                Authorization: "Bearer {{ authToken }}"
+              json:
+                pickupLocation:
+                  latitude: 37.7749
+                  longitude: -122.4194
+                dropoffLocation:
+                  latitude: "{{ $randomNumber(37.7, 37.8) }}"
+                  longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+                vehicleType: "{{ $randomString('economy,comfort,premium,xl') }}"
+
+          - think: 3
+        count: 3
+
+      # Check surge pricing
+      - get:
+          url: "/api/pricing/surge?lat=37.7749&lng=-122.4194&radius=5"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  # Drivers going online during spike
+  - name: "Drivers Coming Online"
+    weight: 10
+    flow:
+      - function: "generateDriverToken"
+
+      # Driver sees surge, goes online
+      - post:
+          url: "/api/drivers/availability"
+          headers:
+            Authorization: "Bearer {{ driverToken }}"
+          json:
+            isAvailable: true
+            currentLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+
+      # Check for ride requests
+      - loop:
+          - get:
+              url: "/api/drivers/ride-requests/nearby"
+              headers:
+                Authorization: "Bearer {{ driverToken }}"
+
+          - think: 3
+        count: 10
+
+      # Update location periodically
+      - loop:
+          - post:
+              url: "/api/drivers/location"
+              headers:
+                Authorization: "Bearer {{ driverToken }}"
+              json:
+                latitude: "{{ $randomNumber(37.7, 37.8) }}"
+                longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+                heading: "{{ $randomNumber(0, 360) }}"
+                speed: "{{ $randomNumber(0, 60) }}"
+                timestamp: "{{ $now() }}"
+
+          - think: 5
+        count: 6

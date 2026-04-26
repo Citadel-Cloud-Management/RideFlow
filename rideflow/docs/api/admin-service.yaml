@@ -1,0 +1,1270 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Admin Service API
+  description: |
+    Admin dashboard service for the RideFlow platform.
+    Handles user management, driver management, ride oversight,
+    promotions, support tickets, and audit logs.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1/admin
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1/admin
+    description: Staging server
+  - url: http://localhost:3018/api/v1/admin
+    description: Local development
+
+tags:
+  - name: Authentication
+    description: Admin authentication
+  - name: Dashboard
+    description: Dashboard metrics
+  - name: Users
+    description: User management
+  - name: Drivers
+    description: Driver management
+  - name: Rides
+    description: Ride management
+  - name: Promotions
+    description: Promotion management
+  - name: Tickets
+    description: Support ticket management
+  - name: Audit
+    description: Audit logs
+  - name: Admins
+    description: Admin management
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Admin login
+      description: Authenticate admin user
+      operationId: adminLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAuthResponse'
+        '401':
+          description: Invalid credentials
+
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Get current admin
+      description: Get current admin profile
+      operationId: getCurrentAdmin
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Admin profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProfileResponse'
+
+  /dashboard/stats:
+    get:
+      tags:
+        - Dashboard
+      summary: Get dashboard stats
+      description: Get overview statistics
+      operationId: getDashboardStats
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Stats retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardStatsResponse'
+
+  /dashboard/period-stats:
+    get:
+      tags:
+        - Dashboard
+      summary: Get period stats
+      description: Get statistics for a date range
+      operationId: getPeriodStats
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Stats retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodStatsResponse'
+
+  /users:
+    get:
+      tags:
+        - Users
+      summary: Get users
+      description: Get paginated list of users
+      operationId: getUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Users retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersListResponse'
+
+  /users/{userId}:
+    get:
+      tags:
+        - Users
+      summary: Get user details
+      description: Get detailed user information
+      operationId: getUserDetails
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailsResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /users/{userId}/status:
+    patch:
+      tags:
+        - Users
+      summary: Update user status
+      description: Update user account status
+      operationId: updateUserStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [active, suspended, banned]
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /drivers:
+    get:
+      tags:
+        - Drivers
+      summary: Get drivers
+      description: Get paginated list of drivers
+      operationId: getDrivers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Drivers retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriversListResponse'
+
+  /drivers/{driverId}:
+    get:
+      tags:
+        - Drivers
+      summary: Get driver details
+      description: Get detailed driver information
+      operationId: getDriverDetails
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Driver retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDetailsResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /drivers/{driverId}/approve:
+    post:
+      tags:
+        - Drivers
+      summary: Approve driver
+      description: Approve a driver application
+      operationId: approveDriver
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Driver approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /drivers/{driverId}/suspend:
+    post:
+      tags:
+        - Drivers
+      summary: Suspend driver
+      description: Suspend a driver
+      operationId: suspendDriver
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Driver suspended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /rides:
+    get:
+      tags:
+        - Rides
+      summary: Get rides
+      description: Get paginated list of rides
+      operationId: getRides
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Rides retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RidesListResponse'
+
+  /rides/{rideId}:
+    get:
+      tags:
+        - Rides
+      summary: Get ride details
+      description: Get detailed ride information
+      operationId: getRideDetails
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rideId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ride retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RideDetailsResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /rides/{rideId}/cancel:
+    post:
+      tags:
+        - Rides
+      summary: Cancel ride
+      description: Admin cancel a ride
+      operationId: cancelRide
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rideId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Ride cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /promotions:
+    get:
+      tags:
+        - Promotions
+      summary: Get promotions
+      description: Get all promotions
+      operationId: getPromotions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Promotions retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionsListResponse'
+
+    post:
+      tags:
+        - Promotions
+      summary: Create promotion
+      description: Create a new promotion
+      operationId: createPromotion
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePromotionRequest'
+      responses:
+        '201':
+          description: Promotion created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResponse'
+
+  /promotions/{promotionId}:
+    patch:
+      tags:
+        - Promotions
+      summary: Update promotion
+      description: Update a promotion
+      operationId: updatePromotion
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: promotionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePromotionRequest'
+      responses:
+        '200':
+          description: Promotion updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResponse'
+
+    delete:
+      tags:
+        - Promotions
+      summary: Delete promotion
+      description: Delete a promotion
+      operationId: deletePromotion
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: promotionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Promotion deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /tickets:
+    get:
+      tags:
+        - Tickets
+      summary: Get tickets
+      description: Get support tickets
+      operationId: getTickets
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: priority
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Tickets retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketsListResponse'
+
+  /tickets/{ticketId}:
+    get:
+      tags:
+        - Tickets
+      summary: Get ticket details
+      description: Get detailed ticket information
+      operationId: getTicketDetails
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ticket retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetailsResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /tickets/{ticketId}/reply:
+    post:
+      tags:
+        - Tickets
+      summary: Reply to ticket
+      description: Add a reply to a ticket
+      operationId: replyToTicket
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message
+              properties:
+                message:
+                  type: string
+      responses:
+        '200':
+          description: Reply added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: object
+
+  /tickets/{ticketId}/status:
+    patch:
+      tags:
+        - Tickets
+      summary: Update ticket status
+      description: Update ticket status
+      operationId: updateTicketStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [open, in_progress, resolved, closed]
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+
+  /audit-logs:
+    get:
+      tags:
+        - Audit
+      summary: Get audit logs
+      description: Get admin audit logs
+      operationId: getAuditLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: Logs retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogsResponse'
+
+  /admins:
+    get:
+      tags:
+        - Admins
+      summary: Get admins
+      description: Get all admin users
+      operationId: getAdmins
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Admins retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminsListResponse'
+
+    post:
+      tags:
+        - Admins
+      summary: Create admin
+      description: Create a new admin user
+      operationId: createAdmin
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminRequest'
+      responses:
+        '201':
+          description: Admin created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponse'
+        '409':
+          description: Email already registered
+
+  /admins/{adminId}:
+    patch:
+      tags:
+        - Admins
+      summary: Update admin
+      description: Update an admin user
+      operationId: updateAdmin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: adminId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminRequest'
+      responses:
+        '200':
+          description: Admin updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponse'
+
+    delete:
+      tags:
+        - Admins
+      summary: Delete admin
+      description: Delete an admin user
+      operationId: deleteAdmin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: adminId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Admin deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Admin:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+          enum: [SUPER_ADMIN, ADMIN, SUPPORT, ANALYST]
+        permissions:
+          type: array
+          items:
+            type: string
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminAuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            admin:
+              $ref: '#/components/schemas/Admin'
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+
+    AdminProfileResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            admin:
+              $ref: '#/components/schemas/Admin'
+
+    DashboardStatsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            stats:
+              type: object
+              properties:
+                totalUsers:
+                  type: integer
+                totalDrivers:
+                  type: integer
+                totalRides:
+                  type: integer
+                totalRevenue:
+                  type: number
+                activeRides:
+                  type: integer
+                onlineDrivers:
+                  type: integer
+
+    PeriodStatsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            stats:
+              type: object
+
+    UsersListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            users:
+              type: array
+              items:
+                type: object
+            total:
+              type: integer
+            page:
+              type: integer
+            limit:
+              type: integer
+
+    UserDetailsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            user:
+              type: object
+
+    DriversListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            drivers:
+              type: array
+              items:
+                type: object
+            total:
+              type: integer
+            page:
+              type: integer
+            limit:
+              type: integer
+
+    DriverDetailsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            driver:
+              type: object
+
+    RidesListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            rides:
+              type: array
+              items:
+                type: object
+            total:
+              type: integer
+            page:
+              type: integer
+            limit:
+              type: integer
+
+    RideDetailsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            ride:
+              type: object
+
+    Promotion:
+      type: object
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxUses:
+          type: integer
+        usedCount:
+          type: integer
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+
+    PromotionsListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            promotions:
+              type: array
+              items:
+                $ref: '#/components/schemas/Promotion'
+
+    PromotionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            promotion:
+              $ref: '#/components/schemas/Promotion'
+
+    CreatePromotionRequest:
+      type: object
+      required:
+        - code
+        - discountType
+        - discountValue
+      properties:
+        code:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxUses:
+          type: integer
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+
+    UpdatePromotionRequest:
+      type: object
+      properties:
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxUses:
+          type: integer
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+          format: uuid
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [open, in_progress, resolved, closed]
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+        category:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    TicketsListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            tickets:
+              type: array
+              items:
+                $ref: '#/components/schemas/Ticket'
+
+    TicketDetailsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            ticket:
+              $ref: '#/components/schemas/Ticket'
+            messages:
+              type: array
+              items:
+                type: object
+
+    TicketResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            ticket:
+              $ref: '#/components/schemas/Ticket'
+
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: string
+        adminId:
+          type: string
+          format: uuid
+        action:
+          type: string
+        resource:
+          type: string
+        resourceId:
+          type: string
+        details:
+          type: object
+        ipAddress:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    AuditLogsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            logs:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditLog'
+
+    AdminsListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            admins:
+              type: array
+              items:
+                $ref: '#/components/schemas/Admin'
+
+    AdminResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            admin:
+              $ref: '#/components/schemas/Admin'
+
+    CreateAdminRequest:
+      type: object
+      required:
+        - email
+        - password
+        - name
+        - role
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        name:
+          type: string
+        role:
+          type: string
+          enum: [SUPER_ADMIN, ADMIN, SUPPORT, ANALYST]
+
+    UpdateAdminRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        role:
+          type: string
+          enum: [SUPER_ADMIN, ADMIN, SUPPORT, ANALYST]
+        active:
+          type: boolean
+
+  responses:
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+              error:
+                type: string

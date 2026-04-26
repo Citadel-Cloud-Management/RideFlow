@@ -1,0 +1,589 @@
+// This is your Prisma schema file for the Matching Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum VehicleType {
+  ECONOMY
+  COMFORT
+  PREMIUM
+  XL
+  BIKE
+  POOL
+}
+
+enum MatchRequestStatus {
+  PENDING
+  SEARCHING
+  FOUND
+  NO_DRIVERS
+  ASSIGNED
+  CANCELLED
+  EXPIRED
+}
+
+enum MatchResultStatus {
+  PENDING_RESPONSE
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
+enum DriverStatus {
+  ONLINE
+  OFFLINE
+  BUSY
+  ON_TRIP
+}
+
+// ===========================================
+// MATCH REQUEST MODEL
+// ===========================================
+model MatchRequest {
+  id                  String              @id @default(uuid())
+
+  // Ride Reference
+  ride_id             String              @unique
+  rider_id            String
+
+  // Pickup Location
+  pickup_lat          Float
+  pickup_lng          Float
+  pickup_address      String?
+  pickup_geohash      String?             // For efficient geo queries
+
+  // Dropoff Location
+  dropoff_lat         Float
+  dropoff_lng         Float
+  dropoff_address     String?
+
+  // Request Details
+  vehicle_type        VehicleType
+  status              MatchRequestStatus  @default(PENDING)
+
+  // Search Parameters
+  search_radius_km    Float               @default(5.0)
+  max_search_radius_km Float              @default(15.0)
+  max_drivers_to_notify Int               @default(10)
+
+  // Matching Preferences
+  min_driver_rating   Float?              @default(4.0)
+  prioritize_rating   Boolean             @default(false)
+  prioritize_distance Boolean             @default(true)
+  max_eta_seconds     Int?
+
+  // Excluded Drivers (e.g., previously declined)
+  excluded_drivers    Json?               // Array of driver IDs
+
+  // Timing
+  search_started_at   DateTime?
+  search_completed_at DateTime?
+  expires_at          DateTime
+
+  // Results Summary
+  drivers_found       Int                 @default(0)
+  drivers_notified    Int                 @default(0)
+  responses_received  Int                 @default(0)
+
+  // Assignment
+  assigned_driver_id  String?
+  assigned_at         DateTime?
+
+  // Cancellation
+  cancelled_at        DateTime?
+  cancelled_by        String?             // 'rider', 'system'
+  cancellation_reason String?
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Relations
+  results             MatchResult[]
+
+  // Indexes
+  @@index([ride_id])
+  @@index([rider_id])
+  @@index([status])
+  @@index([pickup_lat, pickup_lng])
+  @@index([pickup_geohash])
+  @@index([vehicle_type])
+  @@index([created_at])
+  @@index([expires_at])
+
+  @@map("match_requests")
+}
+
+// ===========================================
+// MATCH RESULT MODEL
+// ===========================================
+model MatchResult {
+  id                  String              @id @default(uuid())
+
+  // References
+  match_request_id    String
+  ride_id             String
+  driver_id           String
+
+  // Driver Info at Time of Match
+  driver_lat          Float
+  driver_lng          Float
+  driver_heading      Float?
+  driver_speed        Float?              // km/h
+
+  // Match Metrics
+  distance_meters     Int                 // Distance to pickup
+  eta_seconds         Int                 // Estimated time to pickup
+  match_score         Float               // Calculated match score (0-1)
+
+  // Score Breakdown
+  distance_score      Float?
+  rating_score        Float?
+  acceptance_score    Float?
+  response_time_score Float?
+
+  // Driver Stats at Time of Match
+  driver_rating       Float?
+  driver_total_rides  Int?
+  driver_acceptance_rate Float?
+
+  // Status
+  status              MatchResultStatus   @default(PENDING_RESPONSE)
+  notified_at         DateTime?
+  responded_at        DateTime?
+  response_time_ms    Int?                // Time taken to respond
+
+  // Response Details
+  accepted            Boolean?
+  decline_reason      String?
+
+  // Expiry
+  expires_at          DateTime
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Relations
+  match_request       MatchRequest        @relation(fields: [match_request_id], references: [id])
+
+  // Indexes
+  @@index([match_request_id])
+  @@index([ride_id])
+  @@index([driver_id])
+  @@index([status])
+  @@index([match_score])
+  @@index([created_at])
+
+  // Unique constraint - one result per driver per request
+  @@unique([match_request_id, driver_id])
+
+  @@map("match_results")
+}
+
+// ===========================================
+// DRIVER PREFERENCE MODEL
+// ===========================================
+model DriverPreference {
+  id                  String              @id @default(uuid())
+  driver_id           String              @unique
+
+  // Location Preferences
+  preferred_zones     Json?               // Array of zone IDs or geofences
+  avoided_zones       Json?               // Areas to avoid
+  home_location       Json?               // { lat, lng, radius_km }
+  work_location       Json?               // { lat, lng, radius_km }
+
+  // Ride Preferences
+  min_ride_distance_km Float?
+  max_ride_distance_km Float?
+  min_fare            Decimal?            @db.Decimal(10, 2)
+  preferred_vehicle_types Json?           // If driver has multiple vehicles
+
+  // Time Preferences
+  preferred_hours     Json?               // Array of { day, start_time, end_time }
+  max_hours_per_day   Int?
+  max_rides_per_day   Int?
+
+  // Rider Preferences
+  min_rider_rating    Float?
+  accept_cash_rides   Boolean             @default(true)
+  accept_card_rides   Boolean             @default(true)
+  accept_wallet_rides Boolean             @default(true)
+
+  // Pool Rides
+  accept_pool_rides   Boolean             @default(true)
+  max_pool_passengers Int?                @default(3)
+
+  // Long Distance
+  accept_intercity    Boolean             @default(false)
+  max_trip_distance_km Float?
+
+  // Special Requests
+  accept_pets         Boolean             @default(false)
+  accept_accessibility Boolean            @default(false)
+  accept_child_seat   Boolean             @default(false)
+
+  // Auto-Accept Settings
+  auto_accept_enabled Boolean             @default(false)
+  auto_accept_radius_km Float?
+  auto_accept_min_fare Decimal?           @db.Decimal(10, 2)
+  auto_accept_rating_threshold Float?
+
+  // Notification Preferences
+  notification_sound  String?
+  vibrate_on_request  Boolean             @default(true)
+  request_timeout_seconds Int             @default(30)
+
+  // Current Session
+  current_destination Json?               // Driver's intended destination
+  heading_home        Boolean             @default(false)
+
+  // Stats Thresholds (for smart matching)
+  target_daily_earnings Decimal?          @db.Decimal(10, 2)
+  target_daily_rides   Int?
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([driver_id])
+
+  @@map("driver_preferences")
+}
+
+// ===========================================
+// MATCH HISTORY MODEL
+// ===========================================
+model MatchHistory {
+  id                  String              @id @default(uuid())
+
+  // References
+  ride_id             String
+  match_request_id    String?
+  driver_id           String?
+  rider_id            String
+
+  // Event Type
+  event_type          String              // 'search_started', 'driver_notified', 'driver_accepted', 'driver_declined', 'assigned', 'no_drivers', 'cancelled', etc.
+
+  // Location at Event
+  lat                 Float?
+  lng                 Float?
+
+  // Event Details
+  event_data          Json?               // Additional event-specific data
+
+  // Metrics
+  drivers_available   Int?
+  drivers_notified    Int?
+  search_radius_km    Float?
+  eta_seconds         Int?
+
+  // Response Metrics (for driver events)
+  response_time_ms    Int?
+  match_score         Float?
+
+  // Actor
+  actor_type          String?             // 'rider', 'driver', 'system'
+  actor_id            String?
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Indexes
+  @@index([ride_id])
+  @@index([match_request_id])
+  @@index([driver_id])
+  @@index([rider_id])
+  @@index([event_type])
+  @@index([created_at])
+
+  @@map("match_history")
+}
+
+// ===========================================
+// DRIVER LOCATION SNAPSHOT MODEL
+// ===========================================
+model DriverLocationSnapshot {
+  id                  String              @id @default(uuid())
+  driver_id           String
+
+  // Location
+  lat                 Float
+  lng                 Float
+  geohash             String?
+  heading             Float?
+  speed               Float?              // km/h
+  accuracy            Float?              // meters
+
+  // Status
+  status              DriverStatus
+  vehicle_type        VehicleType
+
+  // Ride Context
+  current_ride_id     String?
+  destination_lat     Float?
+  destination_lng     Float?
+
+  // Battery & Connection
+  battery_level       Int?                // 0-100
+  is_gps_enabled      Boolean             @default(true)
+  network_type        String?             // 'wifi', '4g', '5g', etc.
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Indexes
+  @@index([driver_id])
+  @@index([lat, lng])
+  @@index([geohash])
+  @@index([status])
+  @@index([vehicle_type])
+  @@index([created_at])
+
+  @@map("driver_location_snapshots")
+}
+
+// ===========================================
+// AREA STATISTICS MODEL
+// ===========================================
+model AreaStatistics {
+  id                  String              @id @default(uuid())
+
+  // Area Definition
+  geohash             String              // H3 or geohash identifier
+  center_lat          Float
+  center_lng          Float
+  radius_km           Float               @default(1.0)
+
+  // Supply Metrics
+  total_drivers       Int                 @default(0)
+  available_drivers   Int                 @default(0)
+  busy_drivers        Int                 @default(0)
+
+  // By Vehicle Type
+  drivers_by_type     Json?               // { economy: 5, comfort: 3, ... }
+
+  // Demand Metrics
+  pending_requests    Int                 @default(0)
+  active_rides        Int                 @default(0)
+
+  // Performance Metrics
+  average_eta_seconds Int?
+  average_match_time_seconds Int?
+  match_success_rate  Float?              // 0-1
+
+  // Demand Level
+  demand_level        String              @default("normal") // 'low', 'normal', 'high', 'surge'
+  surge_multiplier    Decimal             @default(1.0) @db.Decimal(4, 2)
+
+  // Time Window
+  period_start        DateTime
+  period_end          DateTime
+  period_type         String              @default("realtime") // 'realtime', 'hourly', 'daily'
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Indexes
+  @@index([geohash])
+  @@index([center_lat, center_lng])
+  @@index([period_start, period_end])
+  @@index([period_type])
+  @@index([demand_level])
+
+  @@map("area_statistics")
+}
+
+// ===========================================
+// MATCHING ALGORITHM CONFIGURATION
+// ===========================================
+model MatchingConfig {
+  id                  String              @id @default(uuid())
+
+  // Configuration Name
+  name                String              @unique
+  description         String?
+
+  // Scoring Weights (must sum to 1.0)
+  distance_weight     Float               @default(0.4)
+  rating_weight       Float               @default(0.3)
+  acceptance_weight   Float               @default(0.2)
+  response_time_weight Float              @default(0.1)
+
+  // Search Parameters
+  default_radius_km   Float               @default(5.0)
+  max_radius_km       Float               @default(15.0)
+  radius_expansion_step_km Float          @default(2.5)
+  max_drivers_per_batch Int               @default(10)
+
+  // Timing
+  request_timeout_seconds Int             @default(30)
+  search_timeout_seconds Int              @default(120)
+
+  // Thresholds
+  min_acceptable_score Float              @default(0.3)
+  min_driver_rating   Float               @default(4.0)
+
+  // Features
+  enable_auto_assign  Boolean             @default(false)
+  enable_pool_matching Boolean            @default(true)
+  enable_scheduled_matching Boolean       @default(true)
+
+  // A/B Testing
+  is_default          Boolean             @default(false)
+  traffic_percentage  Int                 @default(100) // For A/B testing
+
+  // City/Region Scope
+  applies_to_cities   Json?               // null = global
+
+  // Status
+  is_active           Boolean             @default(true)
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([name])
+  @@index([is_active])
+  @@index([is_default])
+
+  @@map("matching_configs")
+}
+
+// ===========================================
+// MATCH ATTEMPT MODEL
+// ===========================================
+model MatchAttempt {
+  id                  String              @id @default(uuid())
+
+  // References
+  ride_request_id     String
+  driver_id           String
+
+  // Status
+  status              MatchResultStatus   @default(PENDING_RESPONSE)
+
+  // Distance & ETA
+  distance            Int                 // Distance to pickup in meters
+  eta                 Int                 // ETA in seconds
+
+  // Timing
+  sent_at             DateTime            @default(now())
+  responded_at        DateTime?
+
+  // Response Details
+  response_time_ms    Int?
+  accepted            Boolean?
+  decline_reason      String?
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([ride_request_id])
+  @@index([driver_id])
+  @@index([status])
+  @@index([sent_at])
+
+  // Unique constraint
+  @@unique([ride_request_id, driver_id])
+
+  @@map("match_attempts")
+}
+
+// ===========================================
+// MATCH CONFIG MODEL
+// ===========================================
+model MatchConfig {
+  id                  String              @id @default(uuid())
+
+  // Config Details
+  name                String              @unique
+  description         String?
+
+  // Search Parameters
+  max_radius          Float               @default(10.0)  // km
+  max_wait_time       Int                 @default(120)   // seconds
+
+  // Priority Factors (JSON for flexibility)
+  priority_factors    Json?               // { distance: 0.4, rating: 0.3, ... }
+
+  // Status
+  is_active           Boolean             @default(true)
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([name])
+  @@index([is_active])
+
+  @@map("match_configs")
+}
+
+// ===========================================
+// DRIVER AVAILABILITY MODEL
+// ===========================================
+model DriverAvailability {
+  id                  String              @id @default(uuid())
+  driver_id           String              @unique
+
+  // Status
+  status              DriverStatus        @default(OFFLINE)
+
+  // Location
+  location            Json?               // { lat, lng, geohash }
+
+  // Last Update
+  last_update         DateTime            @default(now())
+
+  // Vehicle Type
+  vehicle_type        VehicleType
+
+  // Additional Info
+  heading             Float?
+  speed               Float?
+  battery_level       Int?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([driver_id])
+  @@index([status])
+  @@index([vehicle_type])
+  @@index([last_update])
+
+  @@map("driver_availability")
+}

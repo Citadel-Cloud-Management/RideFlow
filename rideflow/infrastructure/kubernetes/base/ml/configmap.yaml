@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ml-config
+  namespace: rideflow
+  labels:
+    app: ml-model-serving
+data:
+  # Redis configuration
+  redis.host: "redis-master.rideflow.svc.cluster.local"
+  redis.port: "6379"
+  redis.db: "2"
+
+  # Model configuration
+  model.path: "/models/v1"
+  model.format: "onnx"
+  model.version: "v1.0.0"
+
+  # Inference configuration
+  inference.batch.size: "32"
+  inference.batch.wait.ms: "50"
+  inference.cache.enabled: "true"
+  inference.cache.ttl: "300"
+  inference.warmup.samples: "10"
+  inference.fallback.enabled: "true"
+
+  # Feature engineering
+  features.cache.ttl: "300"
+  features.historical.window.days: "30"
+
+  # Scoring configuration
+  scoring.ml.weight: "0.7"
+  scoring.rule.weight: "0.3"
+  scoring.distance.weight: "0.25"
+  scoring.rating.weight: "0.2"
+  scoring.eta.weight: "0.25"
+  scoring.acceptance.weight: "0.2"
+  scoring.demand.weight: "0.1"
+  scoring.min.score: "0.4"
+  scoring.max.distance: "20"
+  scoring.max.eta: "30"
+  scoring.min.driver.rating: "4.0"
+
+  # A/B testing
+  abtest.enabled: "true"
+  abtest.default.experiment: "ml-vs-rules-v1"
+
+  # Monitoring
+  metrics.enabled: "true"
+  metrics.port: "8080"
+  metrics.path: "/metrics"
+
+  # Logging
+  log.level: "info"
+  log.format: "json"

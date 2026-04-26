@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model PoolRide {
+  id                String          @id @default(uuid())
+  status            PoolRideStatus  @default(SEARCHING)
+  vehicleType       String          @default("pool")
+  maxPassengers     Int             @default(4)
+  currentPassengers Int             @default(0)
+
+  // Route info
+  routePolyline     String?
+  totalDistance     Float?          // in meters
+  totalDuration     Int?            // in seconds
+
+  // Pricing
+  baseFare          Float
+  perSeatFare       Float
+  savingsPercentage Float           @default(30) // % saved vs solo ride
+
+  // Driver
+  driverId          String?
+  driverAcceptedAt  DateTime?
+
+  // Timing
+  scheduledPickup   DateTime?
+  estimatedArrival  DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  passengers        PoolPassenger[]
+  stops             PoolStop[]
+
+  @@index([status])
+  @@index([driverId])
+  @@index([createdAt])
+}
+
+model PoolPassenger {
+  id                  String              @id @default(uuid())
+  poolRideId          String
+  poolRide            PoolRide            @relation(fields: [poolRideId], references: [id])
+  riderId             String
+  status              PassengerStatus     @default(MATCHED)
+
+  // Passenger's route
+  pickupLat           Float
+  pickupLng           Float
+  pickupAddress       String
+  dropoffLat          Float
+  dropoffLng          Float
+  dropoffAddress      String
+
+  // Preferences
+  walkingTolerance    Int                 @default(400) // meters willing to walk
+  quietRide           Boolean             @default(false)
+
+  // Fare
+  individualFare      Float
+  originalSoloFare    Float
+  savingsAmount       Float
+
+  // Timing
+  estimatedPickup     DateTime?
+  actualPickup        DateTime?
+  estimatedDropoff    DateTime?
+  actualDropoff       DateTime?
+
+  // Payment
+  paymentStatus       PaymentStatus       @default(PENDING)
+  paymentId           String?
+
+  // Rating
+  ratingGiven         Int?
+  ratingReceived      Int?
+
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([poolRideId])
+  @@index([riderId])
+  @@index([status])
+}
+
+model PoolStop {
+  id            String      @id @default(uuid())
+  poolRideId    String
+  poolRide      PoolRide    @relation(fields: [poolRideId], references: [id])
+  passengerId   String
+  stopType      StopType    // PICKUP or DROPOFF
+
+  latitude      Float
+  longitude     Float
+  address       String
+
+  sequenceOrder Int         // Order in the route
+  estimatedTime DateTime?
+  actualTime    DateTime?
+
+  createdAt     DateTime    @default(now())
+
+  @@index([poolRideId])
+  @@index([sequenceOrder])
+}
+
+model PoolRequest {
+  id                  String          @id @default(uuid())
+  riderId             String
+  status              RequestStatus   @default(PENDING)
+
+  // Route
+  pickupLat           Float
+  pickupLng           Float
+  pickupAddress       String
+  dropoffLat          Float
+  dropoffLng          Float
+  dropoffAddress      String
+
+  // Preferences
+  maxWaitTime         Int             @default(10) // minutes
+  walkingTolerance    Int             @default(400) // meters
+  quietRide           Boolean         @default(false)
+  maxDetourPercentage Int             @default(25) // % extra time acceptable
+
+  // Matching
+  matchedPoolRideId   String?
+  matchScore          Float?
+
+  // Pricing
+  maxAcceptableFare   Float?
+  estimatedFare       Float?
+
+  // Timing
+  requestedPickupTime DateTime?       // null = ASAP
+  expiresAt           DateTime
+  matchedAt           DateTime?
+
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([riderId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model PoolCompatibility {
+  id                String    @id @default(uuid())
+  request1Id        String
+  request2Id        String
+
+  compatibilityScore Float
+  sharedDistance    Float     // meters of shared route
+  totalDetour       Float     // extra distance in meters
+  timeSavings       Float     // seconds saved by pooling
+
+  // Factors
+  routeOverlap      Float     // 0-1 score
+  pickupProximity   Float     // 0-1 score
+  dropoffProximity  Float     // 0-1 score
+  timeCompatibility Float     // 0-1 score
+  preferenceMatch   Float     // 0-1 score (quiet ride, etc.)
+
+  calculatedAt      DateTime  @default(now())
+
+  @@unique([request1Id, request2Id])
+  @@index([compatibilityScore])
+}
+
+enum PoolRideStatus {
+  SEARCHING       // Looking for passengers
+  MATCHING        // Actively matching passengers
+  CONFIRMED       // All passengers confirmed
+  DRIVER_ASSIGNED // Driver accepted
+  EN_ROUTE        // Driver heading to first pickup
+  IN_PROGRESS     // Ride started
+  COMPLETED       // All passengers dropped off
+  CANCELLED       // Ride cancelled
+}
+
+enum PassengerStatus {
+  MATCHED         // Added to pool
+  CONFIRMED       // Confirmed participation
+  WAITING_PICKUP  // Waiting for driver
+  PICKED_UP       // In vehicle
+  DROPPED_OFF     // Reached destination
+  CANCELLED       // Cancelled
+  NO_SHOW         // Didn't show up
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  REFUNDED
+  FAILED
+}
+
+enum StopType {
+  PICKUP
+  DROPOFF
+}
+
+enum RequestStatus {
+  PENDING
+  MATCHED
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}

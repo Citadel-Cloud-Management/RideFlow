@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rideflow
+  labels:
+    name: rideflow
+    environment: production
+    deployment-type: multi-region
+    disaster-recovery: enabled
+  annotations:
+    description: "RideFlow multi-region deployment namespace"

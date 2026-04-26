@@ -1,0 +1,122 @@
+# AWS CodeBuild Buildspec - Build Stage
+# This buildspec is used for the Build stage in CodePipeline
+# Handles Docker image building for all services
+
+version: 0.2
+
+env:
+  variables:
+    DOCKER_BUILDKIT: "1"
+    COMPOSE_DOCKER_CLI_BUILD: "1"
+  parameter-store:
+    DOCKER_HUB_USERNAME: "/rideflow/dockerhub/username"
+    DOCKER_HUB_PASSWORD: "/rideflow/dockerhub/password"
+  exported-variables:
+    - IMAGE_TAG
+    - BUILD_TIMESTAMP
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 18
+      docker: 20
+    commands:
+      - echo "Installing dependencies..."
+      - npm install -g npm@latest
+      - |
+        if [ -f "services/${SERVICE_NAME}/package.json" ]; then
+          cd "services/${SERVICE_NAME}" && npm ci --cache .npm --prefer-offline
+          cd ../..
+        fi
+
+  pre_build:
+    commands:
+      - echo "=== Pre-Build Phase ==="
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+      # SECURITY: Use printenv to avoid password appearing in logs
+      - printenv DOCKER_HUB_PASSWORD | docker login --username ${DOCKER_HUB_USERNAME} --password-stdin 2>/dev/null || true
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:-latest}
+      - BUILD_TIMESTAMP=$(date +%Y%m%d%H%M%S)
+      - REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+      - |
+        aws ecr describe-repositories --repository-names rideflow/${SERVICE_NAME} --region ${AWS_REGION} || \
+        aws ecr create-repository --repository-name rideflow/${SERVICE_NAME} --region ${AWS_REGION} \
+          --image-scanning-configuration scanOnPush=true \
+          --image-tag-mutability MUTABLE
+
+  build:
+    commands:
+      - echo "=== Build Phase ==="
+      - echo "Build started on $(date)"
+      - echo "Building Docker image for ${SERVICE_NAME}..."
+      - |
+        if [ -f "services/${SERVICE_NAME}/Dockerfile" ]; then
+          DOCKERFILE_PATH="services/${SERVICE_NAME}/Dockerfile"
+          BUILD_CONTEXT="services/${SERVICE_NAME}"
+        elif [ -f "Dockerfile" ]; then
+          DOCKERFILE_PATH="Dockerfile"
+          BUILD_CONTEXT="."
+        else
+          echo "No Dockerfile found"
+          exit 1
+        fi
+      - |
+        docker build \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --build-arg NODE_ENV=production \
+          --build-arg SERVICE_NAME=${SERVICE_NAME} \
+          --build-arg BUILD_TIMESTAMP=${BUILD_TIMESTAMP} \
+          --cache-from ${REPOSITORY_URI}:latest \
+          --label "git.commit=${CODEBUILD_RESOLVED_SOURCE_VERSION}" \
+          --label "build.number=${CODEBUILD_BUILD_NUMBER}" \
+          --label "build.timestamp=${BUILD_TIMESTAMP}" \
+          -t ${REPOSITORY_URI}:${IMAGE_TAG} \
+          -t ${REPOSITORY_URI}:latest \
+          -t ${REPOSITORY_URI}:build-${CODEBUILD_BUILD_NUMBER} \
+          -f ${DOCKERFILE_PATH} \
+          ${BUILD_CONTEXT}
+
+  post_build:
+    commands:
+      - echo "=== Post-Build Phase ==="
+      - echo "Build completed on $(date)"
+      - |
+        if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then
+          echo "Pushing images to ECR..."
+          docker push ${REPOSITORY_URI}:${IMAGE_TAG}
+          docker push ${REPOSITORY_URI}:latest
+          docker push ${REPOSITORY_URI}:build-${CODEBUILD_BUILD_NUMBER}
+
+          echo "Creating artifact files..."
+          cat > imagedefinitions.json << EOF
+        [{"name": "${SERVICE_NAME}", "imageUri": "${REPOSITORY_URI}:${IMAGE_TAG}"}]
+        EOF
+
+          cat > imageDetail.json << EOF
+        {
+          "ImageURI": "${REPOSITORY_URI}:${IMAGE_TAG}",
+          "ImageTag": "${IMAGE_TAG}",
+          "RepositoryName": "rideflow/${SERVICE_NAME}",
+          "ServiceName": "${SERVICE_NAME}",
+          "BuildNumber": "${CODEBUILD_BUILD_NUMBER}",
+          "BuildTimestamp": "${BUILD_TIMESTAMP}",
+          "GitCommit": "${CODEBUILD_RESOLVED_SOURCE_VERSION}"
+        }
+        EOF
+        else
+          echo "Build failed"
+          exit 1
+        fi
+
+artifacts:
+  files:
+    - imagedefinitions.json
+    - imageDetail.json
+  discard-paths: yes
+
+cache:
+  paths:
+    - "services/${SERVICE_NAME}/.npm/**/*"
+    - "services/${SERVICE_NAME}/node_modules/**/*"

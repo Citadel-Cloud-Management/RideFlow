@@ -1,0 +1,208 @@
+/**
+ * Custom Hook Template: use{{RESOURCE}}
+ *
+ * React custom hook with TanStack Query for data fetching, mutations, and cache management.
+ *
+ * Usage:
+ *   Replace {{RESOURCE}}, {{resource}} with actual values.
+ *   Copy to: src/hooks/use{{Resource}}.ts
+ */
+
+import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+
+// --- Types ---
+
+export interface {{RESOURCE}} {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Create{{RESOURCE}}Input {
+  name: string;
+  description?: string;
+}
+
+export interface Update{{RESOURCE}}Input {
+  name?: string;
+  description?: string;
+}
+
+export interface {{RESOURCE}}ListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
+interface PaginatedResponse<T> {
+  success: boolean;
+  data: T[];
+  error: string | null;
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+interface SingleResponse<T> {
+  success: boolean;
+  data: T;
+  error: string | null;
+}
+
+// --- Query Keys ---
+
+const {{resource}}Keys = {
+  all: ['{{resource}}s'] as const,
+  lists: () => [...{{resource}}Keys.all, 'list'] as const,
+  list: (params: {{RESOURCE}}ListParams) => [...{{resource}}Keys.lists(), params] as const,
+  details: () => [...{{resource}}Keys.all, 'detail'] as const,
+  detail: (id: string) => [...{{resource}}Keys.details(), id] as const,
+};
+
+// --- API Functions ---
+
+async function fetch{{RESOURCE}}s(params: {{RESOURCE}}ListParams): Promise<PaginatedResponse<{{RESOURCE}}>> {
+  const response = await api.get<PaginatedResponse<{{RESOURCE}}>>('/api/v1/{{resource}}s', {
+    params,
+  });
+  return response.data;
+}
+
+async function fetch{{RESOURCE}}(id: string): Promise<SingleResponse<{{RESOURCE}}>> {
+  const response = await api.get<SingleResponse<{{RESOURCE}}>>(`/api/v1/{{resource}}s/${id}`);
+  return response.data;
+}
+
+async function create{{RESOURCE}}(input: Create{{RESOURCE}}Input): Promise<SingleResponse<{{RESOURCE}}>> {
+  const response = await api.post<SingleResponse<{{RESOURCE}}>>('/api/v1/{{resource}}s', input);
+  return response.data;
+}
+
+async function update{{RESOURCE}}(
+  id: string,
+  input: Update{{RESOURCE}}Input,
+): Promise<SingleResponse<{{RESOURCE}}>> {
+  const response = await api.put<SingleResponse<{{RESOURCE}}>>(`/api/v1/{{resource}}s/${id}`, input);
+  return response.data;
+}
+
+async function delete{{RESOURCE}}(id: string): Promise<SingleResponse<{ deleted: boolean }>> {
+  const response = await api.delete<SingleResponse<{ deleted: boolean }>>(
+    `/api/v1/{{resource}}s/${id}`,
+  );
+  return response.data;
+}
+
+// --- Hooks ---
+
+/**
+ * Fetch a paginated list of {{resource}}s.
+ */
+export function use{{RESOURCE}}s(params: {{RESOURCE}}ListParams = {}) {
+  return useQuery({
+    queryKey: {{resource}}Keys.list(params),
+    queryFn: () => fetch{{RESOURCE}}s(params),
+    staleTime: 30_000, // 30 seconds
+    placeholderData: (previousData) => previousData,
+  });
+}
+
+/**
+ * Fetch a single {{resource}} by ID.
+ */
+export function use{{RESOURCE}}(id: string | undefined) {
+  return useQuery({
+    queryKey: {{resource}}Keys.detail(id!),
+    queryFn: () => fetch{{RESOURCE}}(id!),
+    enabled: Boolean(id),
+    staleTime: 60_000, // 1 minute
+  });
+}
+
+/**
+ * Infinite scroll for {{resource}} lists.
+ */
+export function useInfinite{{RESOURCE}}s(params: Omit<{{RESOURCE}}ListParams, 'page'> = {}) {
+  return useInfiniteQuery({
+    queryKey: [...{{resource}}Keys.lists(), 'infinite', params],
+    queryFn: ({ pageParam = 1 }) => fetch{{RESOURCE}}s({ ...params, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => {
+      const { page, totalPages } = lastPage.meta;
+      return page < totalPages ? page + 1 : undefined;
+    },
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * Create a new {{resource}}.
+ */
+export function useCreate{{RESOURCE}}() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: create{{RESOURCE}},
+    onSuccess: () => {
+      // Invalidate all list queries to refetch
+      queryClient.invalidateQueries({ queryKey: {{resource}}Keys.lists() });
+    },
+  });
+}
+
+/**
+ * Update an existing {{resource}}.
+ */
+export function useUpdate{{RESOURCE}}() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, ...input }: Update{{RESOURCE}}Input & { id: string }) =>
+      update{{RESOURCE}}(id, input),
+    onSuccess: (_data, variables) => {
+      // Invalidate the specific detail query and all lists
+      queryClient.invalidateQueries({ queryKey: {{resource}}Keys.detail(variables.id) });
+      queryClient.invalidateQueries({ queryKey: {{resource}}Keys.lists() });
+    },
+  });
+}
+
+/**
+ * Delete a {{resource}}.
+ */
+export function useDelete{{RESOURCE}}() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: delete{{RESOURCE}},
+    onSuccess: (_data, id) => {
+      // Remove from cache and invalidate lists
+      queryClient.removeQueries({ queryKey: {{resource}}Keys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: {{resource}}Keys.lists() });
+    },
+  });
+}
+
+/**
+ * Prefetch a {{resource}} detail for hover/link preloading.
+ */
+export function usePrefetch{{RESOURCE}}() {
+  const queryClient = useQueryClient();
+
+  return (id: string) => {
+    queryClient.prefetchQuery({
+      queryKey: {{resource}}Keys.detail(id),
+      queryFn: () => fetch{{RESOURCE}}(id),
+      staleTime: 60_000,
+    });
+  };
+}

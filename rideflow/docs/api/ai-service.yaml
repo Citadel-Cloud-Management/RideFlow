@@ -1,0 +1,661 @@
+openapi: 3.0.3
+info:
+  title: RideFlow AI Service API
+  description: |
+    AI and machine learning service for the RideFlow platform.
+    Handles demand prediction, ETA prediction, price optimization,
+    driver recommendations, and hotspot analysis.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1/ai
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1/ai
+    description: Staging server
+  - url: http://localhost:3019/api/v1/ai
+    description: Local development
+
+tags:
+  - name: Demand
+    description: Demand prediction
+  - name: ETA
+    description: ETA prediction
+  - name: Price
+    description: Price prediction
+  - name: Drivers
+    description: Driver recommendations
+  - name: Health
+    description: Service health
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Check service health
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  models:
+                    type: object
+                    properties:
+                      demand:
+                        type: string
+                      eta:
+                        type: string
+                      price:
+                        type: string
+
+  /predictions/demand:
+    get:
+      tags:
+        - Demand
+      summary: Predict demand
+      description: Get demand prediction for a location and time
+      operationId: getDemandPrediction
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: time
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: horizon
+          in: query
+          schema:
+            type: integer
+            default: 1
+            description: Hours ahead to predict
+      responses:
+        '200':
+          description: Demand prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemandPredictionResponse'
+
+  /predictions/hotspots:
+    get:
+      tags:
+        - Demand
+      summary: Get demand hotspots
+      description: Get current demand hotspots in an area
+      operationId: getDemandHotspots
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: radius
+          in: query
+          schema:
+            type: number
+            default: 10
+            description: Radius in km
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Hotspots retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HotspotsResponse'
+
+  /predictions/eta:
+    get:
+      tags:
+        - ETA
+      summary: Predict ETA
+      description: Get ETA prediction for a route
+      operationId: getETAPrediction
+      parameters:
+        - name: originLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: originLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: departureTime
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: vehicleType
+          in: query
+          schema:
+            type: string
+            enum: [economy, comfort, premium, xl, bike]
+      responses:
+        '200':
+          description: ETA prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ETAPredictionResponse'
+
+  /predictions/eta/batch:
+    post:
+      tags:
+        - ETA
+      summary: Batch ETA prediction
+      description: Get ETA predictions for multiple routes
+      operationId: getBatchETAPrediction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchETARequest'
+      responses:
+        '200':
+          description: Batch ETA predictions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchETAResponse'
+
+  /predictions/price:
+    get:
+      tags:
+        - Price
+      summary: Predict price
+      description: Get price prediction for a ride
+      operationId: getPricePrediction
+      parameters:
+        - name: originLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: originLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: vehicleType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [economy, comfort, premium, xl, bike, pool]
+        - name: time
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Price prediction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricePredictionResponse'
+
+  /predictions/price/all:
+    get:
+      tags:
+        - Price
+      summary: Get all price options
+      description: Get price predictions for all vehicle types
+      operationId: getAllPriceOptions
+      parameters:
+        - name: originLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: originLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: destLng
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: time
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: All price options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllPriceOptionsResponse'
+
+  /recommendations/drivers:
+    post:
+      tags:
+        - Drivers
+      summary: Get driver recommendations
+      description: Get scored driver recommendations for a ride request
+      operationId: getDriverScores
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverScoreRequest'
+      responses:
+        '200':
+          description: Driver scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverScoreResponse'
+
+components:
+  schemas:
+    Location:
+      type: object
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+
+    DemandPredictionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            location:
+              $ref: '#/components/schemas/Location'
+            time:
+              type: string
+              format: date-time
+            demandLevel:
+              type: string
+              enum: [very_low, low, moderate, high, very_high]
+            demandScore:
+              type: number
+              minimum: 0
+              maximum: 1
+            expectedRequests:
+              type: integer
+            surgeMultiplier:
+              type: number
+            confidence:
+              type: number
+              minimum: 0
+              maximum: 1
+            factors:
+              type: object
+              properties:
+                timeOfDay:
+                  type: number
+                dayOfWeek:
+                  type: number
+                weather:
+                  type: number
+                events:
+                  type: number
+                historical:
+                  type: number
+
+    HotspotsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            hotspots:
+              type: array
+              items:
+                type: object
+                properties:
+                  location:
+                    $ref: '#/components/schemas/Location'
+                  demandScore:
+                    type: number
+                  expectedRequests:
+                    type: integer
+                  surgeMultiplier:
+                    type: number
+                  radius:
+                    type: number
+                    description: Hotspot radius in meters
+                  name:
+                    type: string
+            timestamp:
+              type: string
+              format: date-time
+
+    ETAPredictionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            eta:
+              type: integer
+              description: ETA in seconds
+            etaMinutes:
+              type: number
+            distance:
+              type: number
+              description: Distance in meters
+            trafficConditions:
+              type: string
+              enum: [free_flow, light, moderate, heavy, severe]
+            trafficDelay:
+              type: integer
+              description: Additional delay due to traffic in seconds
+            confidence:
+              type: number
+            alternativeRoutes:
+              type: array
+              items:
+                type: object
+                properties:
+                  eta:
+                    type: integer
+                  distance:
+                    type: number
+                  trafficConditions:
+                    type: string
+
+    BatchETARequest:
+      type: object
+      required:
+        - routes
+      properties:
+        routes:
+          type: array
+          items:
+            type: object
+            required:
+              - origin
+              - destination
+            properties:
+              id:
+                type: string
+              origin:
+                $ref: '#/components/schemas/Location'
+              destination:
+                $ref: '#/components/schemas/Location'
+              departureTime:
+                type: string
+                format: date-time
+          maxItems: 100
+
+    BatchETAResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            results:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  eta:
+                    type: integer
+                  distance:
+                    type: number
+                  trafficConditions:
+                    type: string
+                  error:
+                    type: string
+
+    PricePredictionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            vehicleType:
+              type: string
+            baseFare:
+              type: number
+            distanceFare:
+              type: number
+            timeFare:
+              type: number
+            surgeFare:
+              type: number
+            totalFare:
+              type: number
+            currency:
+              type: string
+            surgeMultiplier:
+              type: number
+            estimatedDuration:
+              type: integer
+            estimatedDistance:
+              type: number
+            priceRange:
+              type: object
+              properties:
+                min:
+                  type: number
+                max:
+                  type: number
+            confidence:
+              type: number
+            factors:
+              type: object
+              properties:
+                demand:
+                  type: number
+                supply:
+                  type: number
+                traffic:
+                  type: number
+                time:
+                  type: number
+
+    AllPriceOptionsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            options:
+              type: array
+              items:
+                type: object
+                properties:
+                  vehicleType:
+                    type: string
+                  displayName:
+                    type: string
+                  totalFare:
+                    type: number
+                  currency:
+                    type: string
+                  eta:
+                    type: integer
+                  surgeMultiplier:
+                    type: number
+                  available:
+                    type: boolean
+                  capacity:
+                    type: integer
+            estimatedDistance:
+              type: number
+            estimatedDuration:
+              type: integer
+
+    DriverScoreRequest:
+      type: object
+      required:
+        - rideRequest
+        - availableDrivers
+      properties:
+        rideRequest:
+          type: object
+          required:
+            - pickup
+            - dropoff
+            - vehicleType
+          properties:
+            id:
+              type: string
+            pickup:
+              $ref: '#/components/schemas/Location'
+            dropoff:
+              $ref: '#/components/schemas/Location'
+            vehicleType:
+              type: string
+            riderId:
+              type: string
+            preferences:
+              type: object
+              properties:
+                minRating:
+                  type: number
+                preferFemaleDriver:
+                  type: boolean
+                quietRide:
+                  type: boolean
+        availableDrivers:
+          type: array
+          items:
+            type: object
+            required:
+              - driverId
+              - location
+            properties:
+              driverId:
+                type: string
+              location:
+                $ref: '#/components/schemas/Location'
+              rating:
+                type: number
+              totalRides:
+                type: integer
+              acceptanceRate:
+                type: number
+              vehicleType:
+                type: string
+              heading:
+                type: number
+              speed:
+                type: number
+
+    DriverScoreResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            rankedDrivers:
+              type: array
+              items:
+                type: object
+                properties:
+                  driverId:
+                    type: string
+                  score:
+                    type: number
+                    minimum: 0
+                    maximum: 1
+                  eta:
+                    type: integer
+                  distance:
+                    type: number
+                  scoreBreakdown:
+                    type: object
+                    properties:
+                      proximity:
+                        type: number
+                      rating:
+                        type: number
+                      acceptanceRate:
+                        type: number
+                      experience:
+                        type: number
+                      direction:
+                        type: number
+            totalCandidates:
+              type: integer
+            processingTimeMs:
+              type: integer

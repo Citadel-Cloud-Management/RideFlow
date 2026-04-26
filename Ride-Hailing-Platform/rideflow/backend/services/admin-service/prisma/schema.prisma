@@ -1,0 +1,433 @@
+// Prisma schema for Admin Service
+// Handles admin users, roles, permissions, audit logging, and system settings
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ADMIN USER MODEL
+// ===========================================
+
+model AdminUser {
+  id              String        @id @default(uuid())
+  email           String        @unique
+  passwordHash    String        @map("password_hash")
+  name            String
+  avatarUrl       String?       @map("avatar_url")
+  phone           String?
+  role            AdminRole     @default(support)
+  isActive        Boolean       @default(true) @map("is_active")
+  isSuperAdmin    Boolean       @default(false) @map("is_super_admin")
+  mfaEnabled      Boolean       @default(false) @map("mfa_enabled")
+  mfaSecret       String?       @map("mfa_secret")
+  lastLoginAt     DateTime?     @map("last_login_at")
+  lastLoginIp     String?       @map("last_login_ip")
+  failedAttempts  Int           @default(0) @map("failed_attempts")
+  lockedUntil     DateTime?     @map("locked_until")
+  passwordChangedAt DateTime?   @map("password_changed_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  deletedAt       DateTime?     @map("deleted_at")
+  createdBy       String?       @map("created_by")
+
+  // Relations
+  permissions     AdminUserPermission[]
+  auditLogs       AuditLog[]
+  sessions        AdminSession[]
+  roleAssignment  AdminRoleAssignment?
+
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+  @@index([createdAt])
+  @@map("admin_users")
+}
+
+enum AdminRole {
+  super_admin
+  admin
+  support
+  analyst
+  marketing
+
+  @@map("admin_role")
+}
+
+// ===========================================
+// ADMIN ROLE MODEL (Custom Roles)
+// ===========================================
+
+model AdminRoleDefinition {
+  id              String        @id @default(uuid())
+  name            String        @unique
+  displayName     String        @map("display_name")
+  description     String?
+  color           String?       // For UI display
+  priority        Int           @default(0) // Higher = more important
+  isSystemRole    Boolean       @default(false) @map("is_system_role")
+  isActive        Boolean       @default(true) @map("is_active")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  permissions     RolePermission[]
+  assignments     AdminRoleAssignment[]
+
+  @@index([name])
+  @@index([isActive])
+  @@map("admin_role_definitions")
+}
+
+// ===========================================
+// ADMIN ROLE ASSIGNMENT
+// ===========================================
+
+model AdminRoleAssignment {
+  id              String              @id @default(uuid())
+  adminUserId     String              @unique @map("admin_user_id")
+  roleId          String              @map("role_id")
+  assignedBy      String?             @map("assigned_by")
+  assignedAt      DateTime            @default(now()) @map("assigned_at")
+  expiresAt       DateTime?           @map("expires_at")
+
+  adminUser       AdminUser           @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  role            AdminRoleDefinition @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([roleId])
+  @@map("admin_role_assignments")
+}
+
+// ===========================================
+// PERMISSION MODEL
+// ===========================================
+
+model Permission {
+  id              String        @id @default(uuid())
+  code            String        @unique
+  name            String
+  description     String?
+  category        PermissionCategory
+  resource        String        // users, drivers, rides, payments, etc.
+  action          PermissionAction
+  isActive        Boolean       @default(true) @map("is_active")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  rolePermissions   RolePermission[]
+  userPermissions   AdminUserPermission[]
+
+  @@index([category])
+  @@index([resource])
+  @@index([code])
+  @@map("permissions")
+}
+
+enum PermissionCategory {
+  user_management
+  driver_management
+  ride_management
+  payment_management
+  analytics
+  promotions
+  settings
+  admin_management
+  support
+  system
+
+  @@map("permission_category")
+}
+
+enum PermissionAction {
+  view
+  create
+  edit
+  delete
+  approve
+  reject
+  export
+  manage
+
+  @@map("permission_action")
+}
+
+// ===========================================
+// ROLE PERMISSION (Many-to-Many)
+// ===========================================
+
+model RolePermission {
+  id              String              @id @default(uuid())
+  roleId          String              @map("role_id")
+  permissionId    String              @map("permission_id")
+  grantedAt       DateTime            @default(now()) @map("granted_at")
+  grantedBy       String?             @map("granted_by")
+
+  role            AdminRoleDefinition @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission      Permission          @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ===========================================
+// ADMIN USER PERMISSION (Direct Grants/Overrides)
+// ===========================================
+
+model AdminUserPermission {
+  id              String      @id @default(uuid())
+  adminUserId     String      @map("admin_user_id")
+  permissionId    String      @map("permission_id")
+  granted         Boolean     @default(true) // false = explicitly denied
+  grantedBy       String?     @map("granted_by")
+  grantedAt       DateTime    @default(now()) @map("granted_at")
+  expiresAt       DateTime?   @map("expires_at")
+  reason          String?
+
+  adminUser       AdminUser   @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  permission      Permission  @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([adminUserId, permissionId])
+  @@index([adminUserId])
+  @@index([permissionId])
+  @@map("admin_user_permissions")
+}
+
+// ===========================================
+// ADMIN SESSION MODEL
+// ===========================================
+
+model AdminSession {
+  id              String    @id @default(uuid())
+  adminUserId     String    @map("admin_user_id")
+  tokenHash       String    @unique @map("token_hash")
+  ipAddress       String    @map("ip_address")
+  userAgent       String?   @map("user_agent")
+  deviceInfo      Json?     @map("device_info")
+  isActive        Boolean   @default(true) @map("is_active")
+  lastActiveAt    DateTime  @default(now()) @map("last_active_at")
+  expiresAt       DateTime  @map("expires_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  revokedAt       DateTime? @map("revoked_at")
+  revokedReason   String?   @map("revoked_reason")
+
+  adminUser       AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([isActive])
+  @@map("admin_sessions")
+}
+
+// ===========================================
+// AUDIT LOG MODEL
+// ===========================================
+
+model AuditLog {
+  id              String        @id @default(uuid())
+  adminId         String?       @map("admin_id")
+  adminName       String        @map("admin_name")
+  adminEmail      String?       @map("admin_email")
+  action          String        // CREATE_USER, UPDATE_DRIVER, APPROVE_DRIVER, etc.
+  actionCategory  AuditCategory @map("action_category")
+  resource        String        // user, driver, ride, payment, promotion, etc.
+  resourceId      String?       @map("resource_id")
+  previousState   Json?         @map("previous_state")
+  newState        Json?         @map("new_state")
+  changes         Json?         // Diff of what changed
+  details         Json?         // Additional context
+  ipAddress       String        @map("ip_address")
+  userAgent       String?       @map("user_agent")
+  requestId       String?       @map("request_id") // For tracing
+  sessionId       String?       @map("session_id")
+  severity        AuditSeverity @default(info)
+  status          AuditStatus   @default(success)
+  errorMessage    String?       @map("error_message")
+  duration        Int?          // Action duration in ms
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  adminUser       AdminUser?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId])
+  @@index([action])
+  @@index([actionCategory])
+  @@index([resource])
+  @@index([resourceId])
+  @@index([createdAt])
+  @@index([severity])
+  @@index([status])
+  @@index([resource, resourceId])
+  @@index([adminId, createdAt])
+  @@map("audit_logs")
+}
+
+enum AuditCategory {
+  authentication
+  user_management
+  driver_management
+  ride_management
+  payment_management
+  promotion_management
+  system_settings
+  admin_management
+  support_action
+  data_export
+  security
+
+  @@map("audit_category")
+}
+
+enum AuditSeverity {
+  debug
+  info
+  warning
+  critical
+
+  @@map("audit_severity")
+}
+
+enum AuditStatus {
+  success
+  failure
+  partial
+
+  @@map("audit_status")
+}
+
+// ===========================================
+// SYSTEM SETTING MODEL
+// ===========================================
+
+model SystemSetting {
+  id              String          @id @default(uuid())
+  key             String          @unique
+  value           Json
+  type            SettingType
+  category        SettingCategory
+  displayName     String          @map("display_name")
+  description     String?
+  isPublic        Boolean         @default(false) @map("is_public") // Exposed to clients
+  isEncrypted     Boolean         @default(false) @map("is_encrypted")
+  isReadOnly      Boolean         @default(false) @map("is_read_only")
+  validationRules Json?           @map("validation_rules")
+  defaultValue    Json?           @map("default_value")
+  lastModifiedBy  String?         @map("last_modified_by")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  @@index([key])
+  @@index([category])
+  @@index([isPublic])
+  @@map("system_settings")
+}
+
+enum SettingType {
+  string
+  number
+  boolean
+  json
+  array
+  secret
+
+  @@map("setting_type")
+}
+
+enum SettingCategory {
+  general
+  pricing
+  matching
+  safety
+  notifications
+  payments
+  promotions
+  loyalty
+  support
+  feature_flags
+  integrations
+  security
+
+  @@map("setting_category")
+}
+
+// ===========================================
+// SETTING HISTORY MODEL
+// ===========================================
+
+model SettingHistory {
+  id              String        @id @default(uuid())
+  settingKey      String        @map("setting_key")
+  previousValue   Json?         @map("previous_value")
+  newValue        Json          @map("new_value")
+  changedBy       String        @map("changed_by")
+  changedByName   String?       @map("changed_by_name")
+  reason          String?
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  @@index([settingKey])
+  @@index([changedBy])
+  @@index([createdAt])
+  @@map("setting_history")
+}
+
+// ===========================================
+// ANNOUNCEMENT MODEL (Admin Broadcasts)
+// ===========================================
+
+model Announcement {
+  id              String              @id @default(uuid())
+  title           String
+  content         String
+  type            AnnouncementType
+  priority        AnnouncementPriority @default(normal)
+  targetAudience  TargetAudience      @default(all) @map("target_audience")
+  isActive        Boolean             @default(true) @map("is_active")
+  isPinned        Boolean             @default(false) @map("is_pinned")
+  startsAt        DateTime            @default(now()) @map("starts_at")
+  expiresAt       DateTime?           @map("expires_at")
+  createdBy       String              @map("created_by")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  @@index([isActive, startsAt])
+  @@index([targetAudience])
+  @@index([expiresAt])
+  @@map("announcements")
+}
+
+enum AnnouncementType {
+  info
+  warning
+  maintenance
+  promotion
+  feature
+
+  @@map("announcement_type")
+}
+
+enum AnnouncementPriority {
+  low
+  normal
+  high
+  urgent
+
+  @@map("announcement_priority")
+}
+
+enum TargetAudience {
+  all
+  riders
+  drivers
+  admins
+
+  @@map("target_audience")
+}

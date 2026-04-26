@@ -1,0 +1,1616 @@
+openapi: 3.0.3
+info:
+  title: RideFlow API
+  description: |
+    Complete REST API specification for the RideFlow ride-hailing platform.
+
+    ## Authentication
+    Most endpoints require JWT Bearer token authentication. Include the token in the Authorization header:
+    ```
+    Authorization: Bearer <your_jwt_token>
+    ```
+
+    ## Rate Limiting
+    - General API: 100 requests per minute per user
+    - Auth endpoints: 5 requests per 15 minutes
+    - Admin endpoints: 50 requests per minute
+
+    ## Versioning
+    API version is included in the URL path: `/api/v1/`
+
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.io
+  license:
+    name: Proprietary
+    url: https://rideflow.io/terms
+
+servers:
+  - url: https://api.rideflow.io/v1
+    description: Production server
+  - url: https://staging-api.rideflow.io/v1
+    description: Staging server
+  - url: http://localhost:4000/api/v1
+    description: Local development
+
+tags:
+  - name: Authentication
+    description: User authentication and session management
+  - name: Users
+    description: User profile management
+  - name: Drivers
+    description: Driver management and onboarding
+  - name: Rides
+    description: Ride booking and management
+  - name: Payments
+    description: Payment processing and wallet
+  - name: Notifications
+    description: Push notifications and preferences
+  - name: Admin
+    description: Administrative operations
+
+paths:
+  # ===================
+  # AUTHENTICATION
+  # ===================
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a new user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login with email/phone and password
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/login/phone:
+    post:
+      tags: [Authentication]
+      summary: Request OTP for phone login
+      operationId: requestPhoneOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone:
+                  type: string
+                  pattern: '^\+[1-9]\d{1,14}$'
+                  example: '+1234567890'
+      responses:
+        '200':
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  expiresIn:
+                    type: integer
+                    description: OTP expiry in seconds
+
+  /auth/login/phone/verify:
+    post:
+      tags: [Authentication]
+      summary: Verify phone OTP and login
+      operationId: verifyPhoneOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, otp]
+              properties:
+                phone:
+                  type: string
+                otp:
+                  type: string
+                  minLength: 6
+                  maxLength: 6
+      responses:
+        '200':
+          description: Verification successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+  /auth/oauth/{provider}:
+    post:
+      tags: [Authentication]
+      summary: OAuth login/register
+      operationId: oauthLogin
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, apple, facebook]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: OAuth access token from provider
+      responses:
+        '200':
+          description: OAuth login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Refresh access token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Logout and invalidate session
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully
+
+  /auth/password/reset:
+    post:
+      tags: [Authentication]
+      summary: Request password reset
+      operationId: requestPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Reset email sent
+
+  # ===================
+  # USERS
+  # ===================
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get current user profile
+      operationId: getCurrentUser
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    patch:
+      tags: [Users]
+      summary: Update current user profile
+      operationId: updateCurrentUser
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /users/me/addresses:
+    get:
+      tags: [Users]
+      summary: Get saved addresses
+      operationId: getUserAddresses
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of saved addresses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Address'
+    post:
+      tags: [Users]
+      summary: Add saved address
+      operationId: addUserAddress
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAddressRequest'
+      responses:
+        '201':
+          description: Address created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+
+  /users/me/addresses/{addressId}:
+    delete:
+      tags: [Users]
+      summary: Delete saved address
+      operationId: deleteUserAddress
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AddressId'
+      responses:
+        '204':
+          description: Address deleted
+
+  # ===================
+  # RIDES
+  # ===================
+  /rides:
+    post:
+      tags: [Rides]
+      summary: Request a new ride
+      operationId: createRide
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRideRequest'
+      responses:
+        '201':
+          description: Ride created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      tags: [Rides]
+      summary: Get ride history
+      operationId: getRideHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [completed, cancelled, all]
+            default: all
+      responses:
+        '200':
+          description: Ride history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRides'
+
+  /rides/estimate:
+    post:
+      tags: [Rides]
+      summary: Get fare estimate
+      operationId: getFareEstimate
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareEstimateRequest'
+      responses:
+        '200':
+          description: Fare estimates for all vehicle types
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FareEstimate'
+
+  /rides/{rideId}:
+    get:
+      tags: [Rides]
+      summary: Get ride details
+      operationId: getRideById
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      responses:
+        '200':
+          description: Ride details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /rides/{rideId}/cancel:
+    post:
+      tags: [Rides]
+      summary: Cancel a ride
+      operationId: cancelRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Ride cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+
+  /rides/{rideId}/rate:
+    post:
+      tags: [Rides]
+      summary: Rate a completed ride
+      operationId: rateRide
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+      responses:
+        '200':
+          description: Rating submitted
+
+  /rides/{rideId}/tip:
+    post:
+      tags: [Rides]
+      summary: Add tip to completed ride
+      operationId: addTip
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+      responses:
+        '200':
+          description: Tip added
+
+  # ===================
+  # DRIVERS
+  # ===================
+  /drivers/register:
+    post:
+      tags: [Drivers]
+      summary: Register as a driver
+      operationId: registerDriver
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverRegistrationRequest'
+      responses:
+        '201':
+          description: Driver registration started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/me:
+    get:
+      tags: [Drivers]
+      summary: Get driver profile
+      operationId: getDriverProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Driver profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+    patch:
+      tags: [Drivers]
+      summary: Update driver profile
+      operationId: updateDriverProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDriverRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/me/status:
+    patch:
+      tags: [Drivers]
+      summary: Update driver online status
+      operationId: updateDriverStatus
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [online, offline]
+                location:
+                  $ref: '#/components/schemas/Location'
+      responses:
+        '200':
+          description: Status updated
+
+  /drivers/me/documents:
+    get:
+      tags: [Drivers]
+      summary: Get uploaded documents
+      operationId: getDriverDocuments
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of documents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Document'
+    post:
+      tags: [Drivers]
+      summary: Upload a document
+      operationId: uploadDocument
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [type, file]
+              properties:
+                type:
+                  type: string
+                  enum: [drivers_license, vehicle_registration, insurance, vehicle_inspection, profile_photo]
+                file:
+                  type: string
+                  format: binary
+                documentNumber:
+                  type: string
+                expiryDate:
+                  type: string
+                  format: date
+      responses:
+        '201':
+          description: Document uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+
+  /drivers/me/earnings:
+    get:
+      tags: [Drivers]
+      summary: Get earnings summary
+      operationId: getDriverEarnings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [today, week, month, custom]
+            default: week
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Earnings summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarningsSummary'
+
+  /drivers/me/trips:
+    get:
+      tags: [Drivers]
+      summary: Get driver trip history
+      operationId: getDriverTrips
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Driver trips
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRides'
+
+  # ===================
+  # PAYMENTS
+  # ===================
+  /payments/methods:
+    get:
+      tags: [Payments]
+      summary: Get payment methods
+      operationId: getPaymentMethods
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of payment methods
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PaymentMethod'
+    post:
+      tags: [Payments]
+      summary: Add payment method
+      operationId: addPaymentMethod
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPaymentMethodRequest'
+      responses:
+        '201':
+          description: Payment method added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethod'
+
+  /payments/methods/{methodId}:
+    delete:
+      tags: [Payments]
+      summary: Remove payment method
+      operationId: removePaymentMethod
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: methodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Payment method removed
+
+  /payments/methods/{methodId}/default:
+    post:
+      tags: [Payments]
+      summary: Set default payment method
+      operationId: setDefaultPaymentMethod
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: methodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Default payment method set
+
+  /payments/wallet:
+    get:
+      tags: [Payments]
+      summary: Get wallet balance
+      operationId: getWalletBalance
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Wallet balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+
+  /payments/wallet/topup:
+    post:
+      tags: [Payments]
+      summary: Top up wallet
+      operationId: topUpWallet
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, paymentMethodId]
+              properties:
+                amount:
+                  type: number
+                  minimum: 5
+                  maximum: 500
+                paymentMethodId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Top up successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+
+  /payments/promo/validate:
+    post:
+      tags: [Payments]
+      summary: Validate promo code
+      operationId: validatePromoCode
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                tripAmount:
+                  type: number
+      responses:
+        '200':
+          description: Promo code details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '404':
+          description: Invalid or expired promo code
+
+  # ===================
+  # NOTIFICATIONS
+  # ===================
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Get notifications
+      operationId: getNotifications
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: List of notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotifications'
+
+  /notifications/{notificationId}/read:
+    post:
+      tags: [Notifications]
+      summary: Mark notification as read
+      operationId: markNotificationRead
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notification marked as read
+
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark all notifications as read
+      operationId: markAllNotificationsRead
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+
+  /notifications/devices:
+    post:
+      tags: [Notifications]
+      summary: Register device for push notifications
+      operationId: registerDevice
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '200':
+          description: Device registered
+
+  # ===================
+  # SUPPORT
+  # ===================
+  /support/tickets:
+    post:
+      tags: [Support]
+      summary: Create support ticket
+      operationId: createSupportTicket
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicketRequest'
+      responses:
+        '201':
+          description: Ticket created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+    get:
+      tags: [Support]
+      summary: Get user support tickets
+      operationId: getSupportTickets
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportTicket'
+
+# ===================
+# COMPONENTS
+# ===================
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RideId:
+      name: rideId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AddressId:
+      name: addressId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    # Auth Schemas
+    RegisterRequest:
+      type: object
+      required: [email, password, firstName, lastName]
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          pattern: '^\+[1-9]\d{1,14}$'
+        password:
+          type: string
+          minLength: 8
+        firstName:
+          type: string
+          maxLength: 100
+        lastName:
+          type: string
+          maxLength: 100
+
+    LoginRequest:
+      type: object
+      required: [password]
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        password:
+          type: string
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+
+    TokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+
+    # User Schemas
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        phone:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        profilePhotoUrl:
+          type: string
+        role:
+          type: string
+          enum: [rider, driver, admin]
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        profilePhotoUrl:
+          type: string
+
+    Address:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        name:
+          type: string
+        address:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        isDefault:
+          type: boolean
+
+    CreateAddressRequest:
+      type: object
+      required: [label, address, location]
+      properties:
+        label:
+          type: string
+          enum: [home, work, custom]
+        name:
+          type: string
+        address:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+
+    # Location Schema
+    Location:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        address:
+          type: string
+        placeId:
+          type: string
+
+    # Ride Schemas
+    CreateRideRequest:
+      type: object
+      required: [pickupLocation, dropoffLocation, vehicleType]
+      properties:
+        pickupLocation:
+          $ref: '#/components/schemas/Location'
+        dropoffLocation:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, wav]
+        scheduledAt:
+          type: string
+          format: date-time
+        paymentMethodId:
+          type: string
+          format: uuid
+        stops:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/Location'
+        promoCode:
+          type: string
+        notes:
+          type: string
+          maxLength: 500
+
+    FareEstimateRequest:
+      type: object
+      required: [pickupLocation, dropoffLocation]
+      properties:
+        pickupLocation:
+          $ref: '#/components/schemas/Location'
+        dropoffLocation:
+          $ref: '#/components/schemas/Location'
+        scheduledAt:
+          type: string
+          format: date-time
+
+    FareEstimate:
+      type: object
+      properties:
+        vehicleType:
+          type: string
+        displayName:
+          type: string
+        estimatedFare:
+          type: number
+        surgeMultiplier:
+          type: number
+        estimatedDurationMinutes:
+          type: integer
+        estimatedDistanceKm:
+          type: number
+        currencyCode:
+          type: string
+
+    Ride:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, matching, matched, driver_en_route, arrived, in_progress, completed, cancelled]
+        vehicleType:
+          type: string
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        driver:
+          $ref: '#/components/schemas/DriverInfo'
+        vehicle:
+          $ref: '#/components/schemas/VehicleInfo'
+        fare:
+          $ref: '#/components/schemas/FareDetails'
+        eta:
+          type: integer
+          description: ETA in seconds
+        requestedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        riderRating:
+          type: integer
+        driverRating:
+          type: integer
+
+    DriverInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        photoUrl:
+          type: string
+        rating:
+          type: number
+        totalTrips:
+          type: integer
+        phone:
+          type: string
+          description: Masked phone number
+
+    VehicleInfo:
+      type: object
+      properties:
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        licensePlate:
+          type: string
+        photoUrl:
+          type: string
+
+    FareDetails:
+      type: object
+      properties:
+        baseFare:
+          type: number
+        distanceFare:
+          type: number
+        timeFare:
+          type: number
+        surgeFare:
+          type: number
+        bookingFee:
+          type: number
+        tollFee:
+          type: number
+        tipAmount:
+          type: number
+        discountAmount:
+          type: number
+        totalFare:
+          type: number
+        currency:
+          type: string
+
+    PaginatedRides:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ride'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+
+    RatingRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        feedback:
+          type: string
+          maxLength: 500
+        tags:
+          type: array
+          items:
+            type: string
+
+    # Driver Schemas
+    Driver:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+        licenseNumber:
+          type: string
+        licenseExpiry:
+          type: string
+          format: date
+        licenseVerified:
+          type: boolean
+        backgroundCheckStatus:
+          type: string
+          enum: [pending, in_progress, approved, rejected]
+        rating:
+          type: number
+        totalTrips:
+          type: integer
+        status:
+          type: string
+          enum: [offline, online, on_trip]
+        vehicle:
+          $ref: '#/components/schemas/VehicleInfo'
+        createdAt:
+          type: string
+          format: date-time
+
+    DriverRegistrationRequest:
+      type: object
+      required: [licenseNumber, licenseExpiry, vehicle]
+      properties:
+        licenseNumber:
+          type: string
+        licenseState:
+          type: string
+        licenseExpiry:
+          type: string
+          format: date
+        vehicle:
+          $ref: '#/components/schemas/VehicleRegistration'
+
+    VehicleRegistration:
+      type: object
+      required: [make, model, year, color, licensePlate, vehicleType]
+      properties:
+        make:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        licensePlate:
+          type: string
+        vehicleType:
+          type: string
+          enum: [economy, comfort, premium, xl, wav]
+        capacity:
+          type: integer
+          default: 4
+
+    UpdateDriverRequest:
+      type: object
+      properties:
+        vehicle:
+          $ref: '#/components/schemas/VehicleRegistration'
+
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        documentUrl:
+          type: string
+        documentNumber:
+          type: string
+        expiryDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [pending, verified, rejected, expired]
+        rejectionReason:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+
+    EarningsSummary:
+      type: object
+      properties:
+        totalEarnings:
+          type: number
+        totalTrips:
+          type: integer
+        totalHours:
+          type: number
+        averagePerTrip:
+          type: number
+        averagePerHour:
+          type: number
+        tips:
+          type: number
+        bonuses:
+          type: number
+        period:
+          type: string
+        breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+              earnings:
+                type: number
+              trips:
+                type: integer
+
+    # Payment Schemas
+    PaymentMethod:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [card, wallet, apple_pay, google_pay, paypal]
+        isDefault:
+          type: boolean
+        cardLastFour:
+          type: string
+        cardBrand:
+          type: string
+        cardExpMonth:
+          type: integer
+        cardExpYear:
+          type: integer
+
+    AddPaymentMethodRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [card, apple_pay, google_pay, paypal]
+        stripePaymentMethodId:
+          type: string
+
+    Wallet:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        balance:
+          type: number
+        currency:
+          type: string
+        isActive:
+          type: boolean
+
+    PromoCode:
+      type: object
+      properties:
+        code:
+          type: string
+        description:
+          type: string
+        discountType:
+          type: string
+          enum: [percentage, fixed]
+        discountValue:
+          type: number
+        maxDiscount:
+          type: number
+        validUntil:
+          type: string
+          format: date-time
+
+    # Notification Schemas
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        data:
+          type: object
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PaginatedNotifications:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        unreadCount:
+          type: integer
+
+    DeviceRegistration:
+      type: object
+      required: [deviceId, fcmToken, platform]
+      properties:
+        deviceId:
+          type: string
+        fcmToken:
+          type: string
+        apnsToken:
+          type: string
+        platform:
+          type: string
+          enum: [ios, android, web]
+        appVersion:
+          type: string
+        deviceModel:
+          type: string
+
+    # Support Schemas
+    CreateTicketRequest:
+      type: object
+      required: [category, subject, description]
+      properties:
+        category:
+          type: string
+          enum: [payment, driver, safety, lost_item, general]
+        subject:
+          type: string
+        description:
+          type: string
+        tripId:
+          type: string
+          format: uuid
+
+    SupportTicket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          type: string
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [open, in_progress, waiting_customer, resolved, closed]
+        tripId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    # Error Schema
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+        timestamp:
+          type: string
+          format: date-time

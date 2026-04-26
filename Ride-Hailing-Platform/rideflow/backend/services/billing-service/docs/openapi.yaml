@@ -1,0 +1,736 @@
+openapi: 3.1.0
+info:
+  title: RideFlow Billing Service API
+  version: 1.0.0
+  description: |
+    Manages Stripe-based subscription billing, invoices, usage reporting,
+    billing portal sessions, and webhook event processing for tenant subscriptions.
+
+servers:
+  - url: http://localhost:3011/api/v1
+    description: Local development
+  - url: https://api-staging.rideflow.io/api/v1
+    description: Staging
+  - url: https://api.rideflow.io/api/v1
+    description: Production
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Subscriptions
+    description: Subscription lifecycle management
+  - name: Invoices
+    description: Invoice retrieval
+  - name: Billing Portal
+    description: Stripe billing portal sessions
+  - name: Usage
+    description: Metered usage reporting
+  - name: Webhooks
+    description: Stripe webhook handling
+
+paths:
+  /subscriptions:
+    post:
+      operationId: createSubscription
+      summary: Create a customer and subscription
+      tags: [Subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubscriptionRequest"
+            example:
+              tenantId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+              email: billing@acme.com
+              name: Acme Rides
+              plan: GROWTH
+              interval: monthly
+              paymentMethodId: pm_1234567890
+      responses:
+        "201":
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /subscriptions/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      operationId: getSubscription
+      summary: Get subscription for a tenant
+      tags: [Subscriptions]
+      responses:
+        "200":
+          description: Subscription details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /subscriptions/{tenantId}/upgrade:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: upgradeSubscription
+      summary: Upgrade a subscription plan
+      tags: [Subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpgradeSubscriptionRequest"
+            example:
+              newPlan: ENTERPRISE
+              interval: annual
+      responses:
+        "200":
+          description: Subscription upgraded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                success: true
+                data:
+                  message: Subscription upgraded
+                error: null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /subscriptions/{tenantId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: cancelSubscription
+      summary: Cancel a subscription
+      tags: [Subscriptions]
+      parameters:
+        - name: immediate
+          in: query
+          description: Cancel immediately instead of at period end
+          schema:
+            type: boolean
+            default: false
+            example: false
+      responses:
+        "200":
+          description: Subscription cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                success: true
+                data:
+                  message: Subscription cancelled
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /subscriptions/{tenantId}/resume:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: resumeSubscription
+      summary: Resume a cancelled subscription
+      tags: [Subscriptions]
+      responses:
+        "200":
+          description: Subscription resumed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                success: true
+                data:
+                  message: Subscription resumed
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /invoices/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      operationId: listInvoices
+      summary: List invoices for a tenant
+      tags: [Invoices]
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+            example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+            example: 20
+      responses:
+        "200":
+          description: Paginated list of invoices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /billing-portal/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: createBillingPortalSession
+      summary: Create a Stripe billing portal session
+      tags: [Billing Portal]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                returnUrl:
+                  type: string
+                  format: uri
+                  description: URL to redirect after portal session
+                  example: https://app.rideflow.io/dashboard
+      responses:
+        "200":
+          description: Billing portal URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        format: uri
+                        example: https://billing.stripe.com/session/sess_abc123
+                  error:
+                    nullable: true
+                    example: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /usage/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: reportUsage
+      summary: Report metered usage for a tenant
+      tags: [Usage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportUsageRequest"
+            example:
+              metric: api_calls
+              quantity: 1500
+      responses:
+        "200":
+          description: Usage recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                success: true
+                data:
+                  message: Usage recorded
+                error: null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /webhooks/stripe:
+    post:
+      operationId: handleStripeWebhook
+      summary: Handle Stripe webhook events
+      description: |
+        Receives and processes Stripe webhook events. Requires raw request body
+        and the `Stripe-Signature` header for verification.
+      tags: [Webhooks]
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Stripe webhook signature for event verification
+          example: "t=1234567890,v1=abc123..."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Raw Stripe event payload
+      responses:
+        "200":
+          description: Webhook received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+                    example: true
+        "400":
+          description: Invalid webhook signature
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Webhook signature verification failed
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Tenant API key
+
+  parameters:
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+
+  schemas:
+    CreateSubscriptionRequest:
+      type: object
+      required: [tenantId, email, name, plan, interval]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        email:
+          type: string
+          format: email
+          example: billing@acme.com
+        name:
+          type: string
+          minLength: 1
+          example: Acme Rides
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+          example: GROWTH
+        interval:
+          type: string
+          enum: [monthly, annual]
+          example: monthly
+        paymentMethodId:
+          type: string
+          description: Stripe payment method ID
+          example: pm_1234567890
+
+    UpgradeSubscriptionRequest:
+      type: object
+      required: [newPlan, interval]
+      properties:
+        newPlan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+          example: ENTERPRISE
+        interval:
+          type: string
+          enum: [monthly, annual]
+          example: annual
+
+    ReportUsageRequest:
+      type: object
+      required: [metric, quantity]
+      properties:
+        metric:
+          type: string
+          description: Usage metric identifier
+          example: api_calls
+        quantity:
+          type: number
+          description: Quantity to record
+          example: 1500
+
+    Subscription:
+      type: object
+      properties:
+        id:
+          type: string
+          example: sub_1234567890
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        stripeCustomerId:
+          type: string
+          example: cus_abc123
+        stripeSubscriptionId:
+          type: string
+          example: sub_1234567890
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+          example: GROWTH
+        interval:
+          type: string
+          enum: [monthly, annual]
+          example: monthly
+        status:
+          type: string
+          enum: [active, past_due, canceled, trialing, incomplete]
+          example: active
+        currentPeriodStart:
+          type: string
+          format: date-time
+          example: "2026-04-01T00:00:00Z"
+        currentPeriodEnd:
+          type: string
+          format: date-time
+          example: "2026-05-01T00:00:00Z"
+        cancelAtPeriodEnd:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-03-15T10:00:00Z"
+
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+          example: inv_abc123
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        amountDue:
+          type: integer
+          description: Amount in cents
+          example: 9900
+        amountPaid:
+          type: integer
+          description: Amount paid in cents
+          example: 9900
+        currency:
+          type: string
+          example: usd
+        status:
+          type: string
+          enum: [draft, open, paid, uncollectible, void]
+          example: paid
+        invoiceUrl:
+          type: string
+          format: uri
+          example: https://invoice.stripe.com/i/inv_abc123
+        periodStart:
+          type: string
+          format: date-time
+          example: "2026-03-01T00:00:00Z"
+        periodEnd:
+          type: string
+          format: date-time
+          example: "2026-04-01T00:00:00Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-04-01T00:00:00Z"
+
+    PaginationMeta:
+      type: object
+      properties:
+        total:
+          type: integer
+          example: 12
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          example: Invalid input
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: plan
+              message:
+                type: string
+                example: Invalid enum value
+
+    SubscriptionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/Subscription"
+        error:
+          nullable: true
+          example: null
+
+    InvoiceListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invoice"
+        error:
+          nullable: true
+          example: null
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+              example: Operation completed
+        error:
+          nullable: true
+          example: null
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          nullable: true
+          example: null
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: VALIDATION_FAILED
+              message: Invalid input
+              details:
+                - field: plan
+                  message: Invalid enum value
+
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: SUBSCRIPTION_NOT_FOUND
+              message: No subscription found
+
+    Conflict:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: CONFLICT
+              message: Subscription already exists for this tenant
+
+    UnprocessableEntity:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: DOWNGRADE_NOT_ALLOWED
+              message: Cannot downgrade during active billing period
+
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: RATE_LIMITED
+              message: Too many requests
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred

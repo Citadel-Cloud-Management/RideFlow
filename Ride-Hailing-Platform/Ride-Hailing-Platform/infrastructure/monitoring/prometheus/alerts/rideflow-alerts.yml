@@ -1,0 +1,356 @@
+# ===========================================
+# RideFlow Alert Rules
+# ===========================================
+groups:
+  - name: rideflow-services
+    rules:
+      # High error rate
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="rideflow-services",status=~"5.."}[5m])) by (service)
+            /
+            sum(rate(http_requests_total{job="rideflow-services"}[5m])) by (service)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate on {{ $labels.service }}"
+          description: "{{ $labels.service }} has an error rate of {{ $value | humanizePercentage }}"
+
+      # High latency
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="rideflow-services"}[5m])) by (le, service)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High latency on {{ $labels.service }}"
+          description: "P95 latency is {{ $value | humanizeDuration }} on {{ $labels.service }}"
+
+      # Service down
+      - alert: ServiceDown
+        expr: up{job="rideflow-services"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.service }} is down"
+          description: "{{ $labels.service }} has been unavailable for more than 1 minute"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: |
+          container_memory_usage_bytes{namespace="rideflow"} / container_spec_memory_limit_bytes{namespace="rideflow"} > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage in {{ $labels.pod }}"
+          description: "Memory usage is at {{ $value | humanizePercentage }} in {{ $labels.pod }}"
+
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: |
+          rate(container_cpu_usage_seconds_total{namespace="rideflow"}[5m]) / container_spec_cpu_quota{namespace="rideflow"} * 100000 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage in {{ $labels.pod }}"
+          description: "CPU usage is at {{ $value }}% in {{ $labels.pod }}"
+
+      # Pod restart
+      - alert: PodRestarting
+        expr: increase(kube_pod_container_status_restarts_total{namespace="rideflow"}[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.pod }} is restarting frequently"
+          description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in the last hour"
+
+  - name: rideflow-business
+    rules:
+      # No rides created
+      - alert: NoRidesCreated
+        expr: |
+          sum(rate(rides_created_total[15m])) == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No rides created in the last 15 minutes"
+          description: "There have been no new ride requests in the last 15 minutes"
+
+      # High ride cancellation rate
+      - alert: HighRideCancellationRate
+        expr: |
+          sum(rate(rides_cancelled_total[30m])) / sum(rate(rides_created_total[30m])) > 0.2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High ride cancellation rate"
+          description: "Ride cancellation rate is at {{ $value | humanizePercentage }}"
+
+      # Driver matching taking too long
+      - alert: SlowDriverMatching
+        expr: |
+          histogram_quantile(0.95, sum(rate(driver_matching_duration_seconds_bucket[5m])) by (le)) > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Driver matching is slow"
+          description: "P95 driver matching time is {{ $value | humanizeDuration }}"
+
+      # Payment failures
+      - alert: HighPaymentFailureRate
+        expr: |
+          sum(rate(payment_failures_total[15m])) / sum(rate(payment_attempts_total[15m])) > 0.1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High payment failure rate"
+          description: "Payment failure rate is at {{ $value | humanizePercentage }}"
+
+  - name: rideflow-infrastructure
+    rules:
+      # Database connection pool exhausted
+      - alert: DatabasePoolExhausted
+        expr: |
+          pg_stat_activity_count{state="active"} / pg_settings_max_connections > 0.9
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "PostgreSQL connection usage is at {{ $value | humanizePercentage }}"
+
+      # Redis memory high
+      - alert: RedisMemoryHigh
+        expr: |
+          redis_memory_used_bytes / redis_memory_max_bytes > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage is high"
+          description: "Redis memory usage is at {{ $value | humanizePercentage }}"
+
+      # Kafka consumer lag
+      - alert: KafkaConsumerLag
+        expr: |
+          kafka_consumer_group_lag > 10000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka consumer lag is high"
+          description: "Consumer group {{ $labels.group }} has a lag of {{ $value }}"
+
+      # WebSocket connections dropping
+      - alert: WebSocketConnectionsDropping
+        expr: |
+          rate(websocket_connections_total[5m]) < -100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "WebSocket connections are dropping"
+          description: "WebSocket connections are decreasing at {{ $value | humanize }}/s"
+
+  - name: rideflow-slo
+    rules:
+      # Availability SLO (99.9%)
+      - alert: AvailabilitySLOBreach
+        expr: |
+          (1 - (sum(rate(http_requests_total{status!~"5.."}[1h])) / sum(rate(http_requests_total[1h])))) > 0.001
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Availability SLO breach"
+          description: "Service availability has dropped below 99.9%"
+
+      # Latency SLO (p99 < 500ms)
+      - alert: LatencySLOBreach
+        expr: |
+          histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[1h])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "Latency SLO breach"
+          description: "P99 latency is above 500ms"
+
+  # ===========================================
+  # Security Alert Rules
+  # Added: 2025-01-04
+  # ===========================================
+  - name: rideflow-security
+    rules:
+      # Authentication Security
+      - alert: HighAuthenticationFailures
+        expr: |
+          sum(rate(auth_login_failures_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "High authentication failure rate"
+          description: "Authentication failures: {{ $value | printf \"%.1f\" }}/s over 5 minutes"
+
+      - alert: PotentialBruteForceAttack
+        expr: |
+          sum(rate(auth_login_failures_total[5m])) by (source_ip) > 5
+        for: 2m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Potential brute force attack from {{ $labels.source_ip }}"
+          description: "IP {{ $labels.source_ip }} has {{ $value | printf \"%.1f\" }} failed logins/s"
+
+      - alert: SuspiciousAuthorizationPattern
+        expr: |
+          sum(rate(http_requests_total{status="401"}[5m])) / sum(rate(http_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "High rate of unauthorized requests (401s)"
+          description: "{{ $value | printf \"%.1f\" }}% of requests returning 401"
+
+      - alert: TokenRefreshAnomaly
+        expr: |
+          sum(rate(auth_token_refresh_total[5m])) by (user_id) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Unusual token refresh pattern for user {{ $labels.user_id }}"
+          description: "User {{ $labels.user_id }} refreshing tokens {{ $value | printf \"%.1f\" }} times/min"
+
+      # API Security
+      - alert: RateLimitTriggered
+        expr: |
+          sum(rate(rate_limit_exceeded_total[5m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Rate limiting triggered frequently"
+          description: "{{ $value | printf \"%.0f\" }} rate limit triggers per second"
+
+      - alert: SuspiciousAPIActivity
+        expr: |
+          sum(rate(http_requests_total{status=~"4.."}[5m])) by (path) / sum(rate(http_requests_total[5m])) by (path) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "High error rate on {{ $labels.path }}"
+          description: "Path {{ $labels.path }} has {{ $value | printf \"%.1f\" }}% error rate"
+
+      - alert: UnusualAdminActivity
+        expr: |
+          sum(rate(admin_actions_total[1h])) by (admin_id) > 100
+        for: 15m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Unusual admin activity by {{ $labels.admin_id }}"
+          description: "Admin {{ $labels.admin_id }} performed {{ $value | printf \"%.0f\" }} actions in 1 hour"
+
+      # Data Security
+      - alert: SensitiveDataAccess
+        expr: |
+          sum(rate(pii_access_total[5m])) by (service, user_id) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "High PII access rate by {{ $labels.user_id }}"
+          description: "{{ $labels.service }}: {{ $labels.user_id }} accessed PII {{ $value | printf \"%.0f\" }} times/min"
+
+      - alert: BulkDataExport
+        expr: |
+          sum(rate(data_export_bytes_total[5m])) > 100000000
+        for: 5m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Large data export detected"
+          description: "{{ $value | humanizeBytes }}/s data being exported"
+
+      # Payment Security
+      - alert: PaymentFraudIndicator
+        expr: |
+          sum(rate(payment_failures_total{reason="fraud_detected"}[5m])) > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Potential payment fraud detected"
+          description: "{{ $value | printf \"%.0f\" }} fraud-flagged payments per second"
+
+      - alert: UnusualRefundActivity
+        expr: |
+          sum(rate(refunds_total[1h])) / sum(rate(payments_total[1h])) > 0.1
+        for: 30m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Unusual refund rate detected"
+          description: "Refund rate at {{ $value | printf \"%.1f\" }}% of payments"
+
+      # Infrastructure Security
+      - alert: WAFBlockRate
+        expr: |
+          sum(rate(waf_blocked_requests_total[5m])) > 100
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "High WAF block rate"
+          description: "WAF blocking {{ $value | printf \"%.0f\" }} requests/s"
+
+      - alert: SSLCertificateExpiringSoon
+        expr: |
+          (ssl_certificate_expiry_timestamp_seconds - time()) / 86400 < 30
+        for: 1h
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "SSL certificate expires in {{ $value | printf \"%.0f\" }} days"
+          description: "Certificate for {{ $labels.domain }} expires soon"
+
+      - alert: SSLCertificateExpiryCritical
+        expr: |
+          (ssl_certificate_expiry_timestamp_seconds - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "SSL certificate expires in {{ $value | printf \"%.0f\" }} days"
+          description: "URGENT: Certificate for {{ $labels.domain }} expires in less than a week"

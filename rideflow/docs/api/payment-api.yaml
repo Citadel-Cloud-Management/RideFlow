@@ -1,0 +1,1928 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Payment Service API
+  description: |
+    Payment processing service for the RideFlow ride-hailing platform.
+
+    This service handles:
+    - Payment methods management (cards, wallets, bank accounts)
+    - Payment processing with multiple providers (Stripe, PayPal, Flutterwave, Paystack)
+    - Wallet and coin management
+    - Subscriptions and plans
+    - In-app purchases (IAP) validation
+    - Transaction history
+    - Webhooks for payment events
+  version: 1.0.0
+  contact:
+    name: RideFlow API Support
+    email: api-support@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3004/api/v1
+    description: Local development server
+
+tags:
+  - name: Payment Methods
+    description: Payment method management
+  - name: Payments
+    description: Payment processing
+  - name: Wallet
+    description: Wallet operations
+  - name: Subscriptions
+    description: Subscription and plan management
+  - name: Transactions
+    description: Transaction history
+  - name: Stripe
+    description: Stripe-specific endpoints
+  - name: PayPal
+    description: PayPal-specific endpoints
+  - name: Flutterwave
+    description: Flutterwave-specific endpoints
+  - name: Paystack
+    description: Paystack-specific endpoints
+  - name: IAP
+    description: In-app purchase validation
+  - name: Webhooks
+    description: Payment provider webhooks
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns the health status of the payment service
+      operationId: healthCheck
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /payments/providers:
+    get:
+      tags:
+        - Payments
+      summary: Get enabled payment providers
+      description: Returns list of enabled payment providers
+      operationId: getProviders
+      responses:
+        '200':
+          description: List of enabled providers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProvidersResponse'
+              example:
+                success: true
+                data:
+                  - name: "stripe"
+                    displayName: "Stripe"
+                    enabled: true
+                    supportedMethods: ["card", "bank_account"]
+                    supportedCurrencies: ["USD", "EUR", "GBP"]
+                  - name: "paypal"
+                    displayName: "PayPal"
+                    enabled: true
+                    supportedMethods: ["paypal"]
+                    supportedCurrencies: ["USD", "EUR", "GBP"]
+
+  /payments/users/{userId}/payment-methods:
+    get:
+      tags:
+        - Payment Methods
+      summary: Get payment methods
+      description: Returns all payment methods for a user
+      operationId: getPaymentMethods
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: List of payment methods
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethodsResponse'
+              example:
+                success: true
+                data:
+                  - id: "pm-123"
+                    provider: "stripe"
+                    type: "card"
+                    isDefault: true
+                    details:
+                      brand: "visa"
+                      last4: "4242"
+                      expiryMonth: 12
+                      expiryYear: 2025
+                    createdAt: "2024-01-15T10:30:00Z"
+                  - id: "pm-456"
+                    provider: "paypal"
+                    type: "paypal"
+                    isDefault: false
+                    details:
+                      email: "john@example.com"
+                    createdAt: "2024-01-10T08:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Payment Methods
+      summary: Add payment method
+      description: Adds a new payment method for a user
+      operationId: addPaymentMethod
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPaymentMethodRequest'
+            example:
+              provider: "stripe"
+              type: "card"
+              token: "tok_visa"
+              billingDetails:
+                name: "John Doe"
+                email: "john@example.com"
+              setAsDefault: true
+      responses:
+        '201':
+          description: Payment method added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethodResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/users/{userId}/payment-methods/{methodId}:
+    delete:
+      tags:
+        - Payment Methods
+      summary: Delete payment method
+      description: Removes a payment method
+      operationId: deletePaymentMethod
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/MethodIdParam'
+      responses:
+        '200':
+          description: Payment method deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/users/{userId}/payment-methods/{methodId}/default:
+    patch:
+      tags:
+        - Payment Methods
+      summary: Set default payment method
+      description: Sets a payment method as the default
+      operationId: setDefaultPaymentMethod
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/MethodIdParam'
+      responses:
+        '200':
+          description: Default payment method updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/checkout-session:
+    post:
+      tags:
+        - Payments
+      summary: Create checkout session
+      description: Creates a hosted checkout session
+      operationId: createCheckoutSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCheckoutSessionRequest'
+            example:
+              provider: "stripe"
+              amount: 25.00
+              currency: "USD"
+              description: "Wallet top-up"
+              successUrl: "https://app.rideflow.com/payment/success"
+              cancelUrl: "https://app.rideflow.com/payment/cancel"
+      responses:
+        '200':
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSessionResponse'
+              example:
+                success: true
+                data:
+                  sessionId: "cs_test_123"
+                  url: "https://checkout.stripe.com/c/pay/cs_test_123"
+                  expiresAt: "2024-01-15T11:30:00Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/payment-intents:
+    post:
+      tags:
+        - Payments
+      summary: Create payment intent
+      description: Creates a payment intent for processing
+      operationId: createPaymentIntent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentIntentRequest'
+            example:
+              provider: "stripe"
+              amount: 14.50
+              currency: "USD"
+              paymentMethodId: "pm-123"
+              description: "Ride payment"
+              captureMethod: "automatic"
+              metadata:
+                rideId: "ride-550e8400"
+      responses:
+        '200':
+          description: Payment intent created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntentResponse'
+              example:
+                success: true
+                data:
+                  id: "pi_123"
+                  clientSecret: "pi_123_secret_456"
+                  status: "requires_confirmation"
+                  amount: 14.50
+                  currency: "USD"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/transactions/{transactionId}/capture:
+    post:
+      tags:
+        - Payments
+      summary: Capture payment
+      description: Captures a previously authorized payment
+      operationId: capturePayment
+      parameters:
+        - $ref: '#/components/parameters/TransactionIdParam'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: number
+                  description: Amount to capture (optional, captures full amount if not specified)
+      responses:
+        '200':
+          description: Payment captured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/transactions/{transactionId}/refund:
+    post:
+      tags:
+        - Payments
+      summary: Refund payment
+      description: Refunds a captured payment
+      operationId: refundPayment
+      parameters:
+        - $ref: '#/components/parameters/TransactionIdParam'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+            example:
+              amount: 14.50
+              reason: "Customer request"
+      responses:
+        '200':
+          description: Refund processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/wallet/{userId}:
+    get:
+      tags:
+        - Wallet
+      summary: Get wallet balance
+      description: Returns the wallet balance for a user
+      operationId: getWalletBalance
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Wallet balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+              example:
+                success: true
+                data:
+                  balance: 125.50
+                  currency: "USD"
+                  pendingBalance: 0
+                  lastUpdated: "2024-01-15T10:30:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/wallet/topup:
+    post:
+      tags:
+        - Wallet
+      summary: Top up wallet
+      description: Adds funds to user's wallet
+      operationId: topUpWallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletTopUpRequest'
+            example:
+              provider: "stripe"
+              amount: 50.00
+              currency: "USD"
+              paymentMethodId: "pm-123"
+      responses:
+        '200':
+          description: Top-up initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTopUpResponse'
+              example:
+                success: true
+                data:
+                  transactionId: "txn-123"
+                  amount: 50.00
+                  newBalance: 175.50
+                  status: "completed"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/coins/packages:
+    get:
+      tags:
+        - Wallet
+      summary: Get coin packages
+      description: Returns available coin packages for purchase
+      operationId: getCoinPackages
+      responses:
+        '200':
+          description: Coin packages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoinPackagesResponse'
+              example:
+                success: true
+                data:
+                  - id: "coins-100"
+                    name: "100 Coins"
+                    coins: 100
+                    price: 0.99
+                    currency: "USD"
+                    bonus: 0
+                  - id: "coins-500"
+                    name: "500 Coins"
+                    coins: 500
+                    price: 4.49
+                    currency: "USD"
+                    bonus: 50
+                  - id: "coins-1000"
+                    name: "1000 Coins"
+                    coins: 1000
+                    price: 7.99
+                    currency: "USD"
+                    bonus: 150
+
+  /payments/plans:
+    get:
+      tags:
+        - Subscriptions
+      summary: Get subscription plans
+      description: Returns available subscription plans
+      operationId: getPlans
+      parameters:
+        - name: userType
+          in: query
+          description: Filter by user type
+          schema:
+            type: string
+            enum: [rider, driver]
+      responses:
+        '200':
+          description: Subscription plans
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlansResponse'
+              example:
+                success: true
+                data:
+                  - id: "plan-premium-rider"
+                    name: "RideFlow Premium"
+                    description: "Priority pickups, no surge pricing"
+                    userType: "rider"
+                    price: 9.99
+                    currency: "USD"
+                    interval: "month"
+                    features:
+                      - "Priority driver matching"
+                      - "No surge pricing"
+                      - "Free cancellations"
+                      - "Premium support"
+                  - id: "plan-driver-pro"
+                    name: "Driver Pro"
+                    description: "Lower commission, priority requests"
+                    userType: "driver"
+                    price: 19.99
+                    currency: "USD"
+                    interval: "month"
+                    features:
+                      - "Lower commission rate (15%)"
+                      - "Priority ride requests"
+                      - "Vehicle maintenance discounts"
+
+  /payments/subscriptions/checkout:
+    post:
+      tags:
+        - Subscriptions
+      summary: Create subscription checkout
+      description: Creates a checkout session for subscription
+      operationId: createSubscriptionCheckout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionCheckoutRequest'
+            example:
+              provider: "stripe"
+              planId: "plan-premium-rider"
+              successUrl: "https://app.rideflow.com/subscription/success"
+              cancelUrl: "https://app.rideflow.com/subscription/cancel"
+              trialDays: 7
+      responses:
+        '200':
+          description: Subscription checkout created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/subscriptions/{userId}:
+    get:
+      tags:
+        - Subscriptions
+      summary: Get active subscription
+      description: Returns user's active subscription
+      operationId: getActiveSubscription
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Active subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+              example:
+                success: true
+                data:
+                  id: "sub-123"
+                  planId: "plan-premium-rider"
+                  planName: "RideFlow Premium"
+                  status: "active"
+                  currentPeriodStart: "2024-01-01T00:00:00Z"
+                  currentPeriodEnd: "2024-02-01T00:00:00Z"
+                  cancelAtPeriodEnd: false
+                  createdAt: "2024-01-01T00:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No active subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /payments/subscriptions/{userId}/cancel:
+    post:
+      tags:
+        - Subscriptions
+      summary: Cancel subscription
+      description: Cancels user's subscription
+      operationId: cancelSubscription
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                immediately:
+                  type: boolean
+                  default: false
+                  description: Cancel immediately or at end of period
+      responses:
+        '200':
+          description: Subscription cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/iap/validate:
+    post:
+      tags:
+        - IAP
+      summary: Validate IAP purchase
+      description: Validates an in-app purchase from iOS or Android
+      operationId: validateIAPPurchase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IAPValidateRequest'
+            example:
+              receipt: "MIIbngYJKoZIhvc..."
+              productId: "coins_100"
+              platform: "ios"
+              isSubscription: false
+      responses:
+        '200':
+          description: IAP validated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IAPValidateResponse'
+              example:
+                success: true
+                data:
+                  valid: true
+                  productId: "coins_100"
+                  transactionId: "1000000123456789"
+                  purchaseDate: "2024-01-15T10:30:00Z"
+                  isTrialPeriod: false
+        '400':
+          description: Invalid receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/users/{userId}/transactions:
+    get:
+      tags:
+        - Transactions
+      summary: Get transaction history
+      description: Returns user's transaction history
+      operationId: getTransactionHistory
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - name: type
+          in: query
+          description: Filter by transaction type
+          schema:
+            type: string
+            enum: [payment, refund, wallet_topup, subscription, payout]
+        - name: status
+          in: query
+          description: Filter by status
+          schema:
+            type: string
+            enum: [pending, authorized, captured, failed, refunded, cancelled]
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/OffsetParam'
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Transaction history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionHistoryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/stripe/setup-intent:
+    post:
+      tags:
+        - Stripe
+      summary: Create Stripe setup intent
+      description: Creates a Stripe SetupIntent for saving payment methods
+      operationId: createStripeSetupIntent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - customerId
+              properties:
+                customerId:
+                  type: string
+                  description: Stripe customer ID
+      responses:
+        '200':
+          description: Setup intent created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupIntentResponse'
+              example:
+                success: true
+                data:
+                  setupIntentId: "seti_123"
+                  clientSecret: "seti_123_secret_456"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/stripe/billing-portal:
+    post:
+      tags:
+        - Stripe
+      summary: Create Stripe billing portal session
+      description: Creates a Stripe billing portal session for managing subscriptions
+      operationId: createStripeBillingPortal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - customerId
+                - returnUrl
+              properties:
+                customerId:
+                  type: string
+                returnUrl:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Billing portal session created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paypal/create-order:
+    post:
+      tags:
+        - PayPal
+      summary: Create PayPal order
+      description: Creates a PayPal order for payment
+      operationId: createPayPalOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayPalCreateOrderRequest'
+      responses:
+        '200':
+          description: PayPal order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayPalOrderResponse'
+              example:
+                success: true
+                data:
+                  orderId: "ORDER-123"
+                  approvalUrl: "https://www.paypal.com/checkoutnow?token=ORDER-123"
+                  status: "CREATED"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paypal/capture/{orderId}:
+    post:
+      tags:
+        - PayPal
+      summary: Capture PayPal order
+      description: Captures an approved PayPal order
+      operationId: capturePayPalOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order captured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paypal/client-token:
+    get:
+      tags:
+        - PayPal
+      summary: Get PayPal client token
+      description: Returns a PayPal client token for SDK initialization
+      operationId: getPayPalClientToken
+      responses:
+        '200':
+          description: Client token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      clientToken:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/flutterwave/init:
+    post:
+      tags:
+        - Flutterwave
+      summary: Initialize Flutterwave payment
+      description: Initializes a Flutterwave payment
+      operationId: initFlutterwavePayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlutterwaveInitRequest'
+      responses:
+        '200':
+          description: Payment initialized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlutterwaveInitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/flutterwave/verify/{reference}:
+    get:
+      tags:
+        - Flutterwave
+      summary: Verify Flutterwave payment
+      description: Verifies a Flutterwave payment by reference
+      operationId: verifyFlutterwavePayment
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payment verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/flutterwave/banks/{country}:
+    get:
+      tags:
+        - Flutterwave
+      summary: Get banks by country
+      description: Returns list of banks for a country
+      operationId: getFlutterwaveBanks
+      parameters:
+        - name: country
+          in: path
+          required: true
+          description: Country code (e.g., NG, GH, KE)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of banks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanksResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paystack/init:
+    post:
+      tags:
+        - Paystack
+      summary: Initialize Paystack payment
+      description: Initializes a Paystack payment
+      operationId: initPaystackPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaystackInitRequest'
+      responses:
+        '200':
+          description: Payment initialized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaystackInitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paystack/verify/{reference}:
+    get:
+      tags:
+        - Paystack
+      summary: Verify Paystack payment
+      description: Verifies a Paystack payment by reference
+      operationId: verifyPaystackPayment
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payment verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/paystack/banks:
+    get:
+      tags:
+        - Paystack
+      summary: Get Nigerian banks
+      description: Returns list of Nigerian banks
+      operationId: getPaystackBanks
+      parameters:
+        - name: currency
+          in: query
+          schema:
+            type: string
+            default: NGN
+      responses:
+        '200':
+          description: List of banks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanksResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/paystack/resolve-account:
+    post:
+      tags:
+        - Paystack
+      summary: Resolve bank account
+      description: Verifies bank account number and returns account name
+      operationId: resolvePaystackAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - accountNumber
+                - bankCode
+              properties:
+                accountNumber:
+                  type: string
+                bankCode:
+                  type: string
+      responses:
+        '200':
+          description: Account resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      accountNumber:
+                        type: string
+                      accountName:
+                        type: string
+                      bankId:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /webhooks/stripe:
+    post:
+      tags:
+        - Webhooks
+      summary: Stripe webhook
+      description: Handles Stripe webhook events
+      operationId: stripeWebhook
+      security: []
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+        '400':
+          description: Invalid signature or payload
+
+  /webhooks/paypal:
+    post:
+      tags:
+        - Webhooks
+      summary: PayPal webhook
+      description: Handles PayPal webhook events
+      operationId: paypalWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+        '400':
+          description: Invalid payload
+
+  /webhooks/flutterwave:
+    post:
+      tags:
+        - Webhooks
+      summary: Flutterwave webhook
+      description: Handles Flutterwave webhook events
+      operationId: flutterwaveWebhook
+      security: []
+      parameters:
+        - name: verif-hash
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+        '400':
+          description: Invalid signature
+
+  /webhooks/paystack:
+    post:
+      tags:
+        - Webhooks
+      summary: Paystack webhook
+      description: Handles Paystack webhook events
+      operationId: paystackWebhook
+      security: []
+      parameters:
+        - name: x-paystack-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+        '400':
+          description: Invalid signature
+
+  /webhooks/apple:
+    post:
+      tags:
+        - Webhooks
+      summary: Apple App Store webhook
+      description: Handles Apple App Store Server Notifications V2
+      operationId: appleWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signedPayload:
+                  type: string
+      responses:
+        '200':
+          description: Webhook processed
+        '400':
+          description: Invalid payload
+
+  /webhooks/google:
+    post:
+      tags:
+        - Webhooks
+      summary: Google Play webhook
+      description: Handles Google Play Real-time Developer Notifications
+      operationId: googleWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: object
+                  properties:
+                    data:
+                      type: string
+                    messageId:
+                      type: string
+      responses:
+        '200':
+          description: Webhook processed
+        '400':
+          description: Invalid payload
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    UserIdParam:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+    MethodIdParam:
+      name: methodId
+      in: path
+      required: true
+      schema:
+        type: string
+
+    TransactionIdParam:
+      name: transactionId
+      in: path
+      required: true
+      schema:
+        type: string
+
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    OffsetParam:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+  schemas:
+    PaymentProvider:
+      type: string
+      enum: [stripe, paypal, flutterwave, paystack, apple_iap, google_play]
+
+    PaymentMethodType:
+      type: string
+      enum: [card, bank_account, paypal, wallet, mobile_money]
+
+    Currency:
+      type: string
+      enum: [USD, EUR, GBP, NGN, GHS, KES, ZAR]
+
+    TransactionStatus:
+      type: string
+      enum: [pending, authorized, captured, failed, refunded, cancelled]
+
+    SubscriptionStatus:
+      type: string
+      enum: [active, past_due, cancelled, unpaid, trialing, paused, expired]
+
+    PaymentMethod:
+      type: object
+      properties:
+        id:
+          type: string
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        type:
+          $ref: '#/components/schemas/PaymentMethodType'
+        isDefault:
+          type: boolean
+        details:
+          type: object
+          description: Provider-specific details
+        createdAt:
+          type: string
+          format: date-time
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        type:
+          type: string
+        amount:
+          type: number
+        currency:
+          $ref: '#/components/schemas/Currency'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        description:
+          type: string
+        metadata:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+
+    Subscription:
+      type: object
+      properties:
+        id:
+          type: string
+        planId:
+          type: string
+        planName:
+          type: string
+        status:
+          $ref: '#/components/schemas/SubscriptionStatus'
+        currentPeriodStart:
+          type: string
+          format: date-time
+        currentPeriodEnd:
+          type: string
+          format: date-time
+        cancelAtPeriodEnd:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    Plan:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        userType:
+          type: string
+        price:
+          type: number
+        currency:
+          $ref: '#/components/schemas/Currency'
+        interval:
+          type: string
+          enum: [day, week, month, year]
+        features:
+          type: array
+          items:
+            type: string
+
+    Bank:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        country:
+          type: string
+
+    AddPaymentMethodRequest:
+      type: object
+      required:
+        - provider
+        - type
+        - token
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        type:
+          $ref: '#/components/schemas/PaymentMethodType'
+        token:
+          type: string
+        billingDetails:
+          type: object
+          properties:
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+            address:
+              type: object
+        setAsDefault:
+          type: boolean
+
+    CreateCheckoutSessionRequest:
+      type: object
+      required:
+        - provider
+        - amount
+        - currency
+        - successUrl
+        - cancelUrl
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        amount:
+          type: number
+          minimum: 0.01
+        currency:
+          $ref: '#/components/schemas/Currency'
+        description:
+          type: string
+        successUrl:
+          type: string
+          format: uri
+        cancelUrl:
+          type: string
+          format: uri
+        metadata:
+          type: object
+
+    CreatePaymentIntentRequest:
+      type: object
+      required:
+        - provider
+        - amount
+        - currency
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        amount:
+          type: number
+          minimum: 0.01
+        currency:
+          $ref: '#/components/schemas/Currency'
+        paymentMethodId:
+          type: string
+        description:
+          type: string
+        captureMethod:
+          type: string
+          enum: [automatic, manual]
+        metadata:
+          type: object
+        idempotencyKey:
+          type: string
+
+    WalletTopUpRequest:
+      type: object
+      required:
+        - provider
+        - amount
+        - currency
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        amount:
+          type: number
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        paymentMethodId:
+          type: string
+        returnUrl:
+          type: string
+          format: uri
+
+    SubscriptionCheckoutRequest:
+      type: object
+      required:
+        - provider
+        - planId
+        - successUrl
+        - cancelUrl
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        planId:
+          type: string
+        successUrl:
+          type: string
+          format: uri
+        cancelUrl:
+          type: string
+          format: uri
+        trialDays:
+          type: integer
+          minimum: 0
+        promoCode:
+          type: string
+
+    IAPValidateRequest:
+      type: object
+      required:
+        - receipt
+        - productId
+        - platform
+        - isSubscription
+      properties:
+        receipt:
+          type: string
+        productId:
+          type: string
+        platform:
+          type: string
+          enum: [ios, android]
+        isSubscription:
+          type: boolean
+
+    RefundRequest:
+      type: object
+      properties:
+        amount:
+          type: number
+          minimum: 0.01
+        reason:
+          type: string
+
+    PayPalCreateOrderRequest:
+      type: object
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          type: number
+        currency:
+          $ref: '#/components/schemas/Currency'
+        description:
+          type: string
+        returnUrl:
+          type: string
+          format: uri
+        cancelUrl:
+          type: string
+          format: uri
+
+    FlutterwaveInitRequest:
+      type: object
+      required:
+        - amount
+        - currency
+        - email
+      properties:
+        amount:
+          type: number
+        currency:
+          $ref: '#/components/schemas/Currency'
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        phone:
+          type: string
+        returnUrl:
+          type: string
+          format: uri
+
+    PaystackInitRequest:
+      type: object
+      required:
+        - amount
+        - email
+      properties:
+        amount:
+          type: number
+        currency:
+          $ref: '#/components/schemas/Currency'
+        email:
+          type: string
+          format: email
+        returnUrl:
+          type: string
+          format: uri
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+
+    ProvidersResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              displayName:
+                type: string
+              enabled:
+                type: boolean
+              supportedMethods:
+                type: array
+                items:
+                  type: string
+              supportedCurrencies:
+                type: array
+                items:
+                  type: string
+
+    PaymentMethodResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/PaymentMethod'
+
+    PaymentMethodsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentMethod'
+
+    CheckoutSessionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            sessionId:
+              type: string
+            url:
+              type: string
+              format: uri
+            expiresAt:
+              type: string
+              format: date-time
+
+    PaymentIntentResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            clientSecret:
+              type: string
+            status:
+              type: string
+            amount:
+              type: number
+            currency:
+              type: string
+
+    TransactionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Transaction'
+
+    TransactionHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
+        pagination:
+          type: object
+          properties:
+            total:
+              type: integer
+            limit:
+              type: integer
+            offset:
+              type: integer
+
+    RefundResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            refundId:
+              type: string
+            amount:
+              type: number
+            status:
+              type: string
+
+    WalletBalanceResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            balance:
+              type: number
+            currency:
+              type: string
+            pendingBalance:
+              type: number
+            lastUpdated:
+              type: string
+              format: date-time
+
+    WalletTopUpResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transactionId:
+              type: string
+            amount:
+              type: number
+            newBalance:
+              type: number
+            status:
+              type: string
+
+    CoinPackagesResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              coins:
+                type: integer
+              price:
+                type: number
+              currency:
+                type: string
+              bonus:
+                type: integer
+
+    PlansResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+
+    SubscriptionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Subscription'
+
+    IAPValidateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            valid:
+              type: boolean
+            productId:
+              type: string
+            transactionId:
+              type: string
+            purchaseDate:
+              type: string
+              format: date-time
+            isTrialPeriod:
+              type: boolean
+
+    SetupIntentResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            setupIntentId:
+              type: string
+            clientSecret:
+              type: string
+
+    PayPalOrderResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            orderId:
+              type: string
+            approvalUrl:
+              type: string
+              format: uri
+            status:
+              type: string
+
+    FlutterwaveInitResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transactionRef:
+              type: string
+            paymentLink:
+              type: string
+              format: uri
+
+    PaystackInitResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            reference:
+              type: string
+            authorizationUrl:
+              type: string
+              format: uri
+            accessCode:
+              type: string
+
+    BanksResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bank'
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          default: false
+        error:
+          type: string
+        code:
+          type: string
+        provider:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error: "Validation error"
+            details:
+              - field: "amount"
+                message: "Amount must be positive"
+
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error: "User ID required"
+
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error: "Resource not found"

@@ -1,0 +1,19 @@
+# ===========================================
+# Notification Service - PodDisruptionBudget
+# Ensures at least 1 pod is available during disruptions
+# ===========================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: notification-service-pdb
+  namespace: rideflow
+  labels:
+    app: notification-service
+    app.kubernetes.io/name: notification-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: notification-service

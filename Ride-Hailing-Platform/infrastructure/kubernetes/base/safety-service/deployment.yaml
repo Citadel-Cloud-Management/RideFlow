@@ -1,0 +1,103 @@
+# ===========================================
+# Safety Service Deployment
+# SOS, emergency contacts, safety features
+# ===========================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: safety-service
+  namespace: rideflow
+  labels:
+    app: safety-service
+    tier: backend
+    critical: "true"
+    app.kubernetes.io/name: safety-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: safety-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: safety-service
+        tier: backend
+        critical: "true"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3018"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: safety-service-sa
+      priorityClassName: high-priority
+      containers:
+        - name: safety-service
+          image: ${ECR_REGISTRY}/rideflow/safety-service:${IMAGE_TAG}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3018
+              protocol: TCP
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rideflow-common-config
+            - secretRef:
+                name: database-secrets
+            - secretRef:
+                name: notification-secrets
+          env:
+            - name: PORT
+              value: "3018"
+            - name: SERVICE_NAME
+              value: "safety-service"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3018
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3018
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - safety-service
+              topologyKey: kubernetes.io/hostname

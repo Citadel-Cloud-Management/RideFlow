@@ -1,0 +1,94 @@
+# ===========================================
+# Redis Cluster Initialization Job with Authentication
+# MID-002: Includes Redis AUTH password
+# ===========================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-cluster-init
+  namespace: rideflow
+  labels:
+    app: redis-cluster-init
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 5
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+      containers:
+      - name: redis-cluster-init
+        image: redis:7.2-alpine
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-cluster-secret
+              key: redis-password
+        command:
+        - sh
+        - -c
+        - |
+          set -e
+
+          echo "Waiting for Redis pods to be ready..."
+          sleep 60
+
+          # Get all pod IPs
+          echo "Resolving Redis cluster pod IPs..."
+          PODS=""
+          for i in 0 1 2 3 4 5; do
+            POD_IP=""
+            RETRIES=0
+            while [ -z "$POD_IP" ] && [ $RETRIES -lt 30 ]; do
+              POD_IP=$(nslookup redis-cluster-${i}.redis-cluster.rideflow.svc.cluster.local 2>/dev/null | grep 'Address' | tail -1 | awk '{print $2}')
+              if [ -z "$POD_IP" ]; then
+                echo "Waiting for redis-cluster-${i} to be ready..."
+                sleep 5
+                RETRIES=$((RETRIES + 1))
+              fi
+            done
+            if [ -z "$POD_IP" ]; then
+              echo "ERROR: Could not resolve redis-cluster-${i}"
+              exit 1
+            fi
+            echo "Found redis-cluster-${i} at $POD_IP"
+            PODS="$PODS ${POD_IP}:6379"
+          done
+
+          # Verify all nodes are accessible with authentication
+          echo "Verifying Redis nodes are accessible..."
+          for POD in $PODS; do
+            IP=$(echo $POD | cut -d: -f1)
+            echo "Checking $IP..."
+            redis-cli -h $IP -a $REDIS_PASSWORD ping || {
+              echo "ERROR: Cannot connect to $IP"
+              exit 1
+            }
+          done
+
+          # Check if cluster is already initialized
+          CLUSTER_INFO=$(redis-cli -h $(echo $PODS | awk '{print $1}' | cut -d: -f1) -a $REDIS_PASSWORD cluster info 2>/dev/null || true)
+          if echo "$CLUSTER_INFO" | grep -q "cluster_state:ok"; then
+            echo "Cluster already initialized, skipping..."
+            exit 0
+          fi
+
+          # Create cluster with authentication
+          echo "Creating Redis cluster..."
+          echo "yes" | redis-cli -a $REDIS_PASSWORD --cluster create $PODS \
+            --cluster-replicas 1
+
+          echo "Cluster initialization complete!"
+
+          # Verify cluster health
+          echo "Verifying cluster health..."
+          redis-cli -h $(echo $PODS | awk '{print $1}' | cut -d: -f1) -a $REDIS_PASSWORD cluster info
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+      restartPolicy: OnFailure

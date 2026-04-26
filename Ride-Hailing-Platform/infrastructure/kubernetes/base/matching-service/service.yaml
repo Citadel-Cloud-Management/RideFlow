@@ -1,0 +1,22 @@
+# ===========================================
+# Matching Service - ClusterIP Service
+# ===========================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: matching-service
+  namespace: rideflow
+  labels:
+    app: matching-service
+    app.kubernetes.io/name: matching-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3007
+      targetPort: 3007
+      protocol: TCP
+      name: http
+  selector:
+    app: matching-service

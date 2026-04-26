@@ -1,0 +1,96 @@
+{
+  "environment": "staging",
+  "description": "Staging environment configuration for RideFlow CI/CD",
+  "aws": {
+    "region": "us-east-1",
+    "account_id": "992382449461"
+  },
+  "eks": {
+    "cluster_name": "rideflow-staging",
+    "namespace": "rideflow-staging",
+    "node_group": "rideflow-staging-nodes"
+  },
+  "ecr": {
+    "repository_prefix": "rideflow",
+    "image_tag_mutability": "MUTABLE",
+    "scan_on_push": true
+  },
+  "codebuild": {
+    "compute_type": "BUILD_GENERAL1_MEDIUM",
+    "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+    "privileged_mode": true,
+    "timeout_minutes": 45,
+    "cache": {
+      "type": "LOCAL",
+      "modes": ["LOCAL_DOCKER_LAYER_CACHE", "LOCAL_SOURCE_CACHE"]
+    }
+  },
+  "deployment": {
+    "replica_count": 2,
+    "resources": {
+      "requests": {
+        "memory": "256Mi",
+        "cpu": "200m"
+      },
+      "limits": {
+        "memory": "512Mi",
+        "cpu": "400m"
+      }
+    },
+    "autoscaling": {
+      "enabled": true,
+      "min_replicas": 2,
+      "max_replicas": 4,
+      "target_cpu_utilization": 70
+    },
+    "health_check": {
+      "initial_delay_seconds": 15,
+      "period_seconds": 10,
+      "timeout_seconds": 5,
+      "failure_threshold": 3
+    },
+    "strategy": {
+      "type": "RollingUpdate",
+      "max_surge": "25%",
+      "max_unavailable": "25%"
+    }
+  },
+  "logging": {
+    "level": "info",
+    "cloudwatch": {
+      "log_group": "/rideflow/staging",
+      "retention_days": 14
+    }
+  },
+  "monitoring": {
+    "enabled": true,
+    "prometheus": true,
+    "datadog": false,
+    "alerts": {
+      "error_rate_threshold": 5,
+      "latency_p99_threshold_ms": 500
+    }
+  },
+  "secrets": {
+    "parameter_store_prefix": "/rideflow/staging"
+  },
+  "notifications": {
+    "slack": {
+      "enabled": true,
+      "channel": "#rideflow-staging-alerts"
+    },
+    "email": {
+      "enabled": false
+    }
+  },
+  "feature_flags": {
+    "enable_debug_endpoints": false,
+    "enable_swagger_ui": true,
+    "enable_request_logging": true
+  },
+  "testing": {
+    "run_integration_tests": true,
+    "run_e2e_tests": true,
+    "smoke_test_timeout_seconds": 60
+  }
+}

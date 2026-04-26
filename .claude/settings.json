@@ -1,0 +1,52 @@
+{
+  "$schema": "https://code.claude.com/settings.schema.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write(*.ts)|Write(*.tsx)",
+        "hooks": [{ "type": "command", "command": "npx eslint $file 2>/dev/null || true", "timeout": 10000 }]
+      },
+      {
+        "matcher": "Write(*.md)|Write(*.json)",
+        "hooks": [{ "type": "command", "command": "echo '[check] validating $file' || true", "timeout": 2000 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write(*.ts)|Write(*.tsx)",
+        "hooks": [{ "type": "command", "command": "npx prettier --write $file 2>/dev/null || true" }]
+      },
+      {
+        "matcher": "Write(*.json)",
+        "hooks": [{ "type": "command", "command": "npx prettier --write $file 2>/dev/null || true" }]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash(git *)",
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(pnpm *)",
+      "Bash(turbo *)",
+      "Bash(docker *)",
+      "Bash(terraform *)",
+      "Bash(kubectl *)",
+      "Bash(helm *)",
+      "Bash(gh *)",
+      "Bash(aws *)",
+      "Bash(make *)",
+      "Bash(ls *)",
+      "Bash(tree *)",
+      "Bash(echo *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Write(production.*)"
+    ]
+  }
+}

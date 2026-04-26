@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: marketing-platform
+  labels:
+    app.kubernetes.io/name: marketing-platform
+    app.kubernetes.io/managed-by: terraform

@@ -1,0 +1,136 @@
+{
+  "environment": "production",
+  "description": "Production environment configuration for RideFlow CI/CD",
+  "aws": {
+    "region": "us-east-1",
+    "account_id": "992382449461"
+  },
+  "eks": {
+    "cluster_name": "rideflow-prod",
+    "namespace": "rideflow-prod",
+    "node_group": "rideflow-prod-nodes"
+  },
+  "ecr": {
+    "repository_prefix": "rideflow",
+    "image_tag_mutability": "IMMUTABLE",
+    "scan_on_push": true,
+    "lifecycle_policy": {
+      "max_image_count": 50,
+      "expire_untagged_days": 7
+    }
+  },
+  "codebuild": {
+    "compute_type": "BUILD_GENERAL1_LARGE",
+    "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+    "privileged_mode": true,
+    "timeout_minutes": 60,
+    "cache": {
+      "type": "S3",
+      "location": "rideflow-codebuild-cache-prod"
+    }
+  },
+  "deployment": {
+    "replica_count": 3,
+    "resources": {
+      "requests": {
+        "memory": "512Mi",
+        "cpu": "500m"
+      },
+      "limits": {
+        "memory": "1Gi",
+        "cpu": "1000m"
+      }
+    },
+    "autoscaling": {
+      "enabled": true,
+      "min_replicas": 3,
+      "max_replicas": 10,
+      "target_cpu_utilization": 60,
+      "target_memory_utilization": 70,
+      "scale_down_stabilization_seconds": 300
+    },
+    "health_check": {
+      "initial_delay_seconds": 30,
+      "period_seconds": 10,
+      "timeout_seconds": 5,
+      "failure_threshold": 3,
+      "success_threshold": 1
+    },
+    "strategy": {
+      "type": "RollingUpdate",
+      "max_surge": "25%",
+      "max_unavailable": "0"
+    },
+    "pod_disruption_budget": {
+      "min_available": "50%"
+    }
+  },
+  "logging": {
+    "level": "warn",
+    "cloudwatch": {
+      "log_group": "/rideflow/prod",
+      "retention_days": 90
+    },
+    "structured_logging": true
+  },
+  "monitoring": {
+    "enabled": true,
+    "prometheus": true,
+    "datadog": true,
+    "alerts": {
+      "error_rate_threshold": 1,
+      "latency_p99_threshold_ms": 200,
+      "availability_threshold": 99.9
+    },
+    "sla": {
+      "target_uptime": 99.95,
+      "response_time_p50_ms": 50,
+      "response_time_p99_ms": 200
+    }
+  },
+  "secrets": {
+    "parameter_store_prefix": "/rideflow/prod",
+    "secrets_manager_prefix": "rideflow/prod"
+  },
+  "notifications": {
+    "slack": {
+      "enabled": true,
+      "channel": "#rideflow-prod-alerts",
+      "mention_on_failure": "@oncall"
+    },
+    "pagerduty": {
+      "enabled": true,
+      "severity": "critical"
+    },
+    "email": {
+      "enabled": true,
+      "recipients": ["devops@rideflow.com", "oncall@rideflow.com"]
+    }
+  },
+  "feature_flags": {
+    "enable_debug_endpoints": false,
+    "enable_swagger_ui": false,
+    "enable_request_logging": false
+  },
+  "security": {
+    "network_policy": true,
+    "pod_security_policy": true,
+    "service_mesh": "istio",
+    "mtls": true,
+    "rate_limiting": {
+      "enabled": true,
+      "requests_per_second": 1000
+    }
+  },
+  "backup": {
+    "enabled": true,
+    "schedule": "0 2 * * *",
+    "retention_days": 30
+  },
+  "disaster_recovery": {
+    "enabled": true,
+    "rpo_minutes": 15,
+    "rto_minutes": 60,
+    "failover_region": "us-west-2"
+  }
+}

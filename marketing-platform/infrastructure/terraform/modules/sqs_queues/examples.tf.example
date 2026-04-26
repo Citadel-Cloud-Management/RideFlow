@@ -1,0 +1,146 @@
+################################################################################
+# Example Usage - Marketing Platform SQS Queues
+# Copy this to your environment configuration and adjust as needed
+################################################################################
+
+module "sqs_queues" {
+  source = "./modules/sqs_queues"
+
+  name_prefix = "marketing-prod"
+  kms_key_arn = aws_kms_key.sqs.arn  # Or null for SQS-managed encryption
+
+  queues = {
+    # SEO crawl jobs - standard queue for web crawling tasks
+    # Longer visibility timeout for crawl processing
+    "seo-crawl" = {
+      visibility_timeout = 300    # 5 minutes for crawl processing
+      message_retention  = 604800 # 7 days retention
+      dlq_enabled        = true
+      fifo               = false
+      max_receive_count  = 3
+    }
+
+    # Content processing - standard queue for content transformation
+    # Medium processing time, moderate retention
+    "content-processing" = {
+      visibility_timeout = 180    # 3 minutes
+      message_retention  = 345600 # 4 days
+      dlq_enabled        = true
+      fifo               = false
+      max_receive_count  = 5
+    }
+
+    # Email campaigns - FIFO queue for ordered, deduplicated delivery
+    # Critical for maintaining email sequence integrity
+    "email-campaigns" = {
+      visibility_timeout          = 60     # 1 minute
+      message_retention           = 259200 # 3 days
+      dlq_enabled                 = true
+      fifo                        = true   # FIFO for ordered processing
+      content_based_deduplication = true   # Prevent duplicate sends
+      max_receive_count           = 3
+      fifo_throughput_limit       = "perMessageGroupId"  # High throughput mode
+    }
+
+    # Analytics events - high throughput standard queue
+    # Short retention, fast processing
+    "analytics-events" = {
+      visibility_timeout = 30     # 30 seconds - fast processing
+      message_retention  = 86400  # 1 day retention
+      dlq_enabled        = true
+      fifo               = false
+      max_receive_count  = 5
+      receive_wait_time  = 20     # Long polling for efficiency
+    }
+
+    # AI generation tasks - longer processing time needed
+    # Fewer retries due to cost of AI API calls
+    "ai-generation" = {
+      visibility_timeout = 600    # 10 minutes for AI processing
+      message_retention  = 345600 # 4 days
+      dlq_enabled        = true
+      fifo               = false
+      max_receive_count  = 2      # Fewer retries due to cost
+    }
+  }
+
+  tags = {
+    Environment = "production"
+    Project     = "marketing-platform"
+    ManagedBy   = "terraform"
+  }
+}
+
+################################################################################
+# Output Usage Examples
+################################################################################
+
+# Access individual queue ARNs
+# module.sqs_queues.queue_arns["seo-crawl"]
+# module.sqs_queues.queue_arns["email-campaigns"]
+
+# Access individual queue URLs (for SDK/CLI)
+# module.sqs_queues.queue_urls["content-processing"]
+
+# Access DLQ ARNs for monitoring
+# module.sqs_queues.dlq_arns["ai-generation"]
+
+# Get all queue ARNs for IAM policy
+# module.sqs_queues.queue_arns_list
+
+# Get complete queue details
+# module.sqs_queues.all_queues["seo-crawl"].arn
+# module.sqs_queues.all_queues["seo-crawl"].dlq_arn
+
+################################################################################
+# IAM Policy Example for Lambda/ECS Services
+################################################################################
+
+# data "aws_iam_policy_document" "sqs_access" {
+#   statement {
+#     sid    = "AllowSQSAccess"
+#     effect = "Allow"
+#     actions = [
+#       "sqs:SendMessage",
+#       "sqs:ReceiveMessage",
+#       "sqs:DeleteMessage",
+#       "sqs:GetQueueAttributes",
+#       "sqs:ChangeMessageVisibility"
+#     ]
+#     resources = module.sqs_queues.queue_receive_policy_arns
+#   }
+#
+#   statement {
+#     sid    = "AllowKMSDecrypt"
+#     effect = "Allow"
+#     actions = [
+#       "kms:Decrypt",
+#       "kms:GenerateDataKey"
+#     ]
+#     resources = [aws_kms_key.sqs.arn]
+#   }
+# }
+
+################################################################################
+# CloudWatch Alarm Example for DLQ Monitoring
+################################################################################
+
+# resource "aws_cloudwatch_metric_alarm" "dlq_messages" {
+#   for_each = module.sqs_queues.dlq_arns
+#
+#   alarm_name          = "dlq-messages-${each.key}"
+#   comparison_operator = "GreaterThanThreshold"
+#   evaluation_periods  = 1
+#   metric_name         = "ApproximateNumberOfMessagesVisible"
+#   namespace           = "AWS/SQS"
+#   period              = 300
+#   statistic           = "Average"
+#   threshold           = 0
+#   alarm_description   = "Alert when messages appear in ${each.key} DLQ"
+#
+#   dimensions = {
+#     QueueName = module.sqs_queues.dlq_names[each.key]
+#   }
+#
+#   alarm_actions = [aws_sns_topic.alerts.arn]
+# }

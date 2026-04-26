@@ -1,0 +1,196 @@
+# ===========================================
+# MID-002: Redis Cluster Configuration with Authentication
+# ===========================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-cluster-config
+  namespace: rideflow
+data:
+  redis.conf: |
+    # Cluster configuration
+    cluster-enabled yes
+    cluster-config-file nodes.conf
+    cluster-node-timeout 5000
+
+    # Authentication - requirepass is loaded from environment
+    # The password is injected via REDIS_PASSWORD env var
+    requirepass ${REDIS_PASSWORD}
+    masterauth ${REDIS_PASSWORD}
+
+    # TLS configuration for encrypted connections (optional, enable in production)
+    # tls-port 6379
+    # port 0
+    # tls-cert-file /tls/redis.crt
+    # tls-key-file /tls/redis.key
+    # tls-ca-cert-file /tls/ca.crt
+    # tls-auth-clients yes
+    # tls-replication yes
+    # tls-cluster yes
+
+    # Persistence
+    appendonly yes
+    appendfsync everysec
+
+    # Memory management
+    maxmemory 1gb
+    maxmemory-policy allkeys-lru
+
+    # Security hardening
+    rename-command FLUSHDB ""
+    rename-command FLUSHALL ""
+    rename-command DEBUG ""
+    rename-command CONFIG "RIDEFLOW_CONFIG_${REDIS_CONFIG_SUFFIX}"
+
+    # Network security
+    protected-mode yes
+    bind 0.0.0.0
+
+    # Logging
+    loglevel notice
+---
+# ===========================================
+# Redis Cluster Secret for Authentication
+# ===========================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-cluster-secret
+  namespace: rideflow
+  labels:
+    app: redis-cluster
+type: Opaque
+stringData:
+  # Generate a strong password in production: openssl rand -base64 32
+  # This should be managed via external secrets operator in production
+  redis-password: "${REDIS_PASSWORD_PLACEHOLDER}"
+  # Random suffix for renamed CONFIG command
+  redis-config-suffix: "${REDIS_CONFIG_SUFFIX_PLACEHOLDER}"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis-cluster
+  namespace: rideflow
+  labels:
+    app: redis-cluster
+    app.kubernetes.io/name: redis-cluster
+    app.kubernetes.io/component: cache
+spec:
+  serviceName: redis-cluster
+  replicas: 6
+  selector:
+    matchLabels:
+      app: redis-cluster
+  template:
+    metadata:
+      labels:
+        app: redis-cluster
+      annotations:
+        # Force pod restart when secret changes
+        checksum/secret: "${SECRET_CHECKSUM}"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+      containers:
+      - name: redis
+        image: redis:7.2-alpine
+        ports:
+        - containerPort: 6379
+          name: client
+        - containerPort: 16379
+          name: gossip
+        command:
+        - /bin/sh
+        - -c
+        - |
+          # Substitute environment variables in redis.conf
+          envsubst < /etc/redis-template/redis.conf > /etc/redis/redis.conf
+          exec redis-server /etc/redis/redis.conf --cluster-announce-ip $(POD_IP)
+        env:
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-cluster-secret
+              key: redis-password
+        - name: REDIS_CONFIG_SUFFIX
+          valueFrom:
+            secretKeyRef:
+              name: redis-cluster-secret
+              key: redis-config-suffix
+        volumeMounts:
+        - name: config-template
+          mountPath: /etc/redis-template
+          readOnly: true
+        - name: config
+          mountPath: /etc/redis
+        - name: data
+          mountPath: /data
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - redis-cli -a $REDIS_PASSWORD ping | grep -q PONG
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - redis-cli -a $REDIS_PASSWORD ping | grep -q PONG
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          capabilities:
+            drop:
+              - ALL
+      volumes:
+      - name: config-template
+        configMap:
+          name: redis-cluster-config
+      - name: config
+        emptyDir: {}
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cluster
+  namespace: rideflow
+spec:
+  clusterIP: None
+  ports:
+  - port: 6379
+    targetPort: 6379
+    name: client
+  - port: 16379
+    targetPort: 16379
+    name: gossip
+  selector:
+    app: redis-cluster

@@ -1,0 +1,654 @@
+{
+  "metadata": {
+    "agent": "AGENT 23 - Design-to-Build Fidelity Auditor",
+    "generatedAt": "2026-01-05T00:00:00Z",
+    "codebasePath": "C:/Users/citad/OneDrive/Documents/RideFlow/Ride-Hailing-Platform",
+    "verdict": "NOT_CONVERGED"
+  },
+  "summary": {
+    "overallCompliance": 0.42,
+    "tokenSystemExists": false,
+    "totalHardcodedColors": 156,
+    "totalHardcodedSpacing": 245,
+    "totalHardcodedTypography": 180
+  },
+  "colorTokens": {
+    "complianceScore": 0.0,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/colors.ts",
+    "currentUsage": {
+      "primaryColors": [
+        {
+          "value": "#1A1A2E",
+          "usage": "Primary dark/brand",
+          "occurrences": 15,
+          "recommendedToken": "colors.primary.main"
+        },
+        {
+          "value": "#007AFF",
+          "usage": "iOS blue accent",
+          "occurrences": 52,
+          "recommendedToken": "colors.accent.main"
+        }
+      ],
+      "semanticColors": [
+        {
+          "value": "#22C55E",
+          "usage": "Success",
+          "occurrences": 18,
+          "recommendedToken": "colors.success.main"
+        },
+        {
+          "value": "#EF4444",
+          "usage": "Error/Danger",
+          "occurrences": 12,
+          "recommendedToken": "colors.error.main"
+        },
+        {
+          "value": "#F59E0B",
+          "usage": "Warning/Amber",
+          "occurrences": 8,
+          "recommendedToken": "colors.warning.main"
+        },
+        {
+          "value": "#3B82F6",
+          "usage": "Info/Blue",
+          "occurrences": 5,
+          "recommendedToken": "colors.info.main"
+        }
+      ],
+      "grayScale": [
+        {
+          "value": "#1F2937",
+          "tailwindEquivalent": "gray-800",
+          "occurrences": 28,
+          "recommendedToken": "colors.gray.800"
+        },
+        {
+          "value": "#374151",
+          "tailwindEquivalent": "gray-700",
+          "occurrences": 15,
+          "recommendedToken": "colors.gray.700"
+        },
+        {
+          "value": "#6B7280",
+          "tailwindEquivalent": "gray-500",
+          "occurrences": 22,
+          "recommendedToken": "colors.gray.500"
+        },
+        {
+          "value": "#9CA3AF",
+          "tailwindEquivalent": "gray-400",
+          "occurrences": 18,
+          "recommendedToken": "colors.gray.400"
+        },
+        {
+          "value": "#E5E7EB",
+          "tailwindEquivalent": "gray-200",
+          "occurrences": 25,
+          "recommendedToken": "colors.gray.200"
+        },
+        {
+          "value": "#F3F4F6",
+          "tailwindEquivalent": "gray-100",
+          "occurrences": 20,
+          "recommendedToken": "colors.gray.100"
+        },
+        {
+          "value": "#F9FAFB",
+          "tailwindEquivalent": "gray-50",
+          "occurrences": 12,
+          "recommendedToken": "colors.gray.50"
+        }
+      ],
+      "backgroundColors": [
+        {
+          "value": "#FFFFFF",
+          "usage": "Card/Modal backgrounds",
+          "occurrences": 35,
+          "recommendedToken": "colors.background.primary"
+        },
+        {
+          "value": "#F5F5F5",
+          "usage": "Secondary background",
+          "occurrences": 18,
+          "recommendedToken": "colors.background.secondary"
+        }
+      ]
+    }
+  },
+  "spacingTokens": {
+    "complianceScore": 0.75,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/spacing.ts",
+    "gridBase": 4,
+    "compliantValues": {
+      "4": {
+        "occurrences": 28,
+        "recommendedToken": "spacing.xs"
+      },
+      "8": {
+        "occurrences": 45,
+        "recommendedToken": "spacing.sm"
+      },
+      "12": {
+        "occurrences": 52,
+        "recommendedToken": "spacing.md"
+      },
+      "16": {
+        "occurrences": 85,
+        "recommendedToken": "spacing.base"
+      },
+      "20": {
+        "occurrences": 28,
+        "recommendedToken": "spacing.lg"
+      },
+      "24": {
+        "occurrences": 35,
+        "recommendedToken": "spacing.xl"
+      },
+      "32": {
+        "occurrences": 8,
+        "recommendedToken": "spacing.2xl"
+      },
+      "40": {
+        "occurrences": 5,
+        "recommendedToken": "spacing.3xl"
+      }
+    },
+    "nonCompliantValues": [
+      {
+        "value": 2,
+        "occurrences": 22,
+        "severity": "LOW",
+        "note": "Micro-adjustment, acceptable for fine-tuning"
+      },
+      {
+        "value": 6,
+        "occurrences": 8,
+        "severity": "MEDIUM",
+        "recommendation": "Use 4 or 8"
+      },
+      {
+        "value": 10,
+        "occurrences": 5,
+        "severity": "MEDIUM",
+        "recommendation": "Use 8 or 12"
+      },
+      {
+        "value": 14,
+        "occurrences": 15,
+        "severity": "HIGH",
+        "recommendation": "Use 12 or 16"
+      },
+      {
+        "value": 18,
+        "occurrences": 3,
+        "severity": "MEDIUM",
+        "recommendation": "Use 16 or 20"
+      },
+      {
+        "value": 34,
+        "occurrences": 2,
+        "severity": "MEDIUM",
+        "recommendation": "Use 32 or 36",
+        "note": "Safe area padding - may be intentional"
+      }
+    ]
+  },
+  "typographyTokens": {
+    "complianceScore": 0.65,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/typography.ts",
+    "fontSizes": {
+      "compliant": [
+        {
+          "value": 10,
+          "usage": "Micro text, badges",
+          "occurrences": 6,
+          "recommendedToken": "typography.fontSize.xs"
+        },
+        {
+          "value": 12,
+          "usage": "Captions, small labels",
+          "occurrences": 35,
+          "recommendedToken": "typography.fontSize.sm"
+        },
+        {
+          "value": 14,
+          "usage": "Body text, labels",
+          "occurrences": 42,
+          "recommendedToken": "typography.fontSize.base"
+        },
+        {
+          "value": 16,
+          "usage": "Primary body, buttons",
+          "occurrences": 48,
+          "recommendedToken": "typography.fontSize.md"
+        },
+        {
+          "value": 18,
+          "usage": "Section titles",
+          "occurrences": 32,
+          "recommendedToken": "typography.fontSize.lg"
+        },
+        {
+          "value": 20,
+          "usage": "Subtitles",
+          "occurrences": 12,
+          "recommendedToken": "typography.fontSize.xl"
+        },
+        {
+          "value": 24,
+          "usage": "Titles, large stats",
+          "occurrences": 18,
+          "recommendedToken": "typography.fontSize.2xl"
+        },
+        {
+          "value": 28,
+          "usage": "Display text",
+          "occurrences": 5,
+          "recommendedToken": "typography.fontSize.3xl"
+        },
+        {
+          "value": 32,
+          "usage": "Hero text",
+          "occurrences": 5,
+          "recommendedToken": "typography.fontSize.4xl"
+        },
+        {
+          "value": 36,
+          "usage": "Large display",
+          "occurrences": 3,
+          "recommendedToken": "typography.fontSize.5xl"
+        },
+        {
+          "value": 48,
+          "usage": "Extra large display",
+          "occurrences": 1,
+          "recommendedToken": "typography.fontSize.6xl"
+        }
+      ],
+      "nonCompliant": [
+        {
+          "value": 11,
+          "occurrences": 1,
+          "severity": "LOW",
+          "recommendation": "Use 10 or 12"
+        },
+        {
+          "value": 13,
+          "occurrences": 15,
+          "severity": "MEDIUM",
+          "recommendation": "Use 12 or 14"
+        },
+        {
+          "value": 15,
+          "occurrences": 8,
+          "severity": "MEDIUM",
+          "recommendation": "Use 14 or 16"
+        }
+      ]
+    },
+    "fontWeights": {
+      "used": [
+        {
+          "value": "400",
+          "semantic": "normal",
+          "recommendedToken": "typography.fontWeight.normal"
+        },
+        {
+          "value": "500",
+          "semantic": "medium",
+          "recommendedToken": "typography.fontWeight.medium"
+        },
+        {
+          "value": "600",
+          "semantic": "semibold",
+          "recommendedToken": "typography.fontWeight.semibold"
+        },
+        {
+          "value": "700",
+          "semantic": "bold",
+          "recommendedToken": "typography.fontWeight.bold"
+        },
+        {
+          "value": "bold",
+          "semantic": "bold",
+          "note": "String value - inconsistent with numeric weights"
+        }
+      ]
+    }
+  },
+  "borderRadiusTokens": {
+    "complianceScore": 0.70,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/borders.ts",
+    "values": [
+      {
+        "value": 2,
+        "usage": "Progress bars, handles",
+        "recommendedToken": "borderRadius.xs"
+      },
+      {
+        "value": 4,
+        "usage": "Small badges",
+        "recommendedToken": "borderRadius.sm"
+      },
+      {
+        "value": 8,
+        "usage": "Inputs, small cards",
+        "recommendedToken": "borderRadius.md"
+      },
+      {
+        "value": 12,
+        "usage": "Buttons, chips",
+        "recommendedToken": "borderRadius.lg"
+      },
+      {
+        "value": 16,
+        "usage": "Cards, containers",
+        "recommendedToken": "borderRadius.xl"
+      },
+      {
+        "value": 20,
+        "usage": "Modal, large containers",
+        "recommendedToken": "borderRadius.2xl"
+      },
+      {
+        "value": 24,
+        "usage": "Bottom sheets",
+        "recommendedToken": "borderRadius.3xl"
+      },
+      {
+        "value": 100,
+        "usage": "Pill shapes",
+        "recommendedToken": "borderRadius.full"
+      }
+    ]
+  },
+  "animationTokens": {
+    "complianceScore": 0.35,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/animations.ts",
+    "durations": [
+      {
+        "value": 50,
+        "usage": "Micro interactions (shake)",
+        "recommendedToken": "animation.duration.micro"
+      },
+      {
+        "value": 200,
+        "usage": "Fast transitions",
+        "recommendedToken": "animation.duration.fast"
+      },
+      {
+        "value": 300,
+        "usage": "Default transitions",
+        "recommendedToken": "animation.duration.normal"
+      },
+      {
+        "value": 400,
+        "usage": "Scale animations",
+        "recommendedToken": "animation.duration.medium"
+      },
+      {
+        "value": 500,
+        "usage": "Standard screen transitions",
+        "recommendedToken": "animation.duration.standard"
+      },
+      {
+        "value": 600,
+        "usage": "Fade animations",
+        "recommendedToken": "animation.duration.slow"
+      },
+      {
+        "value": 1000,
+        "usage": "Emphasis animations (pulse)",
+        "recommendedToken": "animation.duration.emphasis"
+      }
+    ],
+    "types": [
+      {
+        "value": "fade",
+        "usage": "Modal transitions",
+        "locations": ["Modal.tsx", "DocumentsScreen.tsx"]
+      },
+      {
+        "value": "slide",
+        "usage": "Bottom sheets, overlays",
+        "locations": ["BottomSheet.tsx", "SafetyScreen.tsx", "SavedPlacesScreen.tsx"]
+      }
+    ]
+  },
+  "shadowTokens": {
+    "complianceScore": 0.50,
+    "hasTokenFile": false,
+    "recommendedTokenFile": "src/theme/shadows.ts",
+    "definitions": [
+      {
+        "type": "card-subtle",
+        "ios": {
+          "shadowColor": "#000",
+          "shadowOffset": { "width": 0, "height": 1 },
+          "shadowOpacity": 0.05,
+          "shadowRadius": 4
+        },
+        "android": {
+          "elevation": 2
+        },
+        "recommendedToken": "shadows.sm"
+      },
+      {
+        "type": "card-medium",
+        "ios": {
+          "shadowColor": "#000",
+          "shadowOffset": { "width": 0, "height": 2 },
+          "shadowOpacity": 0.1,
+          "shadowRadius": 8
+        },
+        "android": {
+          "elevation": 4
+        },
+        "recommendedToken": "shadows.md"
+      },
+      {
+        "type": "bottom-sheet",
+        "ios": {
+          "shadowColor": "#000",
+          "shadowOffset": { "width": 0, "height": -4 },
+          "shadowOpacity": 0.1,
+          "shadowRadius": 8
+        },
+        "android": {
+          "elevation": 8
+        },
+        "recommendedToken": "shadows.top"
+      }
+    ]
+  },
+  "recommendedTokenStructure": {
+    "colors": {
+      "primary": {
+        "main": "#1A1A2E",
+        "light": "#2D2D44",
+        "dark": "#0D0D17"
+      },
+      "accent": {
+        "main": "#007AFF",
+        "light": "#339AFF",
+        "dark": "#005BBB"
+      },
+      "success": {
+        "main": "#22C55E",
+        "light": "#DCFCE7",
+        "dark": "#166534"
+      },
+      "warning": {
+        "main": "#F59E0B",
+        "light": "#FEF3C7",
+        "dark": "#92400E"
+      },
+      "error": {
+        "main": "#EF4444",
+        "light": "#FEE2E2",
+        "dark": "#991B1B"
+      },
+      "info": {
+        "main": "#3B82F6",
+        "light": "#DBEAFE",
+        "dark": "#1E40AF"
+      },
+      "gray": {
+        "50": "#F9FAFB",
+        "100": "#F3F4F6",
+        "200": "#E5E7EB",
+        "300": "#D1D5DB",
+        "400": "#9CA3AF",
+        "500": "#6B7280",
+        "600": "#4B5563",
+        "700": "#374151",
+        "800": "#1F2937",
+        "900": "#111827"
+      },
+      "background": {
+        "primary": "#FFFFFF",
+        "secondary": "#F9FAFB",
+        "tertiary": "#F3F4F6"
+      },
+      "text": {
+        "primary": "#1F2937",
+        "secondary": "#6B7280",
+        "disabled": "#9CA3AF",
+        "inverse": "#FFFFFF"
+      }
+    },
+    "spacing": {
+      "0": 0,
+      "xs": 4,
+      "sm": 8,
+      "md": 12,
+      "base": 16,
+      "lg": 20,
+      "xl": 24,
+      "2xl": 32,
+      "3xl": 40,
+      "4xl": 48,
+      "5xl": 64
+    },
+    "typography": {
+      "fontSize": {
+        "xs": 10,
+        "sm": 12,
+        "base": 14,
+        "md": 16,
+        "lg": 18,
+        "xl": 20,
+        "2xl": 24,
+        "3xl": 28,
+        "4xl": 32,
+        "5xl": 36,
+        "6xl": 48
+      },
+      "fontWeight": {
+        "normal": "400",
+        "medium": "500",
+        "semibold": "600",
+        "bold": "700"
+      },
+      "lineHeight": {
+        "tight": 1.25,
+        "normal": 1.5,
+        "relaxed": 1.75
+      }
+    },
+    "borderRadius": {
+      "none": 0,
+      "xs": 2,
+      "sm": 4,
+      "md": 8,
+      "lg": 12,
+      "xl": 16,
+      "2xl": 20,
+      "3xl": 24,
+      "full": 9999
+    },
+    "animation": {
+      "duration": {
+        "micro": 50,
+        "fast": 150,
+        "normal": 300,
+        "standard": 500,
+        "slow": 750,
+        "emphasis": 1000
+      }
+    }
+  },
+  "violations": [
+    {
+      "file": "apps/mobile-app/mobile/src/screens/auth/LoginScreen.tsx",
+      "type": "COMPONENT_BYPASS",
+      "severity": "HIGH",
+      "description": "Custom button implementation instead of shared Button component",
+      "lines": [135, 183, 297, 311]
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/screens/auth/RegisterScreen.tsx",
+      "type": "COMPONENT_BYPASS",
+      "severity": "HIGH",
+      "description": "Custom button implementation instead of shared Button component"
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/screens/rider/BookRideScreen.tsx",
+      "type": "COMPONENT_BYPASS",
+      "severity": "HIGH",
+      "description": "No shared components used, custom styling throughout"
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/screens/rider/ProfileScreen.tsx",
+      "type": "COMPONENT_BYPASS",
+      "severity": "MEDIUM",
+      "description": "No shared components used"
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/screens/rider/RideHistoryScreen.tsx",
+      "type": "COMPONENT_DUPLICATION",
+      "severity": "MEDIUM",
+      "description": "Recreates RideCard component instead of reusing shared component"
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/components/RideCard.tsx",
+      "type": "SPACING_VIOLATION",
+      "severity": "LOW",
+      "description": "marginLeft: 4.5 (non-integer value)",
+      "line": 137
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/screens/driver/DriverHomeScreen.tsx",
+      "type": "SPACING_VIOLATION",
+      "severity": "LOW",
+      "description": "marginLeft: 9 breaks 4px grid",
+      "line": 933
+    },
+    {
+      "file": "apps/mobile-app/mobile/src/components/Button.tsx",
+      "type": "SPACING_VIOLATION",
+      "severity": "MEDIUM",
+      "description": "paddingVertical: 14 breaks 4px grid (should be 12 or 16)",
+      "line": 109
+    },
+    {
+      "file": "Multiple files",
+      "type": "HARDCODED_COLOR",
+      "severity": "HIGH",
+      "description": "156+ instances of hardcoded hex colors without token reference"
+    },
+    {
+      "file": "Multiple files",
+      "type": "FONT_SIZE_INCONSISTENCY",
+      "severity": "MEDIUM",
+      "description": "Non-standard font sizes (11px, 13px, 15px) used",
+      "occurrences": 24
+    }
+  ]
+}

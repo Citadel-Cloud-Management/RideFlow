@@ -1,0 +1,256 @@
+name: Unified Build & Push to ECR
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag for images (e.g., v1.5.0)'
+        required: true
+        default: 'v1.5.0'
+      platform:
+        description: 'Platform to build'
+        required: true
+        type: choice
+        options:
+          - all
+          - ride-hailing
+          - marketing
+        default: 'all'
+      services:
+        description: 'Specific services to build (comma-separated, or "all")'
+        required: false
+        default: 'all'
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ACCOUNT_ID: '992382449461'
+  ECR_REGISTRY: 992382449461.dkr.ecr.us-east-1.amazonaws.com
+
+jobs:
+  # ============================================================================
+  # SETUP - Determine what to build
+  # ============================================================================
+  setup:
+    name: Setup Build Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      ride-hailing-services: ${{ steps.set-matrix.outputs.ride-hailing }}
+      marketing-services: ${{ steps.set-matrix.outputs.marketing }}
+      version: ${{ steps.set-version.outputs.version }}
+      build-ride-hailing: ${{ steps.set-matrix.outputs.build-ride-hailing }}
+      build-marketing: ${{ steps.set-matrix.outputs.build-marketing }}
+    steps:
+      - name: Set Version
+        id: set-version
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            echo "version=v1.5.0-$(echo ${{ github.sha }} | cut -c1-7)" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set Build Matrix
+        id: set-matrix
+        run: |
+          PLATFORM="${{ github.event.inputs.platform || 'all' }}"
+          SERVICES="${{ github.event.inputs.services || 'all' }}"
+
+          # Ride-Hailing Platform Services (23 services)
+          RIDE_HAILING='["api-gateway","auth-service","user-service","driver-service","ride-service","payment-service","notification-service","matching-service","pricing-service","negotiation-service","pooling-service","subscription-service","loyalty-service","admin-service","driver-finance-service","ai-service","analytics-service","maps-service","safety-service","sustainability-service","audit-service","file-service","fraud-service"]'
+
+          # Marketing Platform Services (11 services)
+          MARKETING='["seo-service","content-service","growth-service","email-service","social-service","analytics-service","personalization-service","reputation-service","localization-service","commerce-service","ai-content-service"]'
+
+          # Determine what to build
+          if [ "$PLATFORM" == "all" ] || [ "$PLATFORM" == "ride-hailing" ]; then
+            echo "build-ride-hailing=true" >> $GITHUB_OUTPUT
+            echo "ride-hailing=$RIDE_HAILING" >> $GITHUB_OUTPUT
+          else
+            echo "build-ride-hailing=false" >> $GITHUB_OUTPUT
+            echo "ride-hailing=[]" >> $GITHUB_OUTPUT
+          fi
+
+          if [ "$PLATFORM" == "all" ] || [ "$PLATFORM" == "marketing" ]; then
+            echo "build-marketing=true" >> $GITHUB_OUTPUT
+            echo "marketing=$MARKETING" >> $GITHUB_OUTPUT
+          else
+            echo "build-marketing=false" >> $GITHUB_OUTPUT
+            echo "marketing=[]" >> $GITHUB_OUTPUT
+          fi
+
+  # ============================================================================
+  # BUILD RIDE-HAILING PLATFORM SERVICES
+  # ============================================================================
+  build-ride-hailing:
+    name: Build Ride-Hailing - ${{ matrix.service }}
+    needs: setup
+    if: needs.setup.outputs.build-ride-hailing == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        service: ${{ fromJson(needs.setup.outputs.ride-hailing-services) }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Create ECR Repository (if not exists)
+        run: |
+          aws ecr describe-repositories --repository-names rideflow/${{ matrix.service }} 2>/dev/null || \
+          aws ecr create-repository \
+            --repository-name rideflow/${{ matrix.service }} \
+            --image-scanning-configuration scanOnPush=true \
+            --encryption-configuration encryptionType=AES256
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Copy shared modules to service
+        run: |
+          if [ -d "./rideflow/backend/shared" ]; then
+            cp -r ./rideflow/backend/shared ./rideflow/backend/services/${{ matrix.service }}/shared
+          fi
+
+      - name: Build and Push Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./rideflow/backend/services/${{ matrix.service }}
+          file: ./rideflow/backend/services/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/rideflow/${{ matrix.service }}:${{ needs.setup.outputs.version }}
+            ${{ env.ECR_REGISTRY }}/rideflow/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+
+      - name: Output Image Details
+        if: success()
+        run: |
+          echo "### ${{ matrix.service }} Build Complete" >> $GITHUB_STEP_SUMMARY
+          echo "- **Image:** ${{ env.ECR_REGISTRY }}/rideflow/${{ matrix.service }}:${{ needs.setup.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Platform:** Ride-Hailing" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================================================
+  # BUILD MARKETING PLATFORM SERVICES
+  # ============================================================================
+  build-marketing:
+    name: Build Marketing - ${{ matrix.service }}
+    needs: setup
+    if: needs.setup.outputs.build-marketing == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        service: ${{ fromJson(needs.setup.outputs.marketing-services) }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Create ECR Repository (if not exists)
+        run: |
+          aws ecr describe-repositories --repository-names marketing/${{ matrix.service }} 2>/dev/null || \
+          aws ecr create-repository \
+            --repository-name marketing/${{ matrix.service }} \
+            --image-scanning-configuration scanOnPush=true \
+            --encryption-configuration encryptionType=AES256
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and Push Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./marketing-platform/backend/services/${{ matrix.service }}
+          file: ./marketing-platform/backend/services/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/marketing/${{ matrix.service }}:${{ needs.setup.outputs.version }}
+            ${{ env.ECR_REGISTRY }}/marketing/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+
+      - name: Output Image Details
+        if: success()
+        run: |
+          echo "### ${{ matrix.service }} Build Complete" >> $GITHUB_STEP_SUMMARY
+          echo "- **Image:** ${{ env.ECR_REGISTRY }}/marketing/${{ matrix.service }}:${{ needs.setup.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Platform:** Marketing" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================================================
+  # BUILD SUMMARY
+  # ============================================================================
+  summary:
+    name: Build Summary
+    needs: [setup, build-ride-hailing, build-marketing]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Summary
+        run: |
+          echo "# Unified Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Build Information" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** ${{ needs.setup.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Trigger:** ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch:** ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## Platform Status" >> $GITHUB_STEP_SUMMARY
+          echo "| Platform | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Ride-Hailing (23 services) | ${{ needs.build-ride-hailing.result || 'skipped' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Marketing (11 services) | ${{ needs.build-marketing.result || 'skipped' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## ECR Registry" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.ECR_REGISTRY }}/rideflow/<service>:${{ needs.setup.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.ECR_REGISTRY }}/marketing/<service>:${{ needs.setup.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check Overall Status
+        run: |
+          RH_STATUS="${{ needs.build-ride-hailing.result }}"
+          MK_STATUS="${{ needs.build-marketing.result }}"
+
+          if [ "$RH_STATUS" == "failure" ] || [ "$MK_STATUS" == "failure" ]; then
+            echo "::error::Some builds failed. Check individual job logs."
+            exit 1
+          fi
+
+          echo "All builds completed successfully!"

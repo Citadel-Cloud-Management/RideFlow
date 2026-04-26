@@ -1,0 +1,182 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+data:
+  # ---------------------------------------------------------------------------
+  # Notification services
+  # ---------------------------------------------------------------------------
+
+  # Slack webhook integration
+  service.slack: |
+    token: $slack-token
+    signingSecret: $slack-signing-secret
+
+  # GitHub commit status integration
+  service.github: |
+    appID: $github-app-id
+    installationID: $github-installation-id
+    privateKey: $github-private-key
+
+  # ---------------------------------------------------------------------------
+  # Notification templates
+  # ---------------------------------------------------------------------------
+
+  template.sync-succeeded: |
+    message: |
+      :white_check_mark: *{{.app.metadata.name}}* synced successfully
+      *Environment:* {{index .app.metadata.labels "rideflow.io/environment"}}
+      *Service:* {{index .app.metadata.labels "rideflow.io/service"}}
+      *Revision:* {{.app.status.sync.revision | trunc 7}}
+      *Health:* {{.app.status.health.status}}
+      *Sync:* {{.app.status.sync.status}}
+      *Time:* {{.app.status.operationState.finishedAt}}
+    slack:
+      attachments: |
+        [{
+          "color": "#18be52",
+          "fields": [
+            {"title": "Application", "value": "{{.app.metadata.name}}", "short": true},
+            {"title": "Environment", "value": "{{index .app.metadata.labels \"rideflow.io/environment\"}}", "short": true},
+            {"title": "Revision", "value": "{{.app.status.sync.revision | trunc 7}}", "short": true},
+            {"title": "Health", "value": "{{.app.status.health.status}}", "short": true}
+          ]
+        }]
+    github:
+      repoURLPath: "{{.app.spec.source.repoURL}}"
+      revisionPath: "{{.app.status.sync.revision}}"
+      status:
+        state: success
+        label: "argocd/{{.app.metadata.name}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+
+  template.sync-failed: |
+    message: |
+      :x: *{{.app.metadata.name}}* sync FAILED
+      *Environment:* {{index .app.metadata.labels "rideflow.io/environment"}}
+      *Service:* {{index .app.metadata.labels "rideflow.io/service"}}
+      *Revision:* {{.app.status.sync.revision | trunc 7}}
+      *Error:* {{.app.status.operationState.message}}
+      *Time:* {{.app.status.operationState.finishedAt}}
+    slack:
+      attachments: |
+        [{
+          "color": "#E96D76",
+          "fields": [
+            {"title": "Application", "value": "{{.app.metadata.name}}", "short": true},
+            {"title": "Environment", "value": "{{index .app.metadata.labels \"rideflow.io/environment\"}}", "short": true},
+            {"title": "Revision", "value": "{{.app.status.sync.revision | trunc 7}}", "short": true},
+            {"title": "Error", "value": "{{.app.status.operationState.message | trunc 200}}", "short": false}
+          ]
+        }]
+    github:
+      repoURLPath: "{{.app.spec.source.repoURL}}"
+      revisionPath: "{{.app.status.sync.revision}}"
+      status:
+        state: failure
+        label: "argocd/{{.app.metadata.name}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+
+  template.health-degraded: |
+    message: |
+      :warning: *{{.app.metadata.name}}* health DEGRADED
+      *Environment:* {{index .app.metadata.labels "rideflow.io/environment"}}
+      *Service:* {{index .app.metadata.labels "rideflow.io/service"}}
+      *Health:* {{.app.status.health.status}}
+      *Message:* {{.app.status.health.message}}
+      *Time:* {{now | date "2006-01-02T15:04:05Z07:00"}}
+    slack:
+      attachments: |
+        [{
+          "color": "#f4c030",
+          "fields": [
+            {"title": "Application", "value": "{{.app.metadata.name}}", "short": true},
+            {"title": "Environment", "value": "{{index .app.metadata.labels \"rideflow.io/environment\"}}", "short": true},
+            {"title": "Health", "value": "{{.app.status.health.status}}", "short": true},
+            {"title": "Message", "value": "{{.app.status.health.message | trunc 200}}", "short": false}
+          ]
+        }]
+
+  template.rollback-triggered: |
+    message: |
+      :rewind: *{{.app.metadata.name}}* ROLLBACK triggered
+      *Environment:* {{index .app.metadata.labels "rideflow.io/environment"}}
+      *Service:* {{index .app.metadata.labels "rideflow.io/service"}}
+      *Reason:* Analysis failed — error rate or latency exceeded threshold
+      *Previous Revision:* {{.app.status.sync.revision | trunc 7}}
+      *Time:* {{now | date "2006-01-02T15:04:05Z07:00"}}
+    slack:
+      attachments: |
+        [{
+          "color": "#E96D76",
+          "fields": [
+            {"title": "Application", "value": "{{.app.metadata.name}}", "short": true},
+            {"title": "Environment", "value": "{{index .app.metadata.labels \"rideflow.io/environment\"}}", "short": true},
+            {"title": "Action", "value": "Automatic Rollback", "short": true},
+            {"title": "Reason", "value": "Health analysis failed", "short": true}
+          ]
+        }]
+
+  # ---------------------------------------------------------------------------
+  # Triggers
+  # ---------------------------------------------------------------------------
+
+  trigger.on-sync-succeeded: |
+    - when: app.status.operationState.phase in ['Succeeded'] and app.status.sync.status == 'Synced'
+      send: [sync-succeeded]
+
+  trigger.on-sync-failed: |
+    - when: app.status.operationState.phase in ['Error', 'Failed']
+      send: [sync-failed]
+
+  trigger.on-health-degraded: |
+    - when: app.status.health.status == 'Degraded'
+      send: [health-degraded]
+
+  trigger.on-sync-running: |
+    - when: app.status.operationState.phase in ['Running']
+      oncePer: app.status.sync.revision
+      send: []
+
+  # ---------------------------------------------------------------------------
+  # Default triggers applied to all subscriptions
+  # ---------------------------------------------------------------------------
+  defaultTriggers: |
+    - on-sync-succeeded
+    - on-sync-failed
+    - on-health-degraded
+
+  # ---------------------------------------------------------------------------
+  # Context — shared variables available in templates
+  # ---------------------------------------------------------------------------
+  context: |
+    argocdUrl: https://argocd.rideflow.io
+
+---
+# ---------------------------------------------------------------------------
+# Notification secrets — references to actual secret values
+# Store real values in argocd-notifications-secret
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-notifications-secret
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+type: Opaque
+stringData:
+  # Slack bot token — replace with actual value via sealed-secrets or external-secrets
+  slack-token: "xoxb-PLACEHOLDER-replace-via-sealed-secret"
+  slack-signing-secret: "PLACEHOLDER-replace-via-sealed-secret"
+
+  # GitHub App credentials for commit status — replace with actual values
+  github-app-id: "PLACEHOLDER"
+  github-installation-id: "PLACEHOLDER"
+  github-private-key: |
+    PLACEHOLDER — replace with GitHub App private key PEM
+    via sealed-secrets or external-secrets-operator

@@ -1,0 +1,222 @@
+# Production environment overrides
+global:
+  environment: production
+  region: us-east-1
+  imageRegistry: ""
+  nodeSelector:
+    node-type: application
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                    - marketing-platform
+            topologyKey: topology.kubernetes.io/zone
+
+namespace: marketing-platform
+
+common:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 60
+    targetMemoryUtilizationPercentage: 70
+
+services:
+  seo-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  content-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  growth-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  email-service:
+    replicas: 5
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+  social-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  analytics-service:
+    replicas: 5
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+  personalization-service:
+    replicas: 5
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+  reputation-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  localization-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  commerce-service:
+    replicas: 5
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+  ai-content-service:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 4000m
+        memory: 4Gi
+
+ingress:
+  enabled: true
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: ""
+    alb.ingress.kubernetes.io/wafv2-acl-arn: ""
+    alb.ingress.kubernetes.io/shield-advanced-protection: "true"
+  hosts:
+    - host: api.marketing-platform.com
+      paths:
+        - path: /seo
+          pathType: Prefix
+          serviceName: seo-service
+          servicePort: 3001
+        - path: /content
+          pathType: Prefix
+          serviceName: content-service
+          servicePort: 3002
+        - path: /growth
+          pathType: Prefix
+          serviceName: growth-service
+          servicePort: 3003
+        - path: /email
+          pathType: Prefix
+          serviceName: email-service
+          servicePort: 3004
+        - path: /social
+          pathType: Prefix
+          serviceName: social-service
+          servicePort: 3005
+        - path: /analytics
+          pathType: Prefix
+          serviceName: analytics-service
+          servicePort: 3006
+        - path: /personalization
+          pathType: Prefix
+          serviceName: personalization-service
+          servicePort: 3007
+        - path: /reputation
+          pathType: Prefix
+          serviceName: reputation-service
+          servicePort: 3008
+        - path: /localization
+          pathType: Prefix
+          serviceName: localization-service
+          servicePort: 3009
+        - path: /commerce
+          pathType: Prefix
+          serviceName: commerce-service
+          servicePort: 3010
+        - path: /ai
+          pathType: Prefix
+          serviceName: ai-content-service
+          servicePort: 3011
+
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+  prometheusRule:
+    enabled: true
+
+networkPolicy:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+externalSecrets:
+  enabled: true
+  refreshInterval: 30m

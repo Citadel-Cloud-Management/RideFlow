@@ -1,0 +1,341 @@
+# OpenTelemetry Collector configuration for RideFlow EKS cluster
+# Deployed as a DaemonSet (node agent) + Deployment (gateway)
+# Handles metrics, logs, and traces pipeline with CloudWatch dual-shipping
+#
+# Deploy via: helm install rideflow-otel open-telemetry/opentelemetry-collector -f collector-config.yaml -n monitoring
+
+# ---------------------------------------------------------------------------
+# Receivers — ingest telemetry data
+# ---------------------------------------------------------------------------
+receivers:
+  # OTLP receiver for application traces and metrics
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        max_recv_msg_size_mib: 4
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - "https://*.rideflow.io"
+
+  # Prometheus receiver to scrape /metrics endpoints (fallback for non-OTLP services)
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["0.0.0.0:8888"]
+
+  # Host metrics from the node (CPU, memory, disk, network)
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      disk: {}
+      network: {}
+      filesystem: {}
+
+  # Kubernetes cluster metrics
+  k8s_cluster:
+    collection_interval: 30s
+    node_conditions_to_report:
+      - Ready
+      - MemoryPressure
+      - DiskPressure
+    distribution: kubernetes
+
+  # Filelog receiver for container logs
+  filelog:
+    include:
+      - /var/log/pods/*/*/*.log
+    exclude:
+      - /var/log/pods/*/otc-container/*.log
+    start_at: end
+    include_file_path: true
+    include_file_name: false
+    operators:
+      # Parse CRI format
+      - type: router
+        id: get-format
+        routes:
+          - output: parser-containerd
+            expr: 'body matches "^[^ Z]+ "'
+          - output: parser-docker
+            expr: 'body matches "^\\{"'
+
+      - type: regex_parser
+        id: parser-containerd
+        regex: '^(?P<time>[^ Z]+Z) (?P<stream>stdout|stderr) (?P<logtag>[^ ]*) ?(?P<log>.*)$'
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%fZ"
+
+      - type: json_parser
+        id: parser-docker
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%fZ"
+
+      # Move parsed log body
+      - type: move
+        from: attributes.log
+        to: body
+
+# ---------------------------------------------------------------------------
+# Processors — transform and enrich telemetry
+# ---------------------------------------------------------------------------
+processors:
+  # Batch processor to reduce export overhead
+  batch:
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+    timeout: 5s
+
+  # Memory limiter to prevent OOM
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 768
+    spike_limit_mib: 256
+
+  # Add Kubernetes metadata to all telemetry
+  k8sattributes:
+    auth_type: "serviceAccount"
+    passthrough: false
+    extract:
+      metadata:
+        - k8s.namespace.name
+        - k8s.deployment.name
+        - k8s.statefulset.name
+        - k8s.daemonset.name
+        - k8s.pod.name
+        - k8s.pod.uid
+        - k8s.node.name
+        - k8s.container.name
+      labels:
+        - tag_name: app
+          key: app.kubernetes.io/name
+          from: pod
+        - tag_name: project
+          key: app.kubernetes.io/part-of
+          from: pod
+        - tag_name: version
+          key: app.kubernetes.io/version
+          from: pod
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.ip
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+      - sources:
+          - from: connection
+
+  # Add resource attributes for RideFlow context
+  resource:
+    attributes:
+      - key: deployment.environment
+        from_attribute: k8s.namespace.name
+        action: upsert
+      - key: service.namespace
+        from_attribute: k8s.namespace.name
+        action: upsert
+      - key: cloud.provider
+        value: aws
+        action: upsert
+      - key: cloud.platform
+        value: aws_eks
+        action: upsert
+      - key: cloud.region
+        value: us-east-1
+        action: upsert
+      - key: project
+        value: rideflow
+        action: upsert
+
+  # Resource detection for AWS metadata
+  resourcedetection:
+    detectors:
+      - env
+      - eks
+      - ec2
+    timeout: 5s
+    override: false
+    ec2:
+      tags:
+        - "^Project$"
+        - "^Environment$"
+
+  # Filter out noisy health check spans
+  filter/traces:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "/health"'
+        - 'attributes["http.route"] == "/ready"'
+        - 'attributes["http.route"] == "/metrics"'
+
+  # Tail sampling — keep errors and slow requests, sample normal
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 1000
+    policies:
+      # Always keep error traces
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes:
+            - ERROR
+      # Always keep slow traces (>2s)
+      - name: slow-traces
+        type: latency
+        latency:
+          threshold_ms: 2000
+      # Sample 10% of normal traces
+      - name: probabilistic-sampling
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+# ---------------------------------------------------------------------------
+# Exporters — send telemetry to backends
+# ---------------------------------------------------------------------------
+exporters:
+  # Prometheus remote write (for Prometheus server)
+  prometheusremotewrite:
+    endpoint: http://rideflow-monitoring-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+    resource_to_telemetry_conversion:
+      enabled: true
+    external_labels:
+      collector: otel
+
+  # Loki exporter (for log aggregation)
+  loki:
+    endpoint: http://rideflow-loki-gateway.monitoring.svc.cluster.local:3100/loki/api/v1/push
+    tenant_id: rideflow
+    labels:
+      resource:
+        k8s.namespace.name: "namespace"
+        k8s.pod.name: "pod"
+        k8s.container.name: "container"
+        app: "service"
+      attributes:
+        level: "level"
+
+  # OTLP exporter to Tempo (for traces)
+  otlp/tempo:
+    endpoint: rideflow-tempo-distributor.monitoring.svc.cluster.local:4317
+    tls:
+      insecure: true
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+
+  # AWS CloudWatch (via ADOT exporter for dual-shipping)
+  awscloudwatchlogs:
+    log_group_name: "/rideflow/${ENVIRONMENT}/application"
+    log_stream_name: "${NODE_NAME}"
+    region: us-east-1
+    log_retention: 30
+    raw_log: false
+
+  awsemfexporter:
+    region: us-east-1
+    namespace: "RideFlow/Application"
+    log_group_name: "/rideflow/${ENVIRONMENT}/metrics"
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  # Debug exporter (disabled in production, useful for dev)
+  debug:
+    verbosity: basic
+    sampling_initial: 5
+    sampling_thereafter: 200
+
+# ---------------------------------------------------------------------------
+# Extensions
+# ---------------------------------------------------------------------------
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+  pprof:
+    endpoint: 0.0.0.0:1777
+
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+# ---------------------------------------------------------------------------
+# Service — wire receivers, processors, and exporters into pipelines
+# ---------------------------------------------------------------------------
+service:
+  extensions:
+    - health_check
+    - pprof
+    - zpages
+
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      address: 0.0.0.0:8888
+
+  pipelines:
+    # Traces pipeline: OTLP -> enrich -> filter -> sample -> Tempo + CloudWatch
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - k8sattributes
+        - resource
+        - resourcedetection
+        - filter/traces
+        - tail_sampling
+        - batch
+      exporters:
+        - otlp/tempo
+
+    # Metrics pipeline: OTLP + Prometheus + host -> enrich -> Prometheus + CloudWatch
+    metrics:
+      receivers:
+        - otlp
+        - prometheus
+        - hostmetrics
+      processors:
+        - memory_limiter
+        - k8sattributes
+        - resource
+        - resourcedetection
+        - batch
+      exporters:
+        - prometheusremotewrite
+        - awsemfexporter
+
+    # Logs pipeline: filelog -> enrich -> Loki + CloudWatch
+    logs:
+      receivers:
+        - filelog
+      processors:
+        - memory_limiter
+        - k8sattributes
+        - resource
+        - resourcedetection
+        - batch
+      exporters:
+        - loki
+        - awscloudwatchlogs

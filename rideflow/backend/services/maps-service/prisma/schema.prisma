@@ -1,0 +1,618 @@
+// This is your Prisma schema file for the Maps Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum TravelMode {
+  driving
+  walking
+  bicycling
+  transit
+}
+
+enum TrafficCondition {
+  unknown
+  free_flow
+  light
+  moderate
+  heavy
+  blocked
+}
+
+enum MapProvider {
+  google
+  mapbox
+  here
+  osm
+}
+
+enum GeofenceType {
+  circular
+  polygon
+  rectangle
+}
+
+enum GeofenceAction {
+  alert
+  restrict
+  surge
+  notify_driver
+  log_only
+}
+
+// ===========================================
+// CACHED ROUTE MODEL
+// Stores cached route calculations for performance
+// ===========================================
+model CachedRoute {
+  id                  String      @id @default(uuid())
+
+  // Route key (hash of origin, destination, options)
+  cache_key           String      @unique
+
+  // Origin location
+  origin_lat          Float
+  origin_lng          Float
+  origin_place_id     String?
+
+  // Destination location
+  destination_lat     Float
+  destination_lng     Float
+  destination_place_id String?
+
+  // Waypoints (stored as JSON array)
+  waypoints           Json?
+
+  // Route options
+  travel_mode         TravelMode  @default(driving)
+  avoid_tolls         Boolean     @default(false)
+  avoid_highways      Boolean     @default(false)
+  optimize_waypoints  Boolean     @default(false)
+
+  // Route result
+  distance            Int         // meters
+  duration            Int         // seconds
+  duration_in_traffic Int?        // seconds with traffic
+  polyline            String      @db.Text
+
+  // Route steps (JSON array of step objects)
+  steps               Json?
+
+  // Bounds
+  bounds_ne_lat       Float?
+  bounds_ne_lng       Float?
+  bounds_sw_lat       Float?
+  bounds_sw_lng       Float?
+
+  // Toll info
+  has_tolls           Boolean     @default(false)
+  toll_cost           Decimal?    @db.Decimal(10, 2)
+  toll_currency       String?
+
+  // Alternative routes (JSON array)
+  alternatives        Json?
+
+  // Warnings
+  warnings            String[]
+
+  // Provider that generated this route
+  provider            MapProvider @default(google)
+
+  // Cache validity
+  expires_at          DateTime
+  hit_count           Int         @default(0)
+  last_accessed_at    DateTime    @default(now())
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([cache_key])
+  @@index([origin_lat, origin_lng])
+  @@index([destination_lat, destination_lng])
+  @@index([expires_at])
+  @@index([provider])
+  @@index([travel_mode])
+
+  @@map("cached_routes")
+}
+
+// ===========================================
+// GEOFENCE MODEL
+// Defines geographic boundaries for various purposes
+// ===========================================
+model Geofence {
+  id              String          @id @default(uuid())
+
+  // Identification
+  name            String
+  code            String          @unique
+  description     String?
+
+  // Type and geometry
+  type            GeofenceType
+
+  // For circular geofences
+  center_lat      Float?
+  center_lng      Float?
+  radius_meters   Int?
+
+  // For polygon/rectangle geofences (GeoJSON)
+  geometry        Json?
+
+  // Bounding box (for quick filtering)
+  bbox_min_lat    Float
+  bbox_min_lng    Float
+  bbox_max_lat    Float
+  bbox_max_lng    Float
+
+  // Actions and rules
+  action          GeofenceAction  @default(log_only)
+  action_config   Json?           // Additional action configuration
+
+  // Surge pricing (if action is 'surge')
+  surge_multiplier Decimal?       @db.Decimal(4, 2)
+
+  // Restrictions (if action is 'restrict')
+  allowed_vehicle_types String[]
+  denied_vehicle_types  String[]
+
+  // Scheduling
+  active_days     Int[]           // 0=Sunday, 1=Monday, etc.
+  active_start_time String?       // HH:MM format
+  active_end_time   String?       // HH:MM format
+
+  // Status
+  is_active       Boolean         @default(true)
+  priority        Int             @default(0)
+
+  // Metadata
+  tags            String[]
+  metadata        Json?
+
+  // Audit
+  created_by      String?
+  created_at      DateTime        @default(now())
+  updated_at      DateTime        @updatedAt
+
+  @@index([code])
+  @@index([type])
+  @@index([is_active])
+  @@index([action])
+  @@index([bbox_min_lat, bbox_max_lat])
+  @@index([bbox_min_lng, bbox_max_lng])
+
+  @@map("geofences")
+}
+
+// ===========================================
+// PLACE CACHE MODEL
+// Caches place details and geocoding results
+// ===========================================
+model PlaceCache {
+  id                  String      @id @default(uuid())
+
+  // Place identification
+  place_id            String      @unique
+  provider            MapProvider @default(google)
+
+  // Location
+  lat                 Float
+  lng                 Float
+
+  // Address components
+  formatted_address   String
+  name                String?
+
+  // Structured address
+  street_number       String?
+  route               String?
+  neighborhood        String?
+  locality            String?     // city
+  admin_area_1        String?     // state/province
+  admin_area_2        String?     // county
+  country             String?
+  country_code        String?
+  postal_code         String?
+
+  // Place details
+  types               String[]
+  rating              Float?
+  price_level         Int?        // 0-4
+  business_status     String?
+
+  // Contact info
+  phone_number        String?
+  website             String?
+
+  // Operating hours (JSON)
+  opening_hours       Json?
+
+  // Photos (array of photo references)
+  photo_references    String[]
+
+  // Viewport/bounds
+  viewport_ne_lat     Float?
+  viewport_ne_lng     Float?
+  viewport_sw_lat     Float?
+  viewport_sw_lng     Float?
+
+  // Cache validity
+  expires_at          DateTime
+  hit_count           Int         @default(0)
+  last_accessed_at    DateTime    @default(now())
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([place_id])
+  @@index([provider])
+  @@index([lat, lng])
+  @@index([locality])
+  @@index([country_code])
+  @@index([expires_at])
+
+  @@map("place_cache")
+}
+
+// ===========================================
+// TRAFFIC DATA MODEL
+// Stores real-time and historical traffic data
+// ===========================================
+model TrafficData {
+  id                  String          @id @default(uuid())
+
+  // Location (using H3 hexagon or grid cell)
+  location_lat        Float
+  location_lng        Float
+  h3_index            String?         // H3 hexagon index for efficient spatial queries
+  grid_cell           String?         // Alternative grid cell identifier
+
+  // Traffic conditions
+  condition           TrafficCondition
+  speed_kph           Float?
+  free_flow_speed_kph Float?
+  congestion_level    Int?            // 0-100
+
+  // Jam factor (0 = free flow, 10 = completely blocked)
+  jam_factor          Float?
+
+  // Road segment info
+  road_name           String?
+  road_type           String?         // highway, arterial, local, etc.
+
+  // Direction (bearing in degrees)
+  direction           Int?
+
+  // Incident info
+  has_incident        Boolean         @default(false)
+  incident_type       String?         // accident, construction, event, etc.
+  incident_severity   Int?            // 1-5
+  incident_description String?
+
+  // Time context
+  hour_of_day         Int             // 0-23
+  day_of_week         Int             // 0=Sunday
+  is_holiday          Boolean         @default(false)
+
+  // Provider
+  provider            MapProvider     @default(google)
+
+  // Data validity
+  recorded_at         DateTime
+  expires_at          DateTime
+
+  // Audit
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@index([h3_index])
+  @@index([grid_cell])
+  @@index([location_lat, location_lng])
+  @@index([condition])
+  @@index([recorded_at])
+  @@index([hour_of_day, day_of_week])
+  @@index([provider])
+  @@index([expires_at])
+
+  @@map("traffic_data")
+}
+
+// ===========================================
+// TRAFFIC HISTORY MODEL
+// Aggregated historical traffic patterns
+// ===========================================
+model TrafficHistory {
+  id                  String          @id @default(uuid())
+
+  // Location identifier
+  h3_index            String
+
+  // Time aggregation
+  hour_of_day         Int             // 0-23
+  day_of_week         Int             // 0=Sunday
+
+  // Aggregated metrics
+  avg_speed_kph       Float
+  avg_congestion      Float           // 0-100
+  avg_jam_factor      Float           // 0-10
+
+  // Statistical measures
+  min_speed_kph       Float?
+  max_speed_kph       Float?
+  std_dev_speed       Float?
+
+  // Sample info
+  sample_count        Int
+
+  // Seasonal adjustment
+  is_school_period    Boolean         @default(true)
+  is_summer           Boolean         @default(false)
+
+  // Confidence
+  confidence_score    Float           @default(0.5)
+
+  // Audit
+  last_updated_at     DateTime
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+
+  @@unique([h3_index, hour_of_day, day_of_week])
+  @@index([h3_index])
+  @@index([hour_of_day])
+  @@index([day_of_week])
+
+  @@map("traffic_history")
+}
+
+// ===========================================
+// GEOCODING CACHE MODEL
+// Caches address-to-coordinate lookups
+// ===========================================
+model GeocodingCache {
+  id                  String      @id @default(uuid())
+
+  // Query
+  query_hash          String      @unique
+  query_text          String
+  query_language      String?
+  query_region        String?
+
+  // Result
+  result_count        Int
+  results             Json        // Array of geocoding results
+
+  // Primary result
+  primary_lat         Float?
+  primary_lng         Float?
+  primary_place_id    String?
+  primary_formatted   String?
+
+  // Provider
+  provider            MapProvider @default(google)
+
+  // Cache validity
+  expires_at          DateTime
+  hit_count           Int         @default(0)
+  last_accessed_at    DateTime    @default(now())
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([query_hash])
+  @@index([primary_lat, primary_lng])
+  @@index([provider])
+  @@index([expires_at])
+
+  @@map("geocoding_cache")
+}
+
+// ===========================================
+// DISTANCE MATRIX CACHE MODEL
+// Caches distance/duration calculations between points
+// ===========================================
+model DistanceMatrixCache {
+  id                  String      @id @default(uuid())
+
+  // Cache key
+  cache_key           String      @unique
+
+  // Origin
+  origin_lat          Float
+  origin_lng          Float
+
+  // Destination
+  destination_lat     Float
+  destination_lng     Float
+
+  // Options
+  travel_mode         TravelMode  @default(driving)
+  departure_time      DateTime?
+
+  // Results
+  distance            Int         // meters
+  duration            Int         // seconds
+  duration_in_traffic Int?        // seconds with traffic
+
+  // Provider
+  provider            MapProvider @default(google)
+
+  // Cache validity
+  expires_at          DateTime
+  hit_count           Int         @default(0)
+  last_accessed_at    DateTime    @default(now())
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([cache_key])
+  @@index([origin_lat, origin_lng])
+  @@index([destination_lat, destination_lng])
+  @@index([expires_at])
+
+  @@map("distance_matrix_cache")
+}
+
+// ===========================================
+// MAP PROVIDER USAGE MODEL
+// Tracks API usage per provider for billing/monitoring
+// ===========================================
+model MapProviderUsage {
+  id              String      @id @default(uuid())
+
+  // Provider
+  provider        MapProvider
+
+  // API endpoint/feature
+  endpoint        String      // route, geocode, places, traffic, etc.
+
+  // Usage metrics
+  request_count   Int         @default(1)
+
+  // Time period
+  usage_date      DateTime    @db.Date
+  usage_hour      Int?        // 0-23 for hourly breakdown
+
+  // Cost tracking
+  estimated_cost  Decimal?    @db.Decimal(10, 4)
+  currency        String      @default("USD")
+
+  // Audit
+  created_at      DateTime    @default(now())
+  updated_at      DateTime    @updatedAt
+
+  @@unique([provider, endpoint, usage_date, usage_hour])
+  @@index([provider])
+  @@index([endpoint])
+  @@index([usage_date])
+
+  @@map("map_provider_usage")
+}
+
+// ===========================================
+// PLACE MODEL
+// Stores detailed place information for autocomplete and POIs
+// ===========================================
+model Place {
+  id                  String      @id @default(uuid())
+
+  // Place identification
+  place_id            String      @unique  // External provider ID
+  name                String
+
+  // Address
+  address             String?
+  formatted_address   String?
+
+  // Location (stored as lat/lng pair)
+  location_lat        Float
+  location_lng        Float
+
+  // Place type and category
+  type                String?     // restaurant, airport, hotel, etc.
+  types               String[]    // Multiple types
+  category            String?
+
+  // Provider information
+  provider            MapProvider @default(google)
+
+  // Additional metadata
+  metadata            Json?       // Rating, photos, hours, etc.
+
+  // Contact info
+  phone_number        String?
+  website             String?
+
+  // Popularity/usage tracking
+  search_count        Int         @default(0)
+  selection_count     Int         @default(0)
+
+  // Status
+  is_active           Boolean     @default(true)
+  is_verified         Boolean     @default(false)
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([place_id])
+  @@index([name])
+  @@index([type])
+  @@index([location_lat, location_lng])
+  @@index([provider])
+  @@index([is_active])
+  @@index([search_count])
+
+  @@map("places")
+}
+
+// ===========================================
+// ROUTE HISTORY MODEL
+// Stores user's route history for suggestions and analytics
+// ===========================================
+model RouteHistory {
+  id                  String      @id @default(uuid())
+
+  // User reference
+  user_id             String
+
+  // Origin location
+  origin_lat          Float
+  origin_lng          Float
+  origin_address      String?
+  origin_place_id     String?
+  origin_name         String?
+
+  // Destination location
+  destination_lat     Float
+  destination_lng     Float
+  destination_address String?
+  destination_place_id String?
+  destination_name    String?
+
+  // Route details
+  distance            Int         // meters
+  duration            Int?        // seconds
+  travel_mode         TravelMode  @default(driving)
+
+  // Usage tracking
+  used_at             DateTime    @default(now())
+  use_count           Int         @default(1)
+  last_used_at        DateTime    @default(now())
+
+  // Favorite/saved status
+  is_favorite         Boolean     @default(false)
+  label               String?     // "Home", "Work", etc.
+
+  // Associated ride (if applicable)
+  ride_id             String?
+
+  // Audit
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
+
+  @@index([user_id])
+  @@index([origin_lat, origin_lng])
+  @@index([destination_lat, destination_lng])
+  @@index([used_at])
+  @@index([last_used_at])
+  @@index([is_favorite])
+  @@index([user_id, is_favorite])
+  @@index([ride_id])
+
+  @@map("route_history")
+}

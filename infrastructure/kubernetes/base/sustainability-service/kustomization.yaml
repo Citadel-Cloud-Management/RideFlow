@@ -1,0 +1,18 @@
+# ===========================================
+# Sustainability Service Kustomization
+# ===========================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml
+  - pdb.yaml
+
+commonLabels:
+  app.kubernetes.io/name: sustainability-service
+  app.kubernetes.io/component: backend
+  app.kubernetes.io/part-of: rideflow

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "marketing-platform.fullname" . }}-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "marketing-platform.labels" . | nindent 4 }}
+data:
+  AWS_REGION: {{ .Values.global.region }}
+  NODE_ENV: {{ .Values.global.environment }}
+  LOG_LEVEL: "info"
+  CORS_ORIGIN: "*"

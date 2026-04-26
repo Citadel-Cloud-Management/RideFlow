@@ -1,0 +1,301 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "rideflow-saas-metrics",
+    "title": "RideFlow — SaaS Business Metrics",
+    "description": "MRR, tenant activity, trial conversion, revenue, and billing webhook health",
+    "tags": ["rideflow", "saas", "billing", "revenue"],
+    "timezone": "browser",
+    "schemaVersion": 39,
+    "version": 1,
+    "refresh": "1m",
+    "time": { "from": "now-30d", "to": "now" },
+    "templating": {
+      "list": [
+        {
+          "name": "namespace",
+          "type": "query",
+          "datasource": { "uid": "prometheus" },
+          "query": "label_values(rideflow_mrr_cents, namespace)",
+          "current": { "text": "production", "value": "production" },
+          "refresh": 2
+        }
+      ]
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Monthly Recurring Revenue (MRR)",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_mrr_cents{namespace=\"$namespace\"}) / 100",
+            "legendFormat": "MRR"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "currencyUSD",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "yellow", "value": 50000 },
+                { "color": "green", "value": 100000 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Active Tenants",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_active_tenants{namespace=\"$namespace\"})",
+            "legendFormat": "Total"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none" } }
+      },
+      {
+        "id": 3,
+        "title": "Trial Tenants",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_active_tenants{namespace=\"$namespace\", plan=\"trial\"})",
+            "legendFormat": "Trials"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none" } }
+      },
+      {
+        "id": 4,
+        "title": "Churn Rate (30d)",
+        "type": "stat",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+        "targets": [
+          {
+            "expr": "(sum(increase(rideflow_tenant_churned_total{namespace=\"$namespace\"}[30d])) / sum(rideflow_active_tenants{namespace=\"$namespace\"})) * 100",
+            "legendFormat": "Churn %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "decimals": 2,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 3 },
+                { "color": "red", "value": 7 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 10,
+        "title": "MRR Trend (New vs Churned)",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_mrr_cents{namespace=\"$namespace\"}) / 100",
+            "legendFormat": "Total MRR"
+          },
+          {
+            "expr": "sum(increase(rideflow_mrr_new_cents{namespace=\"$namespace\"}[1d])) / 100",
+            "legendFormat": "New MRR (daily)"
+          },
+          {
+            "expr": "sum(increase(rideflow_mrr_churned_cents{namespace=\"$namespace\"}[1d])) / 100 * -1",
+            "legendFormat": "Churned MRR (daily)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "currencyUSD",
+            "custom": { "fillOpacity": 15, "stacking": { "mode": "none" } }
+          },
+          "overrides": [
+            {
+              "matcher": { "id": "byName", "options": "Churned MRR (daily)" },
+              "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }]
+            },
+            {
+              "matcher": { "id": "byName", "options": "New MRR (daily)" },
+              "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }]
+            }
+          ]
+        }
+      },
+      {
+        "id": 11,
+        "title": "Active Tenants by Plan",
+        "type": "piechart",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+        "targets": [
+          {
+            "expr": "sum(rideflow_active_tenants{namespace=\"$namespace\"}) by (plan)",
+            "legendFormat": "{{ plan }}"
+          }
+        ],
+        "options": {
+          "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] },
+          "tooltip": { "mode": "single" },
+          "pieType": "donut"
+        }
+      },
+      {
+        "id": 20,
+        "title": "Trial Conversion Funnel",
+        "description": "Trial started -> Active usage -> Converted to paid",
+        "type": "bargauge",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+        "targets": [
+          {
+            "expr": "sum(increase(rideflow_trial_started_total{namespace=\"$namespace\"}[30d]))",
+            "legendFormat": "Trials Started"
+          },
+          {
+            "expr": "sum(increase(rideflow_trial_activated_total{namespace=\"$namespace\"}[30d]))",
+            "legendFormat": "Trials Activated"
+          },
+          {
+            "expr": "sum(increase(rideflow_trial_converted_total{namespace=\"$namespace\"}[30d]))",
+            "legendFormat": "Converted to Paid"
+          },
+          {
+            "expr": "sum(increase(rideflow_trial_expired_total{namespace=\"$namespace\"}[30d]))",
+            "legendFormat": "Expired (lost)"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "none" } },
+        "options": { "orientation": "horizontal", "displayMode": "gradient" }
+      },
+      {
+        "id": 21,
+        "title": "Revenue per Tenant (top 20)",
+        "description": "Heatmap of revenue contribution by tenant",
+        "type": "table",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+        "targets": [
+          {
+            "expr": "topk(20, sum(rideflow_tenant_revenue_cents{namespace=\"$namespace\"}) by (tenant_id, tenant_name, plan)) / 100",
+            "legendFormat": "{{ tenant_name }}",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "renameByName": {
+                "tenant_name": "Tenant",
+                "plan": "Plan",
+                "Value": "Revenue (USD)"
+              },
+              "excludeByName": { "Time": true, "tenant_id": true }
+            }
+          },
+          { "id": "sortBy", "options": { "fields": {}, "sort": [{ "field": "Revenue (USD)", "desc": true }] } }
+        ],
+        "fieldConfig": {
+          "overrides": [
+            {
+              "matcher": { "id": "byName", "options": "Revenue (USD)" },
+              "properties": [
+                { "id": "unit", "value": "currencyUSD" },
+                { "id": "custom.displayMode", "value": "color-background-solid" },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      { "color": "blue", "value": null },
+                      { "color": "green", "value": 1000 },
+                      { "color": "orange", "value": 10000 },
+                      { "color": "red", "value": 50000 }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 30,
+        "title": "API Usage by Tenant (req/min)",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+        "targets": [
+          {
+            "expr": "topk(10, sum(rate(http_requests_total{namespace=\"$namespace\"}[5m])) by (tenant_id)) * 60",
+            "legendFormat": "{{ tenant_id }}"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "reqpm", "custom": { "fillOpacity": 10 } } }
+      },
+      {
+        "id": 31,
+        "title": "Billing Webhook Success Rate",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+        "targets": [
+          {
+            "expr": "(sum(rate(rideflow_payment_webhook_success_total{namespace=\"$namespace\"}[5m])) by (gateway) / (sum(rate(rideflow_payment_webhook_success_total{namespace=\"$namespace\"}[5m])) by (gateway) + sum(rate(rideflow_payment_webhook_errors_total{namespace=\"$namespace\"}[5m])) by (gateway))) * 100",
+            "legendFormat": "{{ gateway }}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 90,
+            "max": 100,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "yellow", "value": 95 },
+                { "color": "green", "value": 99 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 40,
+        "title": "Payment Gateway Error Breakdown",
+        "type": "timeseries",
+        "datasource": { "uid": "prometheus" },
+        "gridPos": { "h": 8, "w": 24, "x": 0, "y": 28 },
+        "targets": [
+          {
+            "expr": "sum(rate(rideflow_payment_webhook_errors_total{namespace=\"$namespace\"}[5m])) by (gateway, error_type)",
+            "legendFormat": "{{ gateway }} — {{ error_type }}"
+          }
+        ],
+        "fieldConfig": { "defaults": { "unit": "ops", "custom": { "fillOpacity": 20 } } }
+      }
+    ]
+  }
+}

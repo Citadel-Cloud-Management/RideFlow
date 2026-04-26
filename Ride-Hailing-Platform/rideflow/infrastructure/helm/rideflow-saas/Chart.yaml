@@ -1,0 +1,15 @@
+apiVersion: v2
+name: rideflow-saas
+description: Helm chart for RideFlow SaaS services (tenant-service, billing-service)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - rideflow
+  - saas
+  - tenant
+  - billing
+  - microservices
+maintainers:
+  - name: RideFlow Platform Team
+home: https://github.com/rideflow/rideflow

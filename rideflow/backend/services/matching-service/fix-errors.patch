@@ -1,0 +1,40 @@
+--- a/src/ml/inference.ts
++++ b/src/ml/inference.ts
+@@ -10,7 +10,7 @@ import { FeatureExtractor } from './features';
+ import { logger } from '../config/logger';
+ import { FeatureVector, PredictionResult, Driver, RideRequest } from '../types/ml';
+ import Redis from 'ioredis';
+-import LRU from 'lru-cache';
++import { LRUCache } from 'lru-cache';
+ 
+ export interface InferenceConfig {
+   modelPath: string;
+@@ -37,7 +37,7 @@ export interface InferenceMetrics {
+ }
+ 
+ export class InferenceEngine {
+-  private model: MLMatchingModel;
++  private model!: MLMatchingModel;
+   private featureExtractor: FeatureExtractor;
+   private config: InferenceConfig;
+   private redis: Redis;
+-  private memoryCache: LRU<string, PredictionResult>;
++  private memoryCache: LRUCache<string, PredictionResult>;
+   private batchQueue: Array<{
+@@ -61,7 +61,7 @@ export class InferenceEngine {
+     this.featureExtractor = featureExtractor;
+ 
+     // Initialize memory cache
+-    this.memoryCache = new LRU<string, PredictionResult>({
++    this.memoryCache = new LRUCache<string, PredictionResult>({
+       max: 10000,
+       ttl: config.cacheTTL * 1000,
+     });
+@@ -377,6 +377,7 @@ export class InferenceEngine {
+ 
+     const dummyRequest: RideRequest = {
+       id: 'warmup-request',
++      riderId: 'warmup-rider',
+       pickupLocation: { lat: 37.7849, lng: -122.4094 },
+       dropoffLocation: { lat: 37.7949, lng: -122.3994 },
+       requestedAt: new Date(),

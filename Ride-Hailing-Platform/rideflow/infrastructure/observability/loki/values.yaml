@@ -1,0 +1,294 @@
+# Loki Helm values for RideFlow EKS cluster
+# Chart: grafana/loki (SimpleScalable mode)
+# Version: ~6.x
+# Usage: helm install rideflow-loki grafana/loki -f values.yaml -n monitoring
+
+fullnameOverride: rideflow-loki
+
+deploymentMode: SimpleScalable
+
+# ---------------------------------------------------------------------------
+# Loki configuration
+# ---------------------------------------------------------------------------
+loki:
+  auth_enabled: true
+
+  commonConfig:
+    replication_factor: 3
+
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+
+  storage:
+    type: s3
+    bucketNames:
+      chunks: rideflow-loki-chunks
+      ruler: rideflow-loki-ruler
+      admin: rideflow-loki-admin
+    s3:
+      region: us-east-1
+      # Use IRSA for authentication — no access keys
+      # serviceAccount annotations set below
+
+  limits_config:
+    retention_period: 720h  # 30 days for production
+    max_query_series: 5000
+    max_query_lookback: 720h
+    max_entries_limit_per_query: 10000
+    ingestion_rate_mb: 20
+    ingestion_burst_size_mb: 40
+    per_stream_rate_limit: 5MB
+    per_stream_rate_limit_burst: 15MB
+
+  # Per-tenant overrides
+  overrides:
+    staging:
+      retention_period: 168h  # 7 days for staging
+
+  compactor:
+    retention_enabled: true
+    delete_request_store: s3
+    compaction_interval: 10m
+
+  querier:
+    max_concurrent: 10
+
+  query_scheduler:
+    max_outstanding_requests_per_tenant: 2048
+
+  ruler:
+    enable_api: true
+    storage:
+      type: s3
+      s3:
+        bucketnames: rideflow-loki-ruler
+
+# ---------------------------------------------------------------------------
+# Read path (query-frontend + querier)
+# ---------------------------------------------------------------------------
+read:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: ["read"]
+            topologyKey: kubernetes.io/hostname
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Write path (distributor + ingester)
+# ---------------------------------------------------------------------------
+write:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: gp3
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: ["write"]
+          topologyKey: kubernetes.io/hostname
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Backend (compactor + ruler + index-gateway)
+# ---------------------------------------------------------------------------
+backend:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: gp3
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# ---------------------------------------------------------------------------
+# Gateway (nginx)
+# ---------------------------------------------------------------------------
+gateway:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
+# Service account with IRSA
+# ---------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: rideflow-loki
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::role/rideflow-loki-s3-access"
+
+# ---------------------------------------------------------------------------
+# Promtail DaemonSet for log collection
+# ---------------------------------------------------------------------------
+promtail:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  securityContext:
+    runAsUser: 0
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+      add: ["SYS_PTRACE"]
+
+  tolerations:
+    - operator: Exists
+      effect: NoSchedule
+
+  config:
+    clients:
+      - url: http://rideflow-loki-gateway.monitoring.svc.cluster.local:3100/loki/api/v1/push
+        tenant_id: rideflow
+
+    positions:
+      filename: /run/promtail/positions.yaml
+
+    scrape_configs:
+      # Scrape all pod logs
+      - job_name: kubernetes-pods
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: drop
+            regex: "false"
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            target_label: container
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: service
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_part_of]
+            target_label: project
+
+        pipeline_stages:
+          # Detect and parse JSON (pino structured logs)
+          - json:
+              expressions:
+                level: level
+                msg: msg
+                requestId: requestId
+                traceId: traceId
+                service: service
+                userId: userId
+                err: err
+
+          # Set log level as label
+          - labels:
+              level:
+              service:
+
+          # Extract traceId for Tempo correlation
+          - labels:
+              traceId:
+
+          # Timestamp from pino time field
+          - timestamp:
+              source: time
+              format: Unix
+              fallback_formats:
+                - RFC3339
+                - RFC3339Nano
+
+          # Drop debug logs in production
+          - match:
+              selector: '{namespace="production"} |= "level" |= "debug"'
+              action: drop
+              drop_counter_reason: debug_in_production
+
+          # Redact sensitive data
+          - replace:
+              expression: '"(password|token|secret|authorization)":\s*"[^"]*"'
+              replace: '"$1":"[REDACTED]"'
+
+# ---------------------------------------------------------------------------
+# Monitoring
+# ---------------------------------------------------------------------------
+monitoring:
+  selfMonitoring:
+    enabled: true
+    grafanaAgent:
+      installOperator: false
+  serviceMonitor:
+    enabled: true
+    labels:
+      monitoring: rideflow
+
+# ---------------------------------------------------------------------------
+# Common labels
+# ---------------------------------------------------------------------------
+commonLabels:
+  project: rideflow
+  managed-by: helm

@@ -1,0 +1,403 @@
+# ===========================================
+# RideFlow SaaS PR Checks
+# ===========================================
+# Runs on pull requests targeting main.
+# Validates code quality, tests, schemas,
+# bundle size, and commit conventions.
+# ===========================================
+name: SaaS PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'Ride-Hailing-Platform/rideflow/backend/services/tenant-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/billing-service/**'
+      - 'Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/**'
+      - 'Ride-Hailing-Platform/rideflow/packages/**'
+      - 'Ride-Hailing-Platform/rideflow/apps/web-app/**'
+      - 'Ride-Hailing-Platform/rideflow/turbo.json'
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '8'
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+concurrency:
+  group: saas-pr-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ===========================================
+  # PR TITLE CONVENTIONAL COMMIT CHECK
+  # ===========================================
+  pr-title-check:
+    name: PR Title Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate PR title follows conventional commits
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            refactor
+            docs
+            test
+            chore
+            perf
+            ci
+          scopes: |
+            tenant-service
+            billing-service
+            onboarding-service
+            saas
+            shared-types
+            shared-utils
+            shared-middleware
+          requireScope: false
+          subjectPattern: ^(?![A-Z]).+$
+          subjectPatternError: |
+            The subject "{subject}" must not start with an uppercase letter.
+            Use lowercase: "feat(tenant-service): add multi-tenant routing"
+
+  # ===========================================
+  # LINT & TYPECHECK (Turbo cached)
+  # ===========================================
+  lint-typecheck:
+    name: Lint & Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Restore Turbo cache
+        uses: actions/cache@v4
+        with:
+          path: Ride-Hailing-Platform/rideflow/.turbo
+          key: turbo-pr-lint-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-pr-lint-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-
+            turbo-pr-lint-${{ runner.os }}-
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Run lint
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo lint \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+      - name: Run typecheck
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo type-check \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+  # ===========================================
+  # UNIT TESTS WITH COVERAGE
+  # ===========================================
+  unit-tests:
+    name: Unit Tests & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: rideflow_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: rideflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://rideflow_test:test_password@localhost:5432/rideflow_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Restore Turbo cache
+        uses: actions/cache@v4
+        with:
+          path: Ride-Hailing-Platform/rideflow/.turbo
+          key: turbo-pr-test-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-pr-test-${{ runner.os }}-${{ hashFiles('Ride-Hailing-Platform/rideflow/pnpm-lock.yaml') }}-
+            turbo-pr-test-${{ runner.os }}-
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo generate \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+      - name: Run database migrations
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo db:migrate \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service'
+
+      - name: Run unit tests with coverage
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          pnpm turbo test \
+            --filter='./backend/services/tenant-service' \
+            --filter='./backend/services/billing-service' \
+            --filter='./backend/services/onboarding-service' \
+            -- --coverage --reporter=default --reporter=junit --outputFile=junit-report.xml
+
+      - name: Generate coverage summary for PR
+        if: always()
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          echo "## Test Coverage Report" > coverage-comment.md
+          echo "" >> coverage-comment.md
+          echo "| Service | Lines | Branches | Functions | Statements |" >> coverage-comment.md
+          echo "|---------|-------|----------|-----------|------------|" >> coverage-comment.md
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            COVERAGE_FILE="backend/services/${SERVICE}/coverage/coverage-summary.json"
+            if [ -f "$COVERAGE_FILE" ]; then
+              LINES=$(jq '.total.lines.pct' "$COVERAGE_FILE")
+              BRANCHES=$(jq '.total.branches.pct' "$COVERAGE_FILE")
+              FUNCTIONS=$(jq '.total.functions.pct' "$COVERAGE_FILE")
+              STMTS=$(jq '.total.statements.pct' "$COVERAGE_FILE")
+              STATUS=""
+              if (( $(echo "$LINES < 80" | bc -l) )); then STATUS=" :x:"; else STATUS=" :white_check_mark:"; fi
+              echo "| ${SERVICE} | ${LINES}%${STATUS} | ${BRANCHES}% | ${FUNCTIONS}% | ${STMTS}% |" >> coverage-comment.md
+            else
+              echo "| ${SERVICE} | N/A | N/A | N/A | N/A |" >> coverage-comment.md
+            fi
+          done
+          echo "" >> coverage-comment.md
+          echo "_Minimum threshold: 80% lines and branches_" >> coverage-comment.md
+
+      - name: Post coverage comment on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: coverage-report
+          path: Ride-Hailing-Platform/rideflow/coverage-comment.md
+
+      - name: Upload coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-coverage-reports
+          path: |
+            Ride-Hailing-Platform/rideflow/backend/services/tenant-service/coverage/
+            Ride-Hailing-Platform/rideflow/backend/services/billing-service/coverage/
+            Ride-Hailing-Platform/rideflow/backend/services/onboarding-service/coverage/
+          retention-days: 7
+
+      - name: Enforce coverage threshold
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          FAILED=false
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            COVERAGE_FILE="backend/services/${SERVICE}/coverage/coverage-summary.json"
+            if [ -f "$COVERAGE_FILE" ]; then
+              LINES=$(jq '.total.lines.pct' "$COVERAGE_FILE")
+              BRANCHES=$(jq '.total.branches.pct' "$COVERAGE_FILE")
+              if (( $(echo "$LINES < 80" | bc -l) )) || (( $(echo "$BRANCHES < 80" | bc -l) )); then
+                echo "::error::${SERVICE} coverage below 80% (lines: ${LINES}%, branches: ${BRANCHES}%)"
+                FAILED=true
+              fi
+            fi
+          done
+          if [ "$FAILED" = true ]; then exit 1; fi
+
+  # ===========================================
+  # PRISMA SCHEMA VALIDATION
+  # ===========================================
+  prisma-validate:
+    name: Prisma Schema Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schemas
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            SCHEMA="backend/services/${SERVICE}/prisma/schema.prisma"
+            if [ -f "$SCHEMA" ]; then
+              echo "::group::Validating ${SERVICE} Prisma schema"
+              npx prisma validate --schema="$SCHEMA"
+              echo "::endgroup::"
+            else
+              echo "::notice::No Prisma schema found for ${SERVICE}"
+            fi
+          done
+
+      - name: Check for pending migrations
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            SCHEMA="backend/services/${SERVICE}/prisma/schema.prisma"
+            if [ -f "$SCHEMA" ]; then
+              echo "::group::Checking ${SERVICE} migration status"
+              npx prisma migrate diff \
+                --from-migrations "backend/services/${SERVICE}/prisma/migrations" \
+                --to-schema-datamodel "$SCHEMA" \
+                --exit-code 2>/dev/null || {
+                  echo "::warning::${SERVICE} has schema changes without a corresponding migration"
+                }
+              echo "::endgroup::"
+            fi
+          done
+
+  # ===========================================
+  # BUNDLE SIZE CHECK
+  # ===========================================
+  bundle-size:
+    name: Bundle Size Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout base branch for comparison
+        run: |
+          git fetch origin ${{ github.base_ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Build services and measure bundle size
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          echo "## Bundle Size Report" > bundle-report.md
+          echo "" >> bundle-report.md
+          echo "| Service | Size (gzip) | Status |" >> bundle-report.md
+          echo "|---------|-------------|--------|" >> bundle-report.md
+
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            echo "::group::Building ${SERVICE}"
+            pnpm turbo build --filter="./backend/services/${SERVICE}" 2>/dev/null
+
+            DIST_DIR="backend/services/${SERVICE}/dist"
+            if [ -d "$DIST_DIR" ]; then
+              SIZE_BYTES=$(find "$DIST_DIR" -name '*.js' -exec cat {} + | gzip -c | wc -c)
+              SIZE_KB=$(echo "scale=1; ${SIZE_BYTES} / 1024" | bc)
+
+              # 250KB gzip threshold per service
+              if (( $(echo "${SIZE_KB} > 256" | bc -l) )); then
+                echo "| ${SERVICE} | ${SIZE_KB} KB | :warning: Over threshold |" >> bundle-report.md
+              else
+                echo "| ${SERVICE} | ${SIZE_KB} KB | :white_check_mark: |" >> bundle-report.md
+              fi
+            else
+              echo "| ${SERVICE} | N/A | :grey_question: No build output |" >> bundle-report.md
+            fi
+            echo "::endgroup::"
+          done
+
+          echo "" >> bundle-report.md
+          echo "_Threshold: 256 KB gzipped per service_" >> bundle-report.md
+
+      - name: Post bundle size comment on PR
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: bundle-size-report
+          path: Ride-Hailing-Platform/rideflow/bundle-report.md

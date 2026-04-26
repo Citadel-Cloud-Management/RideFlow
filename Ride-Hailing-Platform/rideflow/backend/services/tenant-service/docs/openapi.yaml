@@ -1,0 +1,824 @@
+openapi: 3.1.0
+info:
+  title: RideFlow Tenant Service API
+  version: 1.0.0
+  description: |
+    Manages multi-tenant lifecycle including creation, configuration, activation,
+    suspension, cancellation, API key management, and usage metrics.
+
+servers:
+  - url: http://localhost:3010/api/v1
+    description: Local development
+  - url: https://api-staging.rideflow.io/api/v1
+    description: Staging
+  - url: https://api.rideflow.io/api/v1
+    description: Production
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Tenants
+    description: Tenant CRUD operations
+  - name: Tenant Lifecycle
+    description: Activate, suspend, and cancel tenants
+  - name: API Keys
+    description: Manage tenant API keys
+  - name: Usage
+    description: Tenant usage metrics
+
+paths:
+  /tenants:
+    post:
+      operationId: createTenant
+      summary: Create a new tenant
+      tags: [Tenants]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTenantRequest"
+            example:
+              name: Acme Rides
+              slug: acme-rides
+              plan: STARTER
+              settings:
+                brandName: Acme
+                brandColor: "#3B82F6"
+                supportEmail: support@acme.com
+                timezone: America/New_York
+                currency: USD
+                locale: en-US
+      responses:
+        "201":
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      operationId: listTenants
+      summary: List tenants with filtering and pagination
+      tags: [Tenants]
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+            example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+            example: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, SUSPENDED, CANCELLED, TRIAL]
+            example: ACTIVE
+        - name: plan
+          in: query
+          schema:
+            type: string
+            enum: [STARTER, GROWTH, ENTERPRISE]
+            example: GROWTH
+      responses:
+        "200":
+          description: Paginated list of tenants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+
+    get:
+      operationId: getTenant
+      summary: Get tenant by ID
+      tags: [Tenants]
+      responses:
+        "200":
+          description: Tenant details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    patch:
+      operationId: updateTenant
+      summary: Update tenant settings
+      tags: [Tenants]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTenantRequest"
+            example:
+              name: Acme Rides Pro
+              settings:
+                brandColor: "#EF4444"
+                customDomain: rides.acme.com
+              maxDrivers: 500
+              maxRidesPerMonth: 50000
+      responses:
+        "200":
+          description: Tenant updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/activate:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: activateTenant
+      summary: Activate a tenant
+      tags: [Tenant Lifecycle]
+      responses:
+        "200":
+          description: Tenant activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/suspend:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: suspendTenant
+      summary: Suspend a tenant
+      tags: [Tenant Lifecycle]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: Reason for suspension
+                  example: Payment overdue for 30+ days
+      responses:
+        "200":
+          description: Tenant suspended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: cancelTenant
+      summary: Cancel a tenant
+      tags: [Tenant Lifecycle]
+      responses:
+        "200":
+          description: Tenant cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/api-keys:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+
+    post:
+      operationId: createApiKey
+      summary: Create a new API key for a tenant
+      tags: [API Keys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+            example:
+              name: Production Key
+              scopes: [read, write]
+              expiresAt: "2027-01-01T00:00:00Z"
+      responses:
+        "201":
+          description: API key created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      operationId: listApiKeys
+      summary: List API keys for a tenant
+      tags: [API Keys]
+      responses:
+        "200":
+          description: List of API keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/api-keys/{keyId}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: "b2c3d4e5-f6a7-8901-bcde-f23456789012"
+    delete:
+      operationId: revokeApiKey
+      summary: Revoke an API key
+      tags: [API Keys]
+      responses:
+        "204":
+          description: API key revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/usage:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      operationId: getUsageMetrics
+      summary: Get usage metrics for a tenant
+      tags: [Usage]
+      responses:
+        "200":
+          description: Usage metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Tenant API key
+
+  parameters:
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+
+  schemas:
+    CreateTenantRequest:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Acme Rides
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 63
+          pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+          example: acme-rides
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+          default: STARTER
+          example: STARTER
+        settings:
+          $ref: "#/components/schemas/TenantSettings"
+
+    UpdateTenantRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Acme Rides Pro
+        settings:
+          $ref: "#/components/schemas/TenantSettingsUpdate"
+        featureFlags:
+          type: object
+          additionalProperties:
+            type: boolean
+          example:
+            ridePooling: true
+            surgePricing: false
+        maxDrivers:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          example: 500
+        maxRidesPerMonth:
+          type: integer
+          minimum: 100
+          maximum: 10000000
+          example: 50000
+
+    TenantSettings:
+      type: object
+      properties:
+        brandName:
+          type: string
+          maxLength: 100
+          example: Acme
+        brandColor:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+          example: "#3B82F6"
+        supportEmail:
+          type: string
+          format: email
+          example: support@acme.com
+        timezone:
+          type: string
+          maxLength: 50
+          example: America/New_York
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: USD
+        locale:
+          type: string
+          maxLength: 10
+          example: en-US
+
+    TenantSettingsUpdate:
+      allOf:
+        - $ref: "#/components/schemas/TenantSettings"
+        - type: object
+          properties:
+            logoUrl:
+              type: string
+              format: uri
+              example: https://cdn.acme.com/logo.png
+            customDomain:
+              type: string
+              maxLength: 253
+              example: rides.acme.com
+
+    Tenant:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        name:
+          type: string
+          example: Acme Rides
+        slug:
+          type: string
+          example: acme-rides
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+          example: GROWTH
+        status:
+          type: string
+          enum: [ACTIVE, SUSPENDED, CANCELLED, TRIAL]
+          example: ACTIVE
+        ownerId:
+          type: string
+          format: uuid
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        settings:
+          $ref: "#/components/schemas/TenantSettingsUpdate"
+        maxDrivers:
+          type: integer
+          example: 500
+        maxRidesPerMonth:
+          type: integer
+          example: 50000
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-04-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-04-20T09:30:00Z"
+
+    CreateApiKeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Production Key
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read, write, admin]
+          default: [read]
+          example: [read, write]
+        expiresAt:
+          type: string
+          format: date-time
+          example: "2027-01-01T00:00:00Z"
+
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: b2c3d4e5-f6a7-8901-bcde-f23456789012
+        name:
+          type: string
+          example: Production Key
+        key:
+          type: string
+          description: The API key value (only returned on creation)
+          example: rf_live_a1b2c3d4e5f6g7h8i9j0
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read, write, admin]
+          example: [read, write]
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2027-01-01T00:00:00Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-04-20T10:00:00Z"
+
+    UsageMetrics:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        totalRides:
+          type: integer
+          example: 12450
+        totalDrivers:
+          type: integer
+          example: 87
+        totalRiders:
+          type: integer
+          example: 3200
+        ridesThisMonth:
+          type: integer
+          example: 1540
+        apiCallsThisMonth:
+          type: integer
+          example: 245000
+        period:
+          type: string
+          example: "2026-04"
+
+    PaginationMeta:
+      type: object
+      properties:
+        total:
+          type: integer
+          example: 42
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          example: Invalid input
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: slug
+              message:
+                type: string
+                example: Slug must be lowercase alphanumeric with hyphens
+
+    TenantResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/Tenant"
+        error:
+          nullable: true
+          example: null
+
+    TenantListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tenant"
+        error:
+          nullable: true
+          example: null
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+
+    ApiKeyResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/ApiKey"
+        error:
+          nullable: true
+          example: null
+
+    ApiKeyListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKey"
+        error:
+          nullable: true
+          example: null
+
+    UsageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/UsageMetrics"
+        error:
+          nullable: true
+          example: null
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          nullable: true
+          example: null
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: VALIDATION_FAILED
+              message: Invalid input
+              details:
+                - field: slug
+                  message: Slug must be lowercase alphanumeric with hyphens
+
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: FORBIDDEN
+              message: Insufficient permissions
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: TENANT_NOT_FOUND
+              message: Tenant not found
+
+    Conflict:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: CONFLICT
+              message: Tenant with this slug already exists
+
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: RATE_LIMITED
+              message: Too many requests
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred

@@ -1,0 +1,54 @@
+{
+  "environments": {
+    "local": {
+      "baseUrl": "http://localhost:3000",
+      "wsUrl": "ws://localhost:3000",
+      "authServiceUrl": "http://localhost:3001",
+      "rideServiceUrl": "http://localhost:3002",
+      "paymentServiceUrl": "http://localhost:3003",
+      "driverServiceUrl": "http://localhost:3004"
+    },
+    "staging": {
+      "baseUrl": "https://api-staging.rideflow.io",
+      "wsUrl": "wss://ws-staging.rideflow.io",
+      "authServiceUrl": "https://api-staging.rideflow.io/auth",
+      "rideServiceUrl": "https://api-staging.rideflow.io/rides",
+      "paymentServiceUrl": "https://api-staging.rideflow.io/payments",
+      "driverServiceUrl": "https://api-staging.rideflow.io/drivers"
+    },
+    "production": {
+      "baseUrl": "https://api.rideflow.io",
+      "wsUrl": "wss://ws.rideflow.io",
+      "authServiceUrl": "https://api.rideflow.io/auth",
+      "rideServiceUrl": "https://api.rideflow.io/rides",
+      "paymentServiceUrl": "https://api.rideflow.io/payments",
+      "driverServiceUrl": "https://api.rideflow.io/drivers"
+    }
+  },
+  "testUsers": {
+    "rider": {
+      "email": "loadtest-rider@rideflow.io",
+      "password": "${LOAD_TEST_RIDER_PASSWORD}"
+    },
+    "driver": {
+      "email": "loadtest-driver@rideflow.io",
+      "password": "${LOAD_TEST_DRIVER_PASSWORD}"
+    }
+  },
+  "testLocations": {
+    "pickup": [
+      { "lat": 40.7128, "lng": -74.0060, "name": "New York City" },
+      { "lat": 34.0522, "lng": -118.2437, "name": "Los Angeles" },
+      { "lat": 41.8781, "lng": -87.6298, "name": "Chicago" },
+      { "lat": 29.7604, "lng": -95.3698, "name": "Houston" },
+      { "lat": 33.4484, "lng": -112.0740, "name": "Phoenix" }
+    ],
+    "dropoff": [
+      { "lat": 40.7580, "lng": -73.9855, "name": "Times Square" },
+      { "lat": 34.1341, "lng": -118.3215, "name": "Hollywood" },
+      { "lat": 41.8827, "lng": -87.6233, "name": "Millennium Park" },
+      { "lat": 29.7174, "lng": -95.4028, "name": "Houston Museum District" },
+      { "lat": 33.4936, "lng": -111.9261, "name": "Scottsdale" }
+    ]
+  }
+}

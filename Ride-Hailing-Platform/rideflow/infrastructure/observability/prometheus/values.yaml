@@ -1,0 +1,349 @@
+# kube-prometheus-stack Helm values for RideFlow EKS cluster
+# Chart: prometheus-community/kube-prometheus-stack
+# Version: ~65.x
+# Usage: helm install rideflow-monitoring prometheus-community/kube-prometheus-stack -f values.yaml -n monitoring
+
+fullnameOverride: rideflow-monitoring
+
+global:
+  rbac:
+    create: true
+    pspEnabled: false
+
+# ---------------------------------------------------------------------------
+# Prometheus Server
+# ---------------------------------------------------------------------------
+prometheus:
+  prometheusSpec:
+    replicas: 2
+    retention: 15d
+    retentionSize: "45GB"
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    enableAdminAPI: false
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values: ["prometheus"]
+            topologyKey: kubernetes.io/hostname
+
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+
+    # ServiceMonitor selector — match all monitors in rideflow namespace
+    serviceMonitorSelector:
+      matchLabels:
+        monitoring: rideflow
+
+    serviceMonitorNamespaceSelector:
+      matchLabels:
+        monitoring-enabled: "true"
+
+    # PrometheusRule selector
+    ruleSelector:
+      matchLabels:
+        monitoring: rideflow
+
+    ruleNamespaceSelector:
+      matchLabels:
+        monitoring-enabled: "true"
+
+    # Remote write to ADOT collector for CloudWatch dual-shipping
+    remoteWrite:
+      - url: "http://adot-collector.monitoring.svc.cluster.local:9090/api/v1/remote_write"
+        writeRelabelConfigs:
+          - sourceLabels: [__name__]
+            regex: "(http_requests_total|http_request_duration_seconds.*|node_.*|kube_.*|rideflow_.*)"
+            action: keep
+        queueConfig:
+          maxSamplesPerSend: 1000
+          maxShards: 10
+          capacity: 2500
+
+    # Additional scrape configs for external targets
+    additionalScrapeConfigs: []
+
+  # Recording rules for RideFlow SLIs
+  additionalPrometheusRules:
+    - name: rideflow-recording-rules
+      groups:
+        - name: rideflow-sli-recording
+          interval: 30s
+          rules:
+            # Request rate per service (RED: Rate)
+            - record: rideflow:http_requests:rate5m
+              expr: sum(rate(http_requests_total{namespace=~"production|staging"}[5m])) by (service, namespace)
+
+            # Error rate per service (RED: Errors)
+            - record: rideflow:http_errors:rate5m
+              expr: sum(rate(http_requests_total{namespace=~"production|staging", status=~"5.."}[5m])) by (service, namespace)
+
+            # Error ratio per service
+            - record: rideflow:http_error_ratio:rate5m
+              expr: |
+                rideflow:http_errors:rate5m
+                /
+                (rideflow:http_requests:rate5m > 0)
+
+            # Latency percentiles per service (RED: Duration)
+            - record: rideflow:http_duration:p50
+              expr: histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{namespace=~"production|staging"}[5m])) by (service, le, namespace))
+
+            - record: rideflow:http_duration:p95
+              expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=~"production|staging"}[5m])) by (service, le, namespace))
+
+            - record: rideflow:http_duration:p99
+              expr: histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace=~"production|staging"}[5m])) by (service, le, namespace))
+
+            # Availability SLI per service (fraction of non-5xx responses)
+            - record: rideflow:availability:ratio5m
+              expr: |
+                1 - (
+                  sum(rate(http_requests_total{namespace=~"production|staging", status=~"5.."}[5m])) by (service, namespace)
+                  /
+                  sum(rate(http_requests_total{namespace=~"production|staging"}[5m])) by (service, namespace)
+                )
+
+            # Ride lifecycle metrics
+            - record: rideflow:rides_requested:rate5m
+              expr: sum(rate(rideflow_rides_total{status="requested"}[5m])) by (namespace)
+
+            - record: rideflow:rides_completed:rate5m
+              expr: sum(rate(rideflow_rides_total{status="completed"}[5m])) by (namespace)
+
+            - record: rideflow:ride_matching_duration:p95
+              expr: histogram_quantile(0.95, sum(rate(rideflow_ride_matching_duration_seconds_bucket[5m])) by (le, namespace))
+
+            # Payment processing metrics
+            - record: rideflow:payment_processing_duration:p95
+              expr: histogram_quantile(0.95, sum(rate(rideflow_payment_duration_seconds_bucket[5m])) by (le, namespace, gateway))
+
+            # Kafka consumer lag aggregate
+            - record: rideflow:kafka_consumer_lag:sum
+              expr: sum(kafka_consumergroup_lag) by (consumergroup, topic, namespace)
+
+# ---------------------------------------------------------------------------
+# Alertmanager
+# ---------------------------------------------------------------------------
+alertmanager:
+  alertmanagerSpec:
+    replicas: 3
+    retention: 120h
+
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 200m
+        memory: 512Mi
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values: ["alertmanager"]
+            topologyKey: kubernetes.io/hostname
+
+  config:
+    global:
+      resolve_timeout: 5m
+      pagerduty_url: "https://events.pagerduty.com/v2/enqueue"
+      slack_api_url_file: /etc/alertmanager/secrets/slack-webhook-url
+
+    route:
+      group_by: ["alertname", "severity", "service", "namespace"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: slack-default
+      routes:
+        # Critical alerts go to PagerDuty + Slack
+        - receiver: pagerduty-critical
+          matchers:
+            - severity = critical
+          continue: true
+
+        - receiver: slack-critical
+          matchers:
+            - severity = critical
+
+        # Payment-related alerts always go to PagerDuty
+        - receiver: pagerduty-payments
+          matchers:
+            - service =~ "payment-service|billing-service"
+            - severity =~ "critical|warning"
+
+        # Warning alerts go to Slack
+        - receiver: slack-warnings
+          matchers:
+            - severity = warning
+
+        # Infrastructure alerts
+        - receiver: slack-infra
+          matchers:
+            - alertname =~ "RDS.*|Redis.*|Kafka.*|Node.*|Disk.*|Certificate.*"
+
+    receivers:
+      - name: slack-default
+        slack_configs:
+          - channel: "#rideflow-alerts"
+            send_resolved: true
+            title: >-
+              [{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}
+            text: >-
+              *Service:* {{ .GroupLabels.service }}
+              *Namespace:* {{ .GroupLabels.namespace }}
+              *Severity:* {{ .GroupLabels.severity }}
+              *Summary:* {{ .CommonAnnotations.summary }}
+              *Description:* {{ .CommonAnnotations.description }}
+
+      - name: slack-critical
+        slack_configs:
+          - channel: "#rideflow-critical"
+            send_resolved: true
+            title: >-
+              :rotating_light: [{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}
+            text: >-
+              *Service:* {{ .GroupLabels.service }}
+              *Namespace:* {{ .GroupLabels.namespace }}
+              *Description:* {{ .CommonAnnotations.description }}
+              *Runbook:* {{ .CommonAnnotations.runbook_url }}
+
+      - name: slack-warnings
+        slack_configs:
+          - channel: "#rideflow-alerts"
+            send_resolved: true
+
+      - name: slack-infra
+        slack_configs:
+          - channel: "#rideflow-infra"
+            send_resolved: true
+
+      - name: pagerduty-critical
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/pagerduty-routing-key
+            severity: critical
+            description: >-
+              {{ .GroupLabels.alertname }}: {{ .CommonAnnotations.summary }}
+            details:
+              service: "{{ .GroupLabels.service }}"
+              namespace: "{{ .GroupLabels.namespace }}"
+              runbook: "{{ .CommonAnnotations.runbook_url }}"
+
+      - name: pagerduty-payments
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/pagerduty-payments-routing-key
+            severity: >-
+              {{ .GroupLabels.severity }}
+            description: >-
+              {{ .GroupLabels.alertname }}: {{ .CommonAnnotations.summary }}
+
+    inhibit_rules:
+      # If a critical alert fires, suppress corresponding warning
+      - source_matchers:
+          - severity = critical
+        target_matchers:
+          - severity = warning
+        equal: ["alertname", "service", "namespace"]
+
+      # If node is down, suppress pod-level alerts on that node
+      - source_matchers:
+          - alertname = NodeDown
+        target_matchers:
+          - severity =~ "warning|critical"
+        equal: ["node"]
+
+# ---------------------------------------------------------------------------
+# Node Exporter
+# ---------------------------------------------------------------------------
+nodeExporter:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+# ---------------------------------------------------------------------------
+# Kube State Metrics
+# ---------------------------------------------------------------------------
+kubeStateMetrics:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
+# Grafana (disabled here — using separate Grafana Helm release)
+# ---------------------------------------------------------------------------
+grafana:
+  enabled: false
+
+# ---------------------------------------------------------------------------
+# Common labels applied to all resources
+# ---------------------------------------------------------------------------
+commonLabels:
+  project: rideflow
+  managed-by: helm

@@ -1,0 +1,57 @@
+# ===========================================
+# RideFlow Production Environment (AWS)
+# ===========================================
+
+# General
+environment    = "prod"
+aws_region     = "us-east-1"
+aws_account_id = "992382449461"
+owner          = "platform-team"
+
+# Networking (VPC)
+vpc_cidr              = "10.2.0.0/16"
+public_subnet_cidrs   = ["10.2.1.0/24", "10.2.2.0/24", "10.2.3.0/24"]
+private_subnet_cidrs  = ["10.2.10.0/24", "10.2.11.0/24", "10.2.12.0/24"]
+database_subnet_cidrs = ["10.2.20.0/24", "10.2.21.0/24", "10.2.22.0/24"]
+
+# EKS - Production scale
+eks_cluster_version     = "1.28"
+eks_node_instance_types = ["m5.xlarge", "m5.2xlarge"]
+eks_desired_capacity    = 5
+eks_min_size            = 5
+eks_max_size            = 20
+enable_spot_instances   = false  # Use on-demand for production stability
+
+# Database (RDS PostgreSQL) - Production scale
+postgres_admin_login       = "rideflow_admin"
+postgres_instance_class    = "db.r6g.xlarge"
+postgres_allocated_storage = 256
+
+# Database (DocumentDB) - Production scale
+documentdb_instance_class = "db.r6g.large"
+documentdb_instance_count = 3
+
+# Cache (ElastiCache Redis) - Production scale
+elasticache_node_type       = "cache.r6g.xlarge"
+elasticache_num_cache_nodes = 3
+
+# CDN
+custom_domains = ["cdn.rideflow.io", "static.rideflow.io", "api.rideflow.io"]
+
+# Monitoring
+log_retention_days = 90
+alert_email_recipients = [
+  "platform-alerts@rideflow.io",
+  "oncall@rideflow.io"
+]
+
+# Backup - Production retention
+enable_backup         = true
+backup_retention_days = 30
+
+# CI/CD
+enable_cicd = true
+
+# Custom domains (update with actual domains)
+# api_custom_domain = "api.rideflow.com"
+# web_custom_domain = "app.rideflow.com"

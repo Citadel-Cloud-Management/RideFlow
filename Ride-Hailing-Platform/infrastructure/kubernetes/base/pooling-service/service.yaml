@@ -1,0 +1,22 @@
+# ===========================================
+# Pooling Service - ClusterIP Service
+# ===========================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: pooling-service
+  namespace: rideflow
+  labels:
+    app: pooling-service
+    app.kubernetes.io/name: pooling-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3016
+      targetPort: 3016
+      protocol: TCP
+      name: http
+  selector:
+    app: pooling-service

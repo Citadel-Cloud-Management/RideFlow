@@ -1,0 +1,166 @@
+# ===========================================
+# Karpenter Provisioners for Cost Optimization
+# ===========================================
+
+# Default provisioner - balanced cost/performance
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: default
+spec:
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot", "on-demand"]
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["arm64", "amd64"]  # Prefer Graviton (arm64) for 20% cost savings
+    - key: karpenter.k8s.aws/instance-category
+      operator: In
+      values: ["m", "t", "r"]  # General purpose, burstable, memory-optimized
+    - key: karpenter.k8s.aws/instance-size
+      operator: In
+      values: ["medium", "large", "xlarge"]
+  limits:
+    resources:
+      cpu: 100
+      memory: 200Gi
+  providerRef:
+    name: default
+  ttlSecondsAfterEmpty: 300  # Scale down empty nodes after 5 minutes
+  ttlSecondsUntilExpired: 604800  # Recycle nodes weekly for updates
+  consolidation:
+    enabled: true  # Consolidate pods onto fewer nodes
+
+---
+# Spot-only provisioner for non-critical workloads
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: spot-only
+spec:
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot"]
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["arm64"]  # Graviton only for maximum savings
+    - key: karpenter.k8s.aws/instance-category
+      operator: In
+      values: ["m", "t", "c"]
+    - key: karpenter.k8s.aws/instance-size
+      operator: In
+      values: ["medium", "large"]
+  taints:
+    - key: spot
+      value: "true"
+      effect: NoSchedule
+  labels:
+    capacity-type: spot
+    arch: arm64
+  limits:
+    resources:
+      cpu: 200
+      memory: 400Gi
+  providerRef:
+    name: spot-provider
+  ttlSecondsAfterEmpty: 180  # Aggressive scale-down for spot
+  ttlSecondsUntilExpired: 259200  # Recycle every 3 days
+  consolidation:
+    enabled: true
+
+---
+# On-demand provisioner for critical workloads
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: on-demand-critical
+spec:
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["on-demand"]
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["arm64", "amd64"]
+    - key: karpenter.k8s.aws/instance-category
+      operator: In
+      values: ["m", "r"]
+    - key: karpenter.k8s.aws/instance-size
+      operator: In
+      values: ["large", "xlarge", "2xlarge"]
+  taints:
+    - key: critical
+      value: "true"
+      effect: NoSchedule
+  labels:
+    capacity-type: on-demand
+    workload-type: critical
+  limits:
+    resources:
+      cpu: 50
+      memory: 100Gi
+  providerRef:
+    name: default
+  ttlSecondsAfterEmpty: 600  # Keep critical nodes longer
+  ttlSecondsUntilExpired: 1209600  # Recycle every 2 weeks
+
+---
+# AWS Node Template for default provider
+apiVersion: karpenter.k8s.aws/v1alpha1
+kind: AWSNodeTemplate
+metadata:
+  name: default
+spec:
+  subnetSelector:
+    # EKS naming: rideflow-eks-<environment>
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  securityGroupSelector:
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  instanceProfile: rideflow-karpenter-instance-profile
+  amiFamily: Bottlerocket  # Minimal, secure OS
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 50Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+  tags:
+    Environment: "prod"
+    ManagedBy: "karpenter"
+    CostCenter: "engineering"
+  userData: |
+    [settings.kubernetes]
+    cluster-name = "rideflow-eks-prod"
+
+    [settings.kubernetes.node-labels]
+    "managed-by" = "karpenter"
+
+---
+# AWS Node Template for Spot instances
+apiVersion: karpenter.k8s.aws/v1alpha1
+kind: AWSNodeTemplate
+metadata:
+  name: spot-provider
+spec:
+  subnetSelector:
+    # EKS naming: rideflow-eks-<environment>
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  securityGroupSelector:
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  instanceProfile: rideflow-karpenter-instance-profile
+  amiFamily: Bottlerocket
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 30Gi  # Smaller for spot
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+  tags:
+    Environment: "prod"
+    ManagedBy: "karpenter"
+    CostCenter: "engineering"
+    SpotInstance: "true"

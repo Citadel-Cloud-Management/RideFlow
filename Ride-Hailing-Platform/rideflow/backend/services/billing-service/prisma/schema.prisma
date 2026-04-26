@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  UNPAID
+  PAUSED
+
+  @@map("subscription_status")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+
+  @@map("invoice_status")
+}
+
+model Subscription {
+  id                    String             @id @default(uuid())
+  tenantId              String             @unique @map("tenant_id")
+  stripeCustomerId      String             @map("stripe_customer_id")
+  stripeSubscriptionId  String             @unique @map("stripe_subscription_id")
+  stripePriceId         String             @map("stripe_price_id")
+  plan                  String
+  status                SubscriptionStatus @default(TRIALING)
+  currentPeriodStart    DateTime           @map("current_period_start")
+  currentPeriodEnd      DateTime           @map("current_period_end")
+  cancelAtPeriodEnd     Boolean            @default(false) @map("cancel_at_period_end")
+  trialEnd              DateTime?          @map("trial_end")
+  cancelledAt           DateTime?          @map("cancelled_at")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+
+  invoices              Invoice[]
+
+  @@map("subscriptions")
+  @@index([tenantId])
+  @@index([stripeSubscriptionId])
+}
+
+model Invoice {
+  id                  String        @id @default(uuid())
+  tenantId            String        @map("tenant_id")
+  subscriptionId      String?       @map("subscription_id")
+  stripeInvoiceId     String        @unique @map("stripe_invoice_id")
+  amountDue           Int           @map("amount_due")
+  amountPaid          Int           @map("amount_paid")
+  currency            String        @default("usd")
+  status              InvoiceStatus @default(DRAFT)
+  invoiceUrl          String?       @map("invoice_url")
+  invoicePdf          String?       @map("invoice_pdf")
+  periodStart         DateTime      @map("period_start")
+  periodEnd           DateTime      @map("period_end")
+  paidAt              DateTime?     @map("paid_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  subscription        Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  @@map("invoices")
+  @@index([tenantId])
+  @@index([stripeInvoiceId])
+  @@index([status])
+}
+
+model UsageMeter {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  metric      String
+  quantity    Int
+  period      String
+  reportedToStripe Boolean @default(false) @map("reported_to_stripe")
+  stripeUsageRecordId String? @map("stripe_usage_record_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("usage_meters")
+  @@index([tenantId, metric, period])
+  @@index([reportedToStripe])
+}
+
+model WebhookEvent {
+  id              String   @id @default(uuid())
+  stripeEventId   String   @unique @map("stripe_event_id")
+  eventType       String   @map("event_type")
+  processed       Boolean  @default(false)
+  payload         Json
+  error           String?
+  processedAt     DateTime? @map("processed_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("webhook_events")
+  @@index([stripeEventId])
+  @@index([processed])
+}

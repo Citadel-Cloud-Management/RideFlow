@@ -1,0 +1,80 @@
+{
+  "index_patterns": ["ai-memory-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "refresh_interval": "10s",
+      "index.knn": true,
+      "index.knn.algo_param.ef_search": 100,
+      "index.mapping.total_fields.limit": 300
+    },
+    "mappings": {
+      "properties": {
+        "memoryId": {
+          "type": "keyword"
+        },
+        "tenantId": {
+          "type": "keyword"
+        },
+        "agentId": {
+          "type": "keyword"
+        },
+        "agentType": {
+          "type": "keyword"
+        },
+        "conversationId": {
+          "type": "keyword"
+        },
+        "content": {
+          "type": "text",
+          "analyzer": "standard"
+        },
+        "summary": {
+          "type": "text",
+          "analyzer": "standard"
+        },
+        "embedding": {
+          "type": "knn_vector",
+          "dimension": 1536,
+          "method": {
+            "name": "hnsw",
+            "space_type": "cosinesimil",
+            "engine": "nmslib",
+            "parameters": {
+              "ef_construction": 256,
+              "m": 16
+            }
+          }
+        },
+        "tags": {
+          "type": "keyword"
+        },
+        "importance": {
+          "type": "float"
+        },
+        "metadata": {
+          "type": "object",
+          "dynamic": true
+        },
+        "expiresAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "createdAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "updatedAt": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "Index template for AI agent memory with kNN vector search (HNSW, cosine similarity, 1536-dim)",
+    "version": "1.0.0"
+  }
+}

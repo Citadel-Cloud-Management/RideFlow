@@ -1,0 +1,116 @@
+# OWASP ZAP Rules Configuration for RideFlow API
+# Tab-separated values: Rule ID, Alert Level, Description
+# Alert Levels: IGNORE, INFO, LOW, MEDIUM, HIGH
+
+# Informational rules - keep as INFO
+10010	INFO	Cookie No HttpOnly Flag
+10011	INFO	Cookie Without Secure Flag
+10015	INFO	Incomplete or No Cache-control and Pragma HTTP Header Set
+10017	INFO	Cross-Domain JavaScript Source File Inclusion
+10019	INFO	Content-Type Header Missing
+10020	INFO	X-Frame-Options Header Not Set
+10021	INFO	X-Content-Type-Options Header Missing
+10023	INFO	Information Disclosure - Debug Error Messages
+10024	INFO	Information Disclosure - Sensitive Information in URL
+10025	INFO	Information Disclosure - Sensitive Information in HTTP Referrer Header
+10026	INFO	HTTP Parameter Override
+10027	INFO	Information Disclosure - Suspicious Comments
+10028	INFO	Open Redirect
+10029	INFO	Cookie Poisoning
+10030	INFO	User Controllable Charset
+10031	INFO	User Controllable HTML Element Attribute
+10032	INFO	Viewstate Scanner
+10033	INFO	Directory Browsing
+10034	INFO	Heartbleed OpenSSL Vulnerability
+10035	INFO	Strict-Transport-Security Header Not Set
+10036	INFO	Server Leaks Version Information via Server HTTP Response Header Field
+10037	INFO	Server Leaks Information via X-Powered-By HTTP Response Header Field
+10038	INFO	Content Security Policy (CSP) Header Not Set
+10039	INFO	X-Backend-Server Header Information Leak
+10040	INFO	Secure Pages Include Mixed Content
+10041	INFO	HTTP to HTTPS Insecure Transition in Form Post
+10042	INFO	HTTPS to HTTP Insecure Transition in Form Post
+10043	INFO	User Controllable JavaScript Event (XSS)
+10044	INFO	Big Redirect Detected (Potential Sensitive Information Leak)
+10045	INFO	Source Code Disclosure - /WEB-INF folder
+10046	INFO	HTTPS Content Available via HTTP
+10047	INFO	HTTPS Content Available via HTTP
+10048	INFO	Remote Code Execution - Shell Shock
+10049	INFO	Non-Storable Content
+10050	INFO	Retrieved from Cache
+10051	INFO	Relative Path Confusion
+10052	INFO	X-ChromeLogger-Data Header Information Leak
+10053	INFO	Apache Range Header DoS (CVE-2011-3192)
+10054	INFO	Cookie Without SameSite Attribute
+10055	INFO	CSP Scanner
+10056	INFO	X-Debug-Token Information Leak
+10057	INFO	Username Hash Found
+10058	INFO	GET for POST
+10062	INFO	PII Disclosure
+10096	INFO	Timestamp Disclosure
+10097	INFO	Hash Disclosure
+10098	INFO	Cross-Domain Misconfiguration
+10099	INFO	Source Code Disclosure
+10104	INFO	User Agent Fuzzer
+10105	INFO	Weak Authentication Method
+10106	INFO	HTTP Only Site
+10107	INFO	Httpoxy - Proxy Header Misuse
+
+# Medium severity rules
+10012	MEDIUM	Password Autocomplete in Browser
+90034	MEDIUM	Loosely Scoped Cookie
+
+# High severity rules - these should fail the scan
+20012	HIGH	Anti CSRF Tokens Scanner
+20014	HIGH	HTTP Parameter Pollution Scanner
+20015	HIGH	Heartbleed OpenSSL Vulnerability
+20016	HIGH	Cross-Domain Misconfiguration
+20017	HIGH	Source Code Disclosure - CVE-2012-1823
+20018	HIGH	Remote Code Execution - CVE-2012-1823
+20019	HIGH	External Redirect
+
+# SQL Injection rules
+40018	HIGH	SQL Injection
+40019	HIGH	SQL Injection - MySQL
+40020	HIGH	SQL Injection - Hypersonic SQL
+40021	HIGH	SQL Injection - Oracle
+40022	HIGH	SQL Injection - PostgreSQL
+40024	HIGH	SQL Injection - SQLite
+90018	HIGH	SQL Injection - Advanced
+
+# XSS rules
+40012	HIGH	Cross Site Scripting (Reflected)
+40013	HIGH	Cross Site Scripting (Persistent) - Session Hijacking
+40014	HIGH	Cross Site Scripting (Persistent) - Prime
+40015	HIGH	Cross Site Scripting (Reflected) - LDAP
+40016	HIGH	Cross Site Scripting (Persistent) - DOM Based
+40017	HIGH	Cross Site Scripting (Reflected) - DOM Based
+
+# Other injection rules
+40003	HIGH	CRLF Injection
+40008	HIGH	Parameter Tampering
+40009	HIGH	Server Side Include
+40032	HIGH	Integer Overflow Error
+40033	HIGH	Spinner Script Cross Site Scripting
+40034	HIGH	.htaccess Information Leak
+
+# Path traversal
+6	HIGH	Path Traversal
+
+# SSRF
+40046	HIGH	Server Side Request Forgery
+
+# Command injection
+90020	HIGH	Remote OS Command Injection
+
+# XXE
+90023	HIGH	XML External Entity Attack
+
+# Authentication rules
+10071	HIGH	Authentication Credentials Captured
+
+# Ignore rules that generate too many false positives
+10109	IGNORE	Modern Web Application
+10110	IGNORE	Dangerous JS Functions
+2	IGNORE	Private IP Disclosure
+3	IGNORE	Session ID in URL Rewrite

@@ -1,0 +1,401 @@
+version: '3.8'
+
+services:
+  # ===========================================
+  # INFRASTRUCTURE
+  # ===========================================
+  
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: rideflow-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rideflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-rideflow}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: rideflow-redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: mongo:6
+    container_name: rideflow-mongodb
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================
+  # BACKEND SERVICES
+  # ===========================================
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: api-gateway
+        SERVICE_PORT: 3000
+    container_name: rideflow-api-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=${NODE_ENV:-development}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - AUTH_SERVICE_URL=http://auth-service:3001
+      - USER_SERVICE_URL=http://user-service:3002
+      - DRIVER_SERVICE_URL=http://driver-service:3003
+      - RIDE_SERVICE_URL=http://ride-service:3010
+      - PAYMENT_SERVICE_URL=http://payment-service:3006
+      - LOYALTY_SERVICE_URL=http://loyalty-service:3012
+      - SAFETY_SERVICE_URL=http://safety-service:3014
+    depends_on:
+      - redis
+      - auth-service
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: auth-service
+        SERVICE_PORT: 3001
+    container_name: rideflow-auth-service
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  user-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: user-service
+        SERVICE_PORT: 3002
+    container_name: rideflow-user-service
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  driver-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: driver-service
+        SERVICE_PORT: 3003
+    container_name: rideflow-driver-service
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ride-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: ride-service
+        SERVICE_PORT: 3010
+    container_name: rideflow-ride-service
+    ports:
+      - "3010:3010"
+    environment:
+      - PORT=3010
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - MONGODB_URL=${MONGODB_URL:-mongodb://mongodb:27017/rideflow}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: payment-service
+        SERVICE_PORT: 3006
+    container_name: rideflow-payment-service
+    ports:
+      - "3006:3006"
+    environment:
+      - PORT=3006
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  loyalty-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: loyalty-service
+        SERVICE_PORT: 3012
+    container_name: rideflow-loyalty-service
+    ports:
+      - "3012:3012"
+    environment:
+      - PORT=3012
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  safety-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: safety-service
+        SERVICE_PORT: 3014
+    container_name: rideflow-safety-service
+    ports:
+      - "3014:3014"
+    environment:
+      - PORT=3014
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: notification-service
+        SERVICE_PORT: 3004
+    container_name: rideflow-notification-service
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - KAFKA_BROKERS=${KAFKA_BROKERS:-kafka:9092}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  pricing-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: pricing-service
+        SERVICE_PORT: 3005
+    container_name: rideflow-pricing-service
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  matching-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: matching-service
+        SERVICE_PORT: 3007
+    container_name: rideflow-matching-service
+    ports:
+      - "3007:3007"
+    environment:
+      - PORT=3007
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - DRIVER_SERVICE_URL=http://driver-service:3003
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  subscription-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: subscription-service
+        SERVICE_PORT: 3008
+    container_name: rideflow-subscription-service
+    ports:
+      - "3008:3008"
+    environment:
+      - PORT=3008
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  negotiation-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: negotiation-service
+        SERVICE_PORT: 3011
+    container_name: rideflow-negotiation-service
+    ports:
+      - "3011:3011"
+    environment:
+      - PORT=3011
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  admin-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: admin-service
+        SERVICE_PORT: 3013
+    container_name: rideflow-admin-service
+    ports:
+      - "3013:3013"
+    environment:
+      - PORT=3013
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.service
+      args:
+        SERVICE_NAME: ai-service
+        SERVICE_PORT: 3015
+    container_name: rideflow-ai-service
+    ports:
+      - "3015:3015"
+    environment:
+      - PORT=3015
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-rideflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rideflow}}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - KAFKA_BROKERS=${KAFKA_BROKERS:-kafka:9092}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ===========================================
+  # MESSAGE QUEUE
+  # ===========================================
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: rideflow-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: rideflow-kafka
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
+  mongo_data:
+  zookeeper_data:
+  kafka_data:

@@ -1,0 +1,67 @@
+{
+  "name": "@rideflow/email-service",
+  "version": "1.0.0",
+  "description": "Email Marketing Service for RideFlow - AWS SES powered email campaigns, templates, and analytics",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "lint": "eslint src/**/*.ts",
+    "test": "jest",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ses": "^3.490.0",
+    "@aws-sdk/client-sesv2": "^3.490.0",
+    "@aws-sdk/client-sqs": "^3.490.0",
+    "@aws-sdk/client-dynamodb": "^3.490.0",
+    "@aws-sdk/lib-dynamodb": "^3.490.0",
+    "@aws-sdk/client-s3": "^3.490.0",
+    "express": "^4.18.2",
+    "express-async-errors": "^3.1.1",
+    "cors": "^2.8.5",
+    "helmet": "^7.1.0",
+    "compression": "^1.7.4",
+    "zod": "^3.22.4",
+    "winston": "^3.11.0",
+    "uuid": "^9.0.1",
+    "date-fns": "^3.2.0",
+    "handlebars": "^4.7.8",
+    "html-to-text": "^9.0.5",
+    "juice": "^10.0.0",
+    "cron": "^3.1.6",
+    "ioredis": "^5.3.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.10.6",
+    "@types/cors": "^2.8.17",
+    "@types/compression": "^1.7.5",
+    "@types/uuid": "^9.0.7",
+    "@types/html-to-text": "^9.0.4",
+    "@types/cron": "^2.4.0",
+    "typescript": "^5.3.3",
+    "ts-node-dev": "^2.0.0",
+    "eslint": "^8.56.0",
+    "@typescript-eslint/eslint-plugin": "^6.17.0",
+    "@typescript-eslint/parser": "^6.17.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.1",
+    "@types/jest": "^29.5.11"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "email",
+    "marketing",
+    "ses",
+    "aws",
+    "campaigns",
+    "newsletters"
+  ],
+  "author": "RideFlow Team",
+  "license": "UNLICENSED",
+  "private": true
+}

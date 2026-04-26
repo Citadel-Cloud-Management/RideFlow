@@ -1,0 +1,50 @@
+# ===========================================
+# Kafka Initialization Service Addition
+# ===========================================
+# Add this service to your docker-compose.yml after the kafka service
+
+  kafka-init:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/kafka-init/Dockerfile
+    container_name: rideflow-kafka-init
+    restart: "no"
+    environment:
+      - KAFKA_BROKER=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+# ===========================================
+# Redis Cache Service
+# ===========================================
+# Add this service if not already present
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: rideflow-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "--pass", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M

@@ -1,0 +1,156 @@
+# Artillery Soak Test Configuration
+# Extended duration test to identify memory leaks, resource exhaustion, and degradation
+
+config:
+  target: "{{ $processEnvironment.API_GATEWAY || 'http://localhost:3000' }}"
+  phases:
+    # Ramp up slowly
+    - duration: 300
+      arrivalRate: 5
+      rampTo: 50
+      name: "Ramp up"
+
+    # Sustained load for 3 hours
+    - duration: 10800  # 3 hours
+      arrivalRate: 50
+      name: "Soak period"
+
+    # Gradual ramp down
+    - duration: 300
+      arrivalRate: 50
+      rampTo: 5
+      name: "Ramp down"
+
+  processor: "../processors/auth-processor.js"
+
+  plugins:
+    expect: {}
+    metrics-by-endpoint:
+      stripQueryString: true
+      metricsNamespace: "soak_test"
+
+  # Strict thresholds - should maintain performance over time
+  ensure:
+    maxErrorRate: 1
+    p95: 500
+    p99: 1000
+
+  # Memory and resource monitoring
+  http:
+    timeout: 30
+    pool: 100  # Connection pooling
+
+scenarios:
+  # Realistic mixed user behavior over extended period
+  - name: "Mixed User Activity"
+    weight: 100
+    flow:
+      - function: "generateAuthToken"
+
+      # Login
+      - post:
+          url: "/api/auth/login"
+          json:
+            email: "{{ email }}"
+            password: "Test@123456"
+          capture:
+            - json: "$.accessToken"
+              as: "authToken"
+
+      # Browse available vehicle types
+      - get:
+          url: "/api/vehicle-types"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+      - think: "{{ $randomNumber(5, 15) }}"
+
+      # Get price estimate
+      - post:
+          url: "/api/pricing/estimate"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "economy"
+
+      - think: "{{ $randomNumber(10, 30) }}"
+
+      # Request ride (70% of users)
+      - post:
+          url: "/api/rides/request"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            pickupLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "economy"
+            passengers: "{{ $randomNumber(1, 4) }}"
+          capture:
+            - json: "$.rideId"
+              as: "rideId"
+          ifTrue: "{{ $randomNumber(0, 100) < 70 }}"
+
+      - think: "{{ $randomNumber(3, 8) }}"
+
+      # Poll ride status
+      - loop:
+          - get:
+              url: "/api/rides/{{ rideId }}"
+              headers:
+                Authorization: "Bearer {{ authToken }}"
+
+          - think: "{{ $randomNumber(3, 7) }}"
+        count: "{{ $randomNumber(3, 8) }}"
+
+      # Check payment methods
+      - get:
+          url: "/api/payment-methods"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+      - think: "{{ $randomNumber(5, 10) }}"
+
+      # View ride history (30% of users)
+      - get:
+          url: "/api/rides/history?limit=10"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          ifTrue: "{{ $randomNumber(0, 100) < 30 }}"
+
+      - think: "{{ $randomNumber(10, 20) }}"
+
+      # Check profile
+      - get:
+          url: "/api/auth/profile"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+      # Refresh token (simulate session maintenance)
+      - think: "{{ $randomNumber(300, 600) }}"
+
+      - post:
+          url: "/api/auth/refresh"
+          json:
+            refreshToken: "{{ refreshToken }}"
+
+      # Logout (50% of users)
+      - post:
+          url: "/api/auth/logout"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            refreshToken: "{{ refreshToken }}"
+          ifTrue: "{{ $randomNumber(0, 100) < 50 }}"
+
+      # Long think time between sessions
+      - think: "{{ $randomNumber(60, 300) }}"

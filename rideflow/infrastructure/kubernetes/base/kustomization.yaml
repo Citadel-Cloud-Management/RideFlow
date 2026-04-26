@@ -1,0 +1,98 @@
+# ===========================================
+# RideFlow Kustomize Base Configuration
+# ===========================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: rideflow
+
+resources:
+  - storage-class.yaml
+  - namespace.yaml
+  - configmap.yaml
+  - secrets.yaml
+  - rbac.yaml
+  - ingress.yaml
+  - network-policies.yaml
+  - pod-disruption-budgets.yaml
+  - hpa.yaml
+  - resource-quotas.yaml
+  # Security Policies (requires Kyverno to be installed)
+  - ../policies/security-policies.yaml
+  - ../policies/kyverno-policies.yaml
+  - ../policies/image-immutability.yaml
+  # Core Services
+  - services/api-gateway.yaml
+  - services/auth-service.yaml
+  - services/user-service.yaml
+  - services/driver-service.yaml
+  - services/ride-service.yaml
+  - services/payment-service.yaml
+  - services/notification-service.yaml
+  # Matching & Pricing
+  - services/matching-service.yaml
+  - services/pricing-service.yaml
+  - services/negotiation-service.yaml
+  - services/pooling-service.yaml
+  # Business Services
+  - services/subscription-service.yaml
+  - services/loyalty-service.yaml
+  - services/admin-service.yaml
+  - services/driver-finance-service.yaml
+  # Specialized Services
+  - services/ai-service.yaml
+  - services/analytics-service.yaml
+  - services/maps-service.yaml
+  - services/safety-service.yaml
+  - services/sustainability-service.yaml
+  # Cost Optimization - KEDA Scalers for scale-to-zero
+  - keda-scalers.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: rideflow
+  app.kubernetes.io/managed-by: kustomize
+
+# SECURITY NOTE: Image tags are set by CI/CD pipeline using kustomize edit set image
+# Never use 'latest' tag in production - tags are set to SHA-based digests during deployment
+# Format: <version>-<git-sha> (e.g., 1.0.0-abc1234)
+images:
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/api-gateway
+    newTag: "0.0.0-dev"  # Replaced by CD pipeline
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/auth-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/user-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/driver-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/ride-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/payment-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/notification-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/matching-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/pricing-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/negotiation-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/pooling-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/subscription-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/loyalty-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/admin-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/driver-finance-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/ai-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/analytics-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/maps-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/safety-service
+    newTag: "0.0.0-dev"
+  - name: 992382449461.dkr.ecr.us-east-1.amazonaws.com/rideflow/sustainability-service
+    newTag: "0.0.0-dev"

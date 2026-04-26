@@ -1,0 +1,145 @@
+# ===========================================
+# AI/ML Workload Provisioner (GPU Support)
+# Scale-to-zero capable for cost optimization
+# ===========================================
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: ai-ml-workloads
+spec:
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot"]  # Use spot for AI/ML (60-90% savings)
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["amd64"]  # GPU instances are x86
+    - key: karpenter.k8s.aws/instance-category
+      operator: In
+      values: ["g", "p"]  # GPU instance families
+    - key: karpenter.k8s.aws/instance-size
+      operator: In
+      values: ["xlarge", "2xlarge"]
+    - key: node.kubernetes.io/instance-type
+      operator: In
+      values: ["g4dn.xlarge", "g4dn.2xlarge", "g5.xlarge", "g5.2xlarge"]
+  taints:
+    - key: nvidia.com/gpu
+      value: "true"
+      effect: NoSchedule
+    - key: workload-type
+      value: "ai-ml"
+      effect: NoSchedule
+  labels:
+    capacity-type: spot
+    workload-type: ai-ml
+    nvidia.com/gpu: "true"
+  limits:
+    resources:
+      cpu: 32
+      memory: 128Gi
+      nvidia.com/gpu: 8
+  providerRef:
+    name: ai-ml-provider
+  # Aggressive scale-down for AI/ML (cost optimization)
+  ttlSecondsAfterEmpty: 60  # Scale down after 1 minute of idle
+  ttlSecondsUntilExpired: 86400  # Recycle daily for spot health
+  consolidation:
+    enabled: true
+
+---
+# AWS Node Template for AI/ML GPU instances
+apiVersion: karpenter.k8s.aws/v1alpha1
+kind: AWSNodeTemplate
+metadata:
+  name: ai-ml-provider
+spec:
+  subnetSelector:
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  securityGroupSelector:
+    karpenter.sh/discovery: "rideflow-eks-prod"
+  instanceProfile: rideflow-karpenter-instance-profile
+  amiFamily: AL2  # Amazon Linux 2 for GPU support
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi  # Larger for model storage
+        volumeType: gp3
+        iops: 3000
+        throughput: 125
+        encrypted: true
+        deleteOnTermination: true
+  tags:
+    Environment: "prod"
+    ManagedBy: "karpenter"
+    CostCenter: "ai-ml"
+    SpotInstance: "true"
+    WorkloadType: "ai-ml"
+
+---
+# ===========================================
+# Low Priority Batch Processing Provisioner
+# For analytics and sustainability services
+# ===========================================
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: batch-processing
+spec:
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot"]
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["arm64"]  # Graviton for cost savings
+    - key: karpenter.k8s.aws/instance-category
+      operator: In
+      values: ["m", "c"]
+    - key: karpenter.k8s.aws/instance-size
+      operator: In
+      values: ["medium", "large"]
+  taints:
+    - key: workload-type
+      value: "batch"
+      effect: NoSchedule
+  labels:
+    capacity-type: spot
+    workload-type: batch
+    arch: arm64
+  limits:
+    resources:
+      cpu: 100
+      memory: 200Gi
+  providerRef:
+    name: spot-provider
+  ttlSecondsAfterEmpty: 120
+  ttlSecondsUntilExpired: 172800  # 2 days
+  consolidation:
+    enabled: true
+  weight: 10  # Lower priority than default
+
+---
+# ===========================================
+# SageMaker Serverless Inference Configuration
+# Alternative to EKS for AI predictions
+# ===========================================
+# This is a reference configuration for SageMaker Serverless
+# Deploy via AWS CLI or Terraform
+#
+# aws sagemaker create-endpoint-config \
+#   --endpoint-config-name rideflow-ai-serverless \
+#   --production-variants '[{
+#     "VariantName": "AllTraffic",
+#     "ModelName": "rideflow-prediction-model",
+#     "ServerlessConfig": {
+#       "MemorySizeInMB": 2048,
+#       "MaxConcurrency": 20
+#     }
+#   }]'
+#
+# Benefits:
+# - True pay-per-request pricing
+# - No idle costs
+# - Automatic scaling from 0 to 200 concurrent requests
+# - Cold start: ~1-2 seconds

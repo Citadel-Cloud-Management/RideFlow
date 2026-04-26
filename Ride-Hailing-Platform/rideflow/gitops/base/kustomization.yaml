@@ -1,0 +1,222 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+metadata:
+  name: rideflow-base
+
+# ---------------------------------------------------------------------------
+# Common labels applied to all resources
+# ---------------------------------------------------------------------------
+commonLabels:
+  app.kubernetes.io/part-of: rideflow
+  app.kubernetes.io/managed-by: argocd
+
+# ---------------------------------------------------------------------------
+# Common annotations
+# ---------------------------------------------------------------------------
+commonAnnotations:
+  rideflow.io/managed-by: gitops
+
+# ---------------------------------------------------------------------------
+# Base resource templates for all 23 microservices
+# ---------------------------------------------------------------------------
+resources:
+  # Core platform services
+  - services/api-gateway/deployment.yaml
+  - services/api-gateway/service.yaml
+  - services/api-gateway/hpa.yaml
+  - services/api-gateway/pdb.yaml
+  - services/api-gateway/network-policy.yaml
+  - services/api-gateway/service-account.yaml
+
+  - services/auth-service/deployment.yaml
+  - services/auth-service/service.yaml
+  - services/auth-service/hpa.yaml
+  - services/auth-service/pdb.yaml
+  - services/auth-service/network-policy.yaml
+  - services/auth-service/service-account.yaml
+
+  - services/user-service/deployment.yaml
+  - services/user-service/service.yaml
+  - services/user-service/hpa.yaml
+  - services/user-service/pdb.yaml
+  - services/user-service/network-policy.yaml
+  - services/user-service/service-account.yaml
+
+  - services/ride-service/deployment.yaml
+  - services/ride-service/service.yaml
+  - services/ride-service/hpa.yaml
+  - services/ride-service/pdb.yaml
+  - services/ride-service/network-policy.yaml
+  - services/ride-service/service-account.yaml
+
+  - services/driver-service/deployment.yaml
+  - services/driver-service/service.yaml
+  - services/driver-service/hpa.yaml
+  - services/driver-service/pdb.yaml
+  - services/driver-service/network-policy.yaml
+  - services/driver-service/service-account.yaml
+
+  - services/payment-service/deployment.yaml
+  - services/payment-service/service.yaml
+  - services/payment-service/hpa.yaml
+  - services/payment-service/pdb.yaml
+  - services/payment-service/network-policy.yaml
+  - services/payment-service/service-account.yaml
+
+  - services/notification-service/deployment.yaml
+  - services/notification-service/service.yaml
+  - services/notification-service/hpa.yaml
+  - services/notification-service/pdb.yaml
+  - services/notification-service/network-policy.yaml
+  - services/notification-service/service-account.yaml
+
+  - services/matching-service/deployment.yaml
+  - services/matching-service/service.yaml
+  - services/matching-service/hpa.yaml
+  - services/matching-service/pdb.yaml
+  - services/matching-service/network-policy.yaml
+  - services/matching-service/service-account.yaml
+
+  - services/pricing-service/deployment.yaml
+  - services/pricing-service/service.yaml
+  - services/pricing-service/hpa.yaml
+  - services/pricing-service/pdb.yaml
+  - services/pricing-service/network-policy.yaml
+  - services/pricing-service/service-account.yaml
+
+  - services/analytics-service/deployment.yaml
+  - services/analytics-service/service.yaml
+  - services/analytics-service/hpa.yaml
+  - services/analytics-service/pdb.yaml
+  - services/analytics-service/network-policy.yaml
+  - services/analytics-service/service-account.yaml
+
+  - services/subscription-service/deployment.yaml
+  - services/subscription-service/service.yaml
+  - services/subscription-service/hpa.yaml
+  - services/subscription-service/pdb.yaml
+  - services/subscription-service/network-policy.yaml
+  - services/subscription-service/service-account.yaml
+
+  - services/loyalty-service/deployment.yaml
+  - services/loyalty-service/service.yaml
+  - services/loyalty-service/hpa.yaml
+  - services/loyalty-service/pdb.yaml
+  - services/loyalty-service/network-policy.yaml
+  - services/loyalty-service/service-account.yaml
+
+  - services/pooling-service/deployment.yaml
+  - services/pooling-service/service.yaml
+  - services/pooling-service/hpa.yaml
+  - services/pooling-service/pdb.yaml
+  - services/pooling-service/network-policy.yaml
+  - services/pooling-service/service-account.yaml
+
+  - services/negotiation-service/deployment.yaml
+  - services/negotiation-service/service.yaml
+  - services/negotiation-service/hpa.yaml
+  - services/negotiation-service/pdb.yaml
+  - services/negotiation-service/network-policy.yaml
+  - services/negotiation-service/service-account.yaml
+
+  - services/driver-finance-service/deployment.yaml
+  - services/driver-finance-service/service.yaml
+  - services/driver-finance-service/hpa.yaml
+  - services/driver-finance-service/pdb.yaml
+  - services/driver-finance-service/network-policy.yaml
+  - services/driver-finance-service/service-account.yaml
+
+  - services/fraud-service/deployment.yaml
+  - services/fraud-service/service.yaml
+  - services/fraud-service/hpa.yaml
+  - services/fraud-service/pdb.yaml
+  - services/fraud-service/network-policy.yaml
+  - services/fraud-service/service-account.yaml
+
+  - services/admin-service/deployment.yaml
+  - services/admin-service/service.yaml
+  - services/admin-service/hpa.yaml
+  - services/admin-service/pdb.yaml
+  - services/admin-service/network-policy.yaml
+  - services/admin-service/service-account.yaml
+
+  - services/ai-service/deployment.yaml
+  - services/ai-service/service.yaml
+  - services/ai-service/hpa.yaml
+  - services/ai-service/pdb.yaml
+  - services/ai-service/network-policy.yaml
+  - services/ai-service/service-account.yaml
+
+  - services/marketing-service/deployment.yaml
+  - services/marketing-service/service.yaml
+  - services/marketing-service/hpa.yaml
+  - services/marketing-service/pdb.yaml
+  - services/marketing-service/network-policy.yaml
+  - services/marketing-service/service-account.yaml
+
+  - services/tenant-service/deployment.yaml
+  - services/tenant-service/service.yaml
+  - services/tenant-service/hpa.yaml
+  - services/tenant-service/pdb.yaml
+  - services/tenant-service/network-policy.yaml
+  - services/tenant-service/service-account.yaml
+
+  - services/billing-service/deployment.yaml
+  - services/billing-service/service.yaml
+  - services/billing-service/hpa.yaml
+  - services/billing-service/pdb.yaml
+  - services/billing-service/network-policy.yaml
+  - services/billing-service/service-account.yaml
+
+  - services/onboarding-service/deployment.yaml
+  - services/onboarding-service/service.yaml
+  - services/onboarding-service/hpa.yaml
+  - services/onboarding-service/pdb.yaml
+  - services/onboarding-service/network-policy.yaml
+  - services/onboarding-service/service-account.yaml
+
+  - services/saas-admin-service/deployment.yaml
+  - services/saas-admin-service/service.yaml
+  - services/saas-admin-service/hpa.yaml
+  - services/saas-admin-service/pdb.yaml
+  - services/saas-admin-service/network-policy.yaml
+  - services/saas-admin-service/service-account.yaml
+
+# ---------------------------------------------------------------------------
+# Shared ConfigMap — platform-wide configuration
+# ---------------------------------------------------------------------------
+configMapGenerator:
+  - name: rideflow-shared-config
+    literals:
+      - CLUSTER_NAME=rideflow-eks
+      - AWS_REGION=us-east-1
+      - KAFKA_BROKERS=kafka.rideflow-infra.svc.cluster.local:9092
+      - REDIS_URL=redis://redis.rideflow-infra.svc.cluster.local:6379
+      - SENTRY_ENABLED=true
+      - CORS_ENABLED=true
+      - HEALTH_CHECK_PATH=/health
+      - READINESS_CHECK_PATH=/ready
+      - METRICS_ENABLED=true
+      - TRACING_ENABLED=true
+    options:
+      disableNameSuffixHash: true
+
+  - name: rideflow-database-config
+    literals:
+      - DB_HOST=rideflow-db.rideflow-infra.svc.cluster.local
+      - DB_PORT=5432
+      - DB_NAME=rideflow
+      - DB_POOL_MIN=2
+      - DB_POOL_MAX=10
+      - DB_SSL_MODE=require
+    options:
+      disableNameSuffixHash: true
+
+# ---------------------------------------------------------------------------
+# Images — base image references (overridden per environment)
+# ---------------------------------------------------------------------------
+images:
+  - name: rideflow/*
+    newName: ECR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/rideflow
+    newTag: latest

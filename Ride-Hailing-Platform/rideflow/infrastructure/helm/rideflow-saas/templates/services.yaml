@@ -1,0 +1,39 @@
+{{- if .Values.tenantService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-tenant-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tenant-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.tenantService.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "rideflow-saas.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: tenant-service
+{{- end }}
+---
+{{- if .Values.billingService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rideflow-saas.fullname" . }}-billing-service
+  labels:
+    {{- include "rideflow-saas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: billing-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.billingService.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "rideflow-saas.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: billing-service
+{{- end }}

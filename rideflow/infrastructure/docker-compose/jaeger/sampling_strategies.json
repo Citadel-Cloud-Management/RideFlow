@@ -1,0 +1,123 @@
+{
+  "service_strategies": [
+    {
+      "service": "api-gateway",
+      "type": "probabilistic",
+      "param": 0.5,
+      "operation_strategies": [
+        {
+          "operation": "/health",
+          "type": "probabilistic",
+          "param": 0.01
+        },
+        {
+          "operation": "/ready",
+          "type": "probabilistic",
+          "param": 0.01
+        },
+        {
+          "operation": "/metrics",
+          "type": "probabilistic",
+          "param": 0.0
+        }
+      ]
+    },
+    {
+      "service": "auth-service",
+      "type": "probabilistic",
+      "param": 0.8,
+      "operation_strategies": [
+        {
+          "operation": "login",
+          "type": "probabilistic",
+          "param": 1.0
+        },
+        {
+          "operation": "register",
+          "type": "probabilistic",
+          "param": 1.0
+        }
+      ]
+    },
+    {
+      "service": "ride-service",
+      "type": "probabilistic",
+      "param": 0.5,
+      "operation_strategies": [
+        {
+          "operation": "create_ride",
+          "type": "probabilistic",
+          "param": 1.0
+        },
+        {
+          "operation": "complete_ride",
+          "type": "probabilistic",
+          "param": 1.0
+        },
+        {
+          "operation": "cancel_ride",
+          "type": "probabilistic",
+          "param": 1.0
+        }
+      ]
+    },
+    {
+      "service": "payment-service",
+      "type": "probabilistic",
+      "param": 1.0
+    },
+    {
+      "service": "matching-service",
+      "type": "probabilistic",
+      "param": 0.5
+    },
+    {
+      "service": "driver-service",
+      "type": "probabilistic",
+      "param": 0.3,
+      "operation_strategies": [
+        {
+          "operation": "location_update",
+          "type": "probabilistic",
+          "param": 0.05
+        }
+      ]
+    },
+    {
+      "service": "notification-service",
+      "type": "probabilistic",
+      "param": 0.5
+    },
+    {
+      "service": "pricing-service",
+      "type": "probabilistic",
+      "param": 0.3
+    },
+    {
+      "service": "analytics-service",
+      "type": "probabilistic",
+      "param": 0.2
+    }
+  ],
+  "default_strategy": {
+    "type": "probabilistic",
+    "param": 0.5,
+    "operation_strategies": [
+      {
+        "operation": "/health",
+        "type": "probabilistic",
+        "param": 0.01
+      },
+      {
+        "operation": "/ready",
+        "type": "probabilistic",
+        "param": 0.01
+      },
+      {
+        "operation": "/metrics",
+        "type": "probabilistic",
+        "param": 0.0
+      }
+    ]
+  }
+}

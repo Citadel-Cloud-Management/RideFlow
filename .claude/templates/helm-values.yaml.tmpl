@@ -1,0 +1,247 @@
+# Helm Values Template: {{SERVICE_NAME}}
+#
+# Helm values for deploying a RideFlow service to EKS.
+#
+# Usage:
+#   Replace {{SERVICE_NAME}}, {{service-name}}, {{SERVICE_PORT}} with actual values.
+#   Copy to: helm/{{service-name}}/values.yaml
+#
+# Install:
+#   helm install {{service-name}} ./helm/{{service-name}} -n rideflow
+#
+# Upgrade:
+#   helm upgrade {{service-name}} ./helm/{{service-name}} -n rideflow --set image.tag=<sha>
+
+# -- Replica configuration
+replicaCount: 2
+
+# -- Container image
+image:
+  repository: "${ECR_REGISTRY}/rideflow/{{service-name}}"
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: ecr-registry-secret
+
+# -- Service account
+serviceAccount:
+  create: true
+  name: "{{service-name}}"
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::role/rideflow-{{service-name}}-role"
+
+# -- Container port
+containerPort: {{SERVICE_PORT}}
+
+# -- Service
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: {{SERVICE_PORT}}
+  annotations: {}
+
+# -- Ingress
+ingress:
+  enabled: true
+  className: "alb"
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: "${ACM_CERTIFICATE_ARN}"
+  hosts:
+    - host: "{{service-name}}.rideflow.io"
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: rideflow-tls
+      hosts:
+        - "{{service-name}}.rideflow.io"
+
+# -- Health probes
+livenessProbe:
+  httpGet:
+    path: /health
+    port: {{SERVICE_PORT}}
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: {{SERVICE_PORT}}
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+
+startupProbe:
+  httpGet:
+    path: /health
+    port: {{SERVICE_PORT}}
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  failureThreshold: 30
+
+# -- Resource limits
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# -- Horizontal Pod Autoscaler
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+
+# -- Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# -- Node selector
+nodeSelector:
+  kubernetes.io/arch: amd64
+
+# -- Tolerations
+tolerations: []
+
+# -- Affinity
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - "{{service-name}}"
+          topologyKey: kubernetes.io/hostname
+
+# -- Environment variables
+env:
+  - name: NODE_ENV
+    value: "production"
+  - name: PORT
+    value: "{{SERVICE_PORT}}"
+  - name: LOG_LEVEL
+    value: "info"
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: "{{service-name}}-secrets"
+        key: DATABASE_URL
+  - name: REDIS_URL
+    valueFrom:
+      secretKeyRef:
+        name: "{{service-name}}-secrets"
+        key: REDIS_URL
+  - name: JWT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: rideflow-shared-secrets
+        key: JWT_SECRET
+  - name: KAFKA_BROKERS
+    valueFrom:
+      configMapKeyRef:
+        name: rideflow-config
+        key: KAFKA_BROKERS
+
+# -- External secrets (AWS Secrets Manager via ESO)
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  refreshInterval: 1h
+  data:
+    - secretKey: DATABASE_URL
+      remoteRef:
+        key: rideflow/{{service-name}}/database-url
+    - secretKey: REDIS_URL
+      remoteRef:
+        key: rideflow/shared/redis-url
+
+# -- ConfigMap
+configMap:
+  data:
+    KAFKA_BROKERS: "kafka-0.kafka.rideflow.svc.cluster.local:9092,kafka-1.kafka.rideflow.svc.cluster.local:9092"
+    SERVICE_NAME: "{{service-name}}"
+
+# -- Pod annotations
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "{{SERVICE_PORT}}"
+  prometheus.io/path: "/metrics"
+
+# -- Security context
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  readOnlyRootFilesystem: true
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+# -- Volumes
+volumes:
+  - name: tmp
+    emptyDir: {}
+
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+
+# -- Deployment strategy
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+# -- Topology spread constraints
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app: "{{service-name}}"

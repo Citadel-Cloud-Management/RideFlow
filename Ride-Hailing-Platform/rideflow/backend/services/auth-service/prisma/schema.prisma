@@ -1,0 +1,299 @@
+// Prisma schema for Auth Service
+// Handles authentication, sessions, OAuth providers, password resets, and OTP verification
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// USER MODEL (Core Authentication)
+// ===========================================
+
+model User {
+  id                String      @id @default(uuid())
+  email             String?     @unique
+  phone             String?     @unique
+  passwordHash      String?     @map("password_hash")
+  phoneVerified     Boolean     @default(false) @map("phone_verified")
+  emailVerified     Boolean     @default(false) @map("email_verified")
+  firstName         String      @map("first_name")
+  lastName          String      @map("last_name")
+  profilePhotoUrl   String?     @map("profile_photo_url")
+  role              UserRole    @default(rider)
+  status            UserStatus  @default(active)
+  preferredLanguage String      @default("en") @map("preferred_language")
+  timezone          String      @default("UTC")
+  metadata          Json?
+  lastLoginAt       DateTime?   @map("last_login_at")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+  deletedAt         DateTime?   @map("deleted_at")
+
+  // Relations
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  oauthProviders    OAuthProvider[]
+  passwordResets    PasswordReset[]
+  otpCodes          OTPCode[]
+
+  @@index([email])
+  @@index([phone])
+  @@index([status])
+  @@index([createdAt])
+  @@map("users")
+}
+
+enum UserRole {
+  rider
+  driver
+  admin
+  support
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  active
+  suspended
+  pending
+  deleted
+
+  @@map("user_status")
+}
+
+// ===========================================
+// SESSION MODEL
+// ===========================================
+
+model Session {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  deviceId      String?   @map("device_id")
+  deviceType    String?   @map("device_type") // ios, android, web
+  deviceName    String?   @map("device_name")
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  loginMethod   String    @default("password") @map("login_method") // password, otp, oauth_google, oauth_apple, oauth_facebook
+  isActive      Boolean   @default(true) @map("is_active")
+  lastActiveAt  DateTime  @default(now()) @map("last_active_at")
+  expiresAt     DateTime  @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  revokedAt     DateTime? @map("revoked_at")
+
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, isActive])
+  @@index([deviceId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ===========================================
+// REFRESH TOKEN MODEL
+// ===========================================
+
+model RefreshToken {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  sessionId     String    @map("session_id")
+  tokenHash     String    @unique @map("token_hash")
+  deviceId      String?   @map("device_id")
+  isRevoked     Boolean   @default(false) @map("is_revoked")
+  expiresAt     DateTime  @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  usedAt        DateTime? @map("used_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason") // logout, password_change, admin_action, token_rotation
+
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([isRevoked, expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ===========================================
+// OAUTH PROVIDER MODEL
+// ===========================================
+
+model OAuthProvider {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  provider        OAuthType
+  providerUserId  String        @map("provider_user_id")
+  providerEmail   String?       @map("provider_email")
+  accessToken     String?       @map("access_token")
+  refreshToken    String?       @map("refresh_token")
+  tokenExpiresAt  DateTime?     @map("token_expires_at")
+  scope           String?
+  rawProfile      Json?         @map("raw_profile")
+  linkedAt        DateTime      @default(now()) @map("linked_at")
+  lastUsedAt      DateTime?     @map("last_used_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@index([provider])
+  @@index([providerEmail])
+  @@map("oauth_accounts")
+}
+
+enum OAuthType {
+  google
+  apple
+  facebook
+
+  @@map("oauth_type")
+}
+
+// ===========================================
+// PASSWORD RESET MODEL
+// ===========================================
+
+model PasswordReset {
+  id            String              @id @default(uuid())
+  userId        String              @map("user_id")
+  email         String
+  tokenHash     String              @unique @map("token_hash")
+  status        PasswordResetStatus @default(pending)
+  expiresAt     DateTime            @map("expires_at")
+  usedAt        DateTime?           @map("used_at")
+  ipAddress     String?             @map("ip_address")
+  userAgent     String?             @map("user_agent")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([status])
+  @@map("password_resets")
+}
+
+enum PasswordResetStatus {
+  pending
+  used
+  expired
+  invalidated
+
+  @@map("password_reset_status")
+}
+
+// ===========================================
+// OTP CODE MODEL
+// ===========================================
+
+model OTPCode {
+  id            String      @id @default(uuid())
+  userId        String?     @map("user_id")
+  phone         String
+  codeHash      String      @map("code_hash")
+  purpose       OTPPurpose
+  attempts      Int         @default(0)
+  maxAttempts   Int         @default(5) @map("max_attempts")
+  status        OTPStatus   @default(pending)
+  expiresAt     DateTime    @map("expires_at")
+  verifiedAt    DateTime?   @map("verified_at")
+  ipAddress     String?     @map("ip_address")
+  channel       String      @default("sms") // sms, call, whatsapp
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  user          User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([phone])
+  @@index([phone, status])
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([status])
+  @@map("otp_codes")
+}
+
+enum OTPPurpose {
+  login
+  registration
+  phone_verification
+  two_factor
+
+  @@map("otp_purpose")
+}
+
+enum OTPStatus {
+  pending
+  verified
+  expired
+  max_attempts
+
+  @@map("otp_status")
+}
+
+// ===========================================
+// LOGIN ATTEMPT TRACKING (Rate Limiting & Security)
+// ===========================================
+
+model LoginAttempt {
+  id            String    @id @default(uuid())
+  identifier    String    // email or phone
+  identifierType String   @map("identifier_type") // email, phone
+  success       Boolean
+  failureReason String?   @map("failure_reason") // invalid_password, user_not_found, account_locked
+  ipAddress     String    @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  deviceId      String?   @map("device_id")
+  country       String?   // Geo-IP lookup
+  city          String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([identifier])
+  @@index([identifier, createdAt])
+  @@index([ipAddress])
+  @@index([ipAddress, createdAt])
+  @@index([createdAt])
+  @@map("login_attempts")
+}
+
+// ===========================================
+// ACCOUNT LOCKOUT MODEL
+// ===========================================
+
+model AccountLockout {
+  id            String        @id @default(uuid())
+  identifier    String        @unique // email or phone
+  identifierType String       @map("identifier_type")
+  lockReason    LockReason    @map("lock_reason")
+  failedAttempts Int          @default(0) @map("failed_attempts")
+  lockedAt      DateTime      @default(now()) @map("locked_at")
+  unlocksAt     DateTime?     @map("unlocks_at")
+  unlockedAt    DateTime?     @map("unlocked_at")
+  unlockedBy    String?       @map("unlocked_by") // admin user id
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@index([unlocksAt])
+  @@map("account_lockouts")
+}
+
+enum LockReason {
+  too_many_attempts
+  suspicious_activity
+  admin_action
+  security_breach
+
+  @@map("lock_reason")
+}

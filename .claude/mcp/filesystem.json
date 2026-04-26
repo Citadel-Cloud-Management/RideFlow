@@ -1,0 +1,34 @@
+{
+  "name": "filesystem",
+  "enabled": true,
+  "reason": "Local filesystem access for reading project files, configuration, logs, and managing deployment artifacts.",
+  "connection": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@anthropic/mcp-server-filesystem"]
+  },
+  "capabilities": {
+    "read": true,
+    "write": true,
+    "watch": true,
+    "search": true
+  },
+  "config": {
+    "allowedPaths": [
+      "C:/Users/citad/OneDrive/Documents/RideFlow",
+      "C:/Users/citad/OneDrive/Documents/RideFlow/Ride-Hailing-Platform"
+    ],
+    "excludePatterns": [
+      "node_modules",
+      ".git",
+      "dist",
+      "coverage",
+      ".env",
+      ".env.local",
+      ".env.production",
+      "*.pem",
+      "*.key"
+    ],
+    "maxFileSize": "10MB"
+  }
+}

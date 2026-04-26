@@ -1,0 +1,474 @@
+global:
+  environment: staging
+  namespace: rideflow-staging
+  image:
+    tag: "staging-latest"
+
+# Staging: 2 replicas, moderate resources, info logging
+services:
+  api-gateway:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3000"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  auth-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3001"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  user-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3002"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  ride-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3003"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  driver-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3004"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  payment-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3005"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  notification-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3006"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  matching-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3007"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  pricing-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3008"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  analytics-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 150m
+        memory: 256Mi
+      limits:
+        cpu: 750m
+        memory: 768Mi
+    env:
+      PYTHON_ENV: staging
+      PORT: "3009"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  subscription-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3010"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  loyalty-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3011"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  pooling-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3012"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  negotiation-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3013"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  driver-finance-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3014"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  fraud-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3015"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  admin-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3016"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  ai-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 150m
+        memory: 384Mi
+      limits:
+        cpu: 750m
+        memory: 1536Mi
+    env:
+      PYTHON_ENV: staging
+      PORT: "3017"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  marketing-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3018"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  tenant-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3020"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  billing-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3021"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  onboarding-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3022"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+  saas-admin-service:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    env:
+      NODE_ENV: staging
+      PORT: "3023"
+      LOG_LEVEL: info
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 75
+      targetMemoryUtilization: 80
+
+ingress:
+  host: api.staging.rideflow.io
+
+config:
+  logLevel: info
+  nodeEnv: staging

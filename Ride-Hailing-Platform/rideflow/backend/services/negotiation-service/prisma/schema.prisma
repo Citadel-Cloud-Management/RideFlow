@@ -1,0 +1,570 @@
+// This is your Prisma schema file for the Negotiation Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// ENUMS
+// ===========================================
+
+enum VehicleType {
+  ECONOMY
+  COMFORT
+  PREMIUM
+  XL
+  BIKE
+}
+
+enum NegotiationStatus {
+  OPEN
+  ACCEPTED
+  EXPIRED
+  CANCELLED
+  COMPLETED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  WITHDRAWN
+  COUNTERED
+}
+
+enum UserType {
+  RIDER
+  DRIVER
+}
+
+// ===========================================
+// NEGOTIATION MODEL
+// ===========================================
+model Negotiation {
+  id                  String              @id @default(uuid())
+
+  // Ride Request Reference
+  ride_request_id     String?             // Optional reference to original ride request
+
+  // Rider
+  rider_id            String
+
+  // Pickup Location
+  pickup_lat          Float
+  pickup_lng          Float
+  pickup_address      String?
+
+  // Dropoff Location
+  dropoff_lat         Float
+  dropoff_lng         Float
+  dropoff_address     String?
+
+  // Ride Details
+  vehicle_type        VehicleType
+  distance_meters     Int?
+  duration_seconds    Int?
+
+  // Original and Final Fares
+  original_fare       Decimal             @db.Decimal(10, 2)
+  final_fare          Decimal?            @db.Decimal(10, 2)
+
+  // Fare Proposal (additional details)
+  proposed_fare       Decimal             @db.Decimal(10, 2)
+  suggested_min_fare  Decimal             @db.Decimal(10, 2)
+  suggested_max_fare  Decimal             @db.Decimal(10, 2)
+  currency            String              @default("NGN")
+
+  // Surge Info
+  surge_multiplier    Decimal             @default(1.0) @db.Decimal(4, 2)
+  base_fare           Decimal?            @db.Decimal(10, 2)
+
+  // Status
+  status              NegotiationStatus   @default(OPEN)
+  notes               String?
+
+  // Accepted Offer Details
+  accepted_offer_id   String?
+  accepted_driver_id  String?
+  accepted_fare       Decimal?            @db.Decimal(10, 2)
+
+  // Linked Ride (after acceptance)
+  ride_id             String?
+
+  // Timing
+  expires_at          DateTime
+  accepted_at         DateTime?
+  cancelled_at        DateTime?
+  completed_at        DateTime?
+
+  // Metrics
+  total_offers        Int                 @default(0)
+  total_counter_offers Int                @default(0)
+  drivers_notified    Int                 @default(0)
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Relations
+  offers              Offer[]
+  counter_offers      CounterOffer[]
+  history             NegotiationHistory[]
+
+  // Indexes
+  @@index([ride_request_id])
+  @@index([rider_id])
+  @@index([status])
+  @@index([vehicle_type])
+  @@index([pickup_lat, pickup_lng])
+  @@index([created_at])
+  @@index([expires_at])
+
+  @@map("negotiations")
+}
+
+// ===========================================
+// OFFER MODEL
+// ===========================================
+model Offer {
+  id                  String              @id @default(uuid())
+
+  // References
+  negotiation_id      String
+  driver_id           String
+
+  // Driver Details at Time of Offer
+  driver_name         String
+  driver_rating       Float
+  driver_total_rides  Int
+  driver_acceptance_rate Float?
+
+  // Vehicle Details
+  vehicle_make        String
+  vehicle_model       String
+  vehicle_color       String
+  vehicle_plate       String
+  vehicle_type        VehicleType
+
+  // Driver Location at Time of Offer
+  driver_lat          Float
+  driver_lng          Float
+
+  // Offer Details
+  offered_fare        Decimal             @db.Decimal(10, 2)
+  original_fare       Decimal             @db.Decimal(10, 2) // Initial offer before counters
+  eta_seconds         Int                 // Time to pickup
+  distance_meters     Int                 // Distance to pickup
+  currency            String              @default("NGN")
+
+  // Message
+  message             String?
+
+  // Status
+  status              OfferStatus         @default(PENDING)
+  counter_offer_count Int                 @default(0)
+
+  // Timing
+  expires_at          DateTime
+  accepted_at         DateTime?
+  rejected_at         DateTime?
+  withdrawn_at        DateTime?
+
+  // Response Tracking
+  notified_at         DateTime            @default(now())
+  viewed_by_rider_at  DateTime?
+  response_time_ms    Int?
+
+  // Scoring (from matching algorithm)
+  match_score         Float?
+  price_score         Float?
+  eta_score           Float?
+  rating_score        Float?
+  reliability_score   Float?
+  recommendation      String?             // 'highly_recommended', 'recommended', 'acceptable', 'below_average'
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Relations
+  negotiation         Negotiation         @relation(fields: [negotiation_id], references: [id])
+  counter_offers      CounterOffer[]
+
+  // Indexes
+  @@index([negotiation_id])
+  @@index([driver_id])
+  @@index([status])
+  @@index([offered_fare])
+  @@index([match_score])
+  @@index([created_at])
+  @@index([expires_at])
+
+  // Unique constraint - one offer per driver per negotiation
+  @@unique([negotiation_id, driver_id])
+
+  @@map("offers")
+}
+
+// ===========================================
+// COUNTER OFFER MODEL
+// ===========================================
+model CounterOffer {
+  id                  String              @id @default(uuid())
+
+  // References
+  negotiation_id      String
+  offer_id            String
+
+  // Counter Offer Details
+  from_user_id        String
+  from_user_type      UserType
+  amount              Decimal             @db.Decimal(10, 2)
+  previous_amount     Decimal             @db.Decimal(10, 2)
+  currency            String              @default("NGN")
+
+  // Message
+  message             String?
+
+  // Round Number (1st counter, 2nd counter, etc.)
+  round_number        Int
+
+  // Response
+  accepted            Boolean?
+  responded_at        DateTime?
+  response_time_ms    Int?
+
+  // Suggested Amount (from algorithm)
+  suggested_amount    Decimal?            @db.Decimal(10, 2)
+  was_suggested       Boolean             @default(false)
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Relations
+  negotiation         Negotiation         @relation(fields: [negotiation_id], references: [id])
+  offer               Offer               @relation(fields: [offer_id], references: [id])
+
+  // Indexes
+  @@index([negotiation_id])
+  @@index([offer_id])
+  @@index([from_user_id])
+  @@index([from_user_type])
+  @@index([round_number])
+  @@index([created_at])
+
+  @@map("counter_offers")
+}
+
+// ===========================================
+// NEGOTIATION HISTORY MODEL
+// ===========================================
+model NegotiationHistory {
+  id                  String              @id @default(uuid())
+
+  // References
+  negotiation_id      String
+  offer_id            String?
+  counter_offer_id    String?
+
+  // Event Type
+  event_type          String              // 'created', 'offer_received', 'offer_accepted', 'offer_rejected', 'counter_sent', 'expired', 'cancelled', 'completed'
+
+  // Actor
+  actor_type          UserType?
+  actor_id            String?
+
+  // Event Data
+  event_data          Json?               // Additional event-specific data
+
+  // State at Event
+  negotiation_status  NegotiationStatus
+  offer_status        OfferStatus?
+  current_fare        Decimal?            @db.Decimal(10, 2)
+  total_offers        Int?
+  total_counters      Int?
+
+  // Metrics
+  elapsed_seconds     Int?                // Time since negotiation created
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Relations
+  negotiation         Negotiation         @relation(fields: [negotiation_id], references: [id])
+
+  // Indexes
+  @@index([negotiation_id])
+  @@index([offer_id])
+  @@index([event_type])
+  @@index([actor_id])
+  @@index([created_at])
+
+  @@map("negotiation_history")
+}
+
+// ===========================================
+// NEGOTIATION STATISTICS MODEL
+// ===========================================
+model NegotiationStatistics {
+  id                  String              @id @default(uuid())
+
+  // Scope
+  scope_type          String              // 'global', 'city', 'zone', 'vehicle_type'
+  scope_value         String?             // City code, zone ID, or vehicle type
+  period_type         String              // 'hourly', 'daily', 'weekly', 'monthly'
+  period_start        DateTime
+  period_end          DateTime
+
+  // Volume Metrics
+  total_negotiations  Int                 @default(0)
+  successful_negotiations Int             @default(0)
+  expired_negotiations Int                @default(0)
+  cancelled_negotiations Int              @default(0)
+
+  // Offer Metrics
+  total_offers        Int                 @default(0)
+  accepted_offers     Int                 @default(0)
+  average_offers_per_negotiation Float?
+
+  // Counter Offer Metrics
+  total_counter_offers Int                @default(0)
+  average_counters_per_negotiation Float?
+
+  // Fare Metrics
+  average_proposed_fare Decimal?          @db.Decimal(10, 2)
+  average_accepted_fare Decimal?          @db.Decimal(10, 2)
+  average_discount_percentage Float?      // How much below max fare
+  average_savings     Decimal?            @db.Decimal(10, 2)
+
+  // Time Metrics
+  average_time_to_first_offer_seconds Int?
+  average_time_to_accept_seconds Int?
+  average_negotiation_duration_seconds Int?
+
+  // Success Metrics
+  success_rate        Float?              // Percentage of successful negotiations
+  driver_response_rate Float?             // Percentage of notified drivers who made offers
+
+  // Currency
+  currency            String              @default("NGN")
+
+  // Audit
+  created_at          DateTime            @default(now())
+
+  // Indexes
+  @@index([scope_type, scope_value])
+  @@index([period_type])
+  @@index([period_start, period_end])
+  @@index([created_at])
+
+  // Unique constraint for specific period and scope
+  @@unique([scope_type, scope_value, period_type, period_start])
+
+  @@map("negotiation_statistics")
+}
+
+// ===========================================
+// NEGOTIATION CONFIGURATION MODEL
+// ===========================================
+model NegotiationConfig {
+  id                  String              @id @default(uuid())
+
+  // Configuration Name
+  name                String              @unique
+  description         String?
+
+  // Fare Limits
+  min_fare_percentage Float               @default(0.7) // Min % of suggested fare
+  max_fare_percentage Float               @default(1.3) // Max % of suggested fare
+
+  // Timing
+  default_expiry_seconds Int              @default(300) // 5 minutes
+  max_expiry_seconds  Int                 @default(600) // 10 minutes
+  offer_expiry_seconds Int                @default(120) // 2 minutes
+
+  // Counter Offer Limits
+  max_counter_offers  Int                 @default(3)
+
+  // Driver Search
+  driver_search_radius_km Float           @default(5.0)
+  max_drivers_to_notify Int               @default(20)
+
+  // Auto-Negotiation
+  auto_accept_threshold Float             @default(0.9) // Accept if offer is 90% or more off max
+  auto_counter_enabled Boolean            @default(false)
+
+  // Scoring Weights
+  price_weight        Float               @default(0.35)
+  eta_weight          Float               @default(0.25)
+  rating_weight       Float               @default(0.25)
+  reliability_weight  Float               @default(0.15)
+
+  // Applies To
+  vehicle_types       Json?               // Array of vehicle types, null = all
+  cities              Json?               // Array of city codes, null = all
+
+  // Status
+  is_active           Boolean             @default(true)
+  is_default          Boolean             @default(false)
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([name])
+  @@index([is_active])
+  @@index([is_default])
+
+  @@map("negotiation_configs")
+}
+
+// ===========================================
+// RIDER NEGOTIATION PREFERENCES MODEL
+// ===========================================
+model RiderNegotiationPreference {
+  id                  String              @id @default(uuid())
+  rider_id            String              @unique
+
+  // Auto-Negotiation Settings
+  auto_negotiate_enabled Boolean          @default(false)
+  target_discount_percentage Float?       // Desired discount from max fare
+  min_acceptable_discount Float?          // Will auto-accept if this discount is met
+  max_auto_counter_rounds Int?            @default(2)
+
+  // Preferred Drivers
+  preferred_driver_ids Json?              // Array of driver IDs
+  blocked_driver_ids  Json?               // Array of blocked driver IDs
+
+  // Offer Preferences
+  prioritize_price    Boolean             @default(true)
+  prioritize_eta      Boolean             @default(false)
+  prioritize_rating   Boolean             @default(false)
+  min_driver_rating   Float?              @default(4.0)
+
+  // Notification Preferences
+  notify_new_offers   Boolean             @default(true)
+  notify_counter_offers Boolean           @default(true)
+  notify_expiring     Boolean             @default(true)
+
+  // History Stats
+  total_negotiations  Int                 @default(0)
+  successful_negotiations Int             @default(0)
+  average_savings     Decimal?            @db.Decimal(10, 2)
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([rider_id])
+
+  @@map("rider_negotiation_preferences")
+}
+
+// ===========================================
+// DRIVER NEGOTIATION PREFERENCES MODEL
+// ===========================================
+model DriverNegotiationPreference {
+  id                  String              @id @default(uuid())
+  driver_id           String              @unique
+
+  // Participation Settings
+  accept_negotiations Boolean             @default(true)
+  auto_offer_enabled  Boolean             @default(false)
+  auto_offer_percentage Float?            // Auto-offer at X% above proposed fare
+
+  // Fare Preferences
+  min_acceptable_fare Decimal?            @db.Decimal(10, 2)
+  preferred_fare_markup Float?            // Preferred % above proposed fare
+
+  // Counter Offer Settings
+  auto_counter_enabled Boolean            @default(false)
+  counter_step_percentage Float?          // How much to reduce per counter round
+  max_counter_rounds  Int?                @default(2)
+
+  // Zone Preferences for Negotiations
+  preferred_zones     Json?               // Zones where driver prefers negotiations
+  avoided_zones       Json?               // Zones to avoid for negotiations
+
+  // Time Preferences
+  negotiation_hours   Json?               // Hours when willing to negotiate
+
+  // Notification Preferences
+  notify_new_negotiations Boolean         @default(true)
+  notify_counter_offers Boolean           @default(true)
+
+  // History Stats
+  total_offers        Int                 @default(0)
+  accepted_offers     Int                 @default(0)
+  average_accepted_fare Decimal?          @db.Decimal(10, 2)
+
+  // Metadata
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([driver_id])
+  @@index([accept_negotiations])
+
+  @@map("driver_negotiation_preferences")
+}
+
+// ===========================================
+// NEGOTIATION RULE MODEL
+// ===========================================
+model NegotiationRule {
+  id                  String              @id @default(uuid())
+
+  // Rule Details
+  name                String              @unique
+  description         String?
+
+  // Discount Limits
+  max_discount        Float               @default(30.0)  // Percentage
+
+  // Counter Offer Limits
+  max_counter_offers  Int                 @default(3)
+
+  // Time Limit
+  time_limit          Int                 @default(300)   // seconds
+
+  // Status
+  is_active           Boolean             @default(true)
+
+  // Applies To
+  vehicle_types       Json?               // null = all vehicle types
+  cities              Json?               // null = all cities
+
+  // Audit
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  // Indexes
+  @@index([name])
+  @@index([is_active])
+
+  @@map("negotiation_rules")
+}

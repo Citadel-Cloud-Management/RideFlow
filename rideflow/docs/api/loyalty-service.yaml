@@ -1,0 +1,778 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Loyalty Service API
+  description: |
+    Loyalty program service for the RideFlow platform.
+    Handles points, tiers, rewards, challenges, referrals,
+    and leaderboards.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3016/api/v1
+    description: Local development
+
+tags:
+  - name: Account
+    description: Loyalty account management
+  - name: Points
+    description: Points management
+  - name: Rewards
+    description: Reward redemption
+  - name: Challenges
+    description: Challenge participation
+  - name: Referral
+    description: Referral program
+  - name: Leaderboard
+    description: Points leaderboard
+
+paths:
+  /loyalty/status:
+    get:
+      tags:
+        - Account
+      summary: Get loyalty status
+      description: Get user's loyalty program status
+      operationId: getLoyaltyStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Status retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoyaltyStatusResponse'
+
+  /loyalty/tiers:
+    get:
+      tags:
+        - Account
+      summary: Get tier information
+      description: Get all loyalty tiers and benefits
+      operationId: getTiers
+      responses:
+        '200':
+          description: Tiers retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TiersResponse'
+
+  /loyalty/benefits:
+    get:
+      tags:
+        - Account
+      summary: Get tier benefits
+      description: Get user's current tier benefits
+      operationId: getTierBenefits
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Benefits retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BenefitsResponse'
+
+  /loyalty/benefits/{userId}:
+    get:
+      tags:
+        - Account
+      summary: Get user tier benefits
+      description: Get tier benefits for a specific user (internal)
+      operationId: getUserTierBenefits
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Benefits retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BenefitsResponse'
+
+  /loyalty/points/history:
+    get:
+      tags:
+        - Points
+      summary: Get points history
+      description: Get user's points transaction history
+      operationId: getPointsHistory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: History retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointsHistoryResponse'
+
+  /loyalty/points/ride:
+    post:
+      tags:
+        - Points
+      summary: Record ride completion
+      description: Record points for ride completion (internal)
+      operationId: recordRideCompletion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordRideRequest'
+      responses:
+        '200':
+          description: Points recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointsTransactionResponse'
+
+  /loyalty/rewards:
+    get:
+      tags:
+        - Rewards
+      summary: Get available rewards
+      description: Get rewards available to the user
+      operationId: getAvailableRewards
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Rewards retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RewardsResponse'
+
+  /loyalty/rewards/{rewardId}/redeem:
+    post:
+      tags:
+        - Rewards
+      summary: Redeem reward
+      description: Redeem a reward with points
+      operationId: redeemReward
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rewardId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Reward redeemed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemRewardResponse'
+        '400':
+          description: Insufficient points
+        '404':
+          description: Reward not found
+
+  /loyalty/challenges:
+    get:
+      tags:
+        - Challenges
+      summary: Get challenges
+      description: Get available challenges
+      operationId: getChallenges
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Challenges retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengesResponse'
+
+  /loyalty/challenges/{challengeId}/join:
+    post:
+      tags:
+        - Challenges
+      summary: Join challenge
+      description: Join a challenge
+      operationId: joinChallenge
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Joined challenge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserChallengeResponse'
+        '409':
+          description: Already joined
+
+  /loyalty/challenges/{userChallengeId}/claim:
+    post:
+      tags:
+        - Challenges
+      summary: Claim challenge reward
+      description: Claim reward for completed challenge
+      operationId: claimChallengeReward
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userChallengeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reward claimed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '400':
+          description: Challenge not completed
+
+  /loyalty/referral:
+    get:
+      tags:
+        - Referral
+      summary: Get referral info
+      description: Get user's referral code and stats
+      operationId: getReferralInfo
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Referral info retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralInfoResponse'
+
+  /loyalty/referral/apply:
+    post:
+      tags:
+        - Referral
+      summary: Apply referral code
+      description: Apply a referral code
+      operationId: applyReferralCode
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - referralCode
+              properties:
+                referralCode:
+                  type: string
+      responses:
+        '200':
+          description: Referral applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralAppliedResponse'
+        '400':
+          description: Cannot use own code
+        '404':
+          description: Invalid code
+
+  /loyalty/leaderboard:
+    get:
+      tags:
+        - Leaderboard
+      summary: Get leaderboard
+      description: Get points leaderboard
+      operationId: getLeaderboard
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [weekly, monthly, alltime]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+
+  /loyalty/leaderboard/me:
+    get:
+      tags:
+        - Leaderboard
+      summary: Get user rank
+      description: Get user's rank on the leaderboard
+      operationId: getUserRank
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [weekly, monthly, alltime]
+      responses:
+        '200':
+          description: Rank retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRankResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoyaltyAccount:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        tier:
+          type: string
+          enum: [bronze, silver, gold, platinum, diamond]
+        currentPoints:
+          type: integer
+        tierPoints:
+          type: integer
+        lifetimePoints:
+          type: integer
+        referralCode:
+          type: string
+        referralCount:
+          type: integer
+        referralEarnings:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+
+    Tier:
+      type: object
+      properties:
+        name:
+          type: string
+        minPoints:
+          type: integer
+        maxPoints:
+          type: integer
+        benefits:
+          type: object
+          properties:
+            discountPercent:
+              type: number
+            pointsMultiplier:
+              type: number
+            prioritySupport:
+              type: boolean
+            exclusiveOffers:
+              type: boolean
+            freeUpgrades:
+              type: integer
+
+    TierProgress:
+      type: object
+      properties:
+        currentTier:
+          type: string
+        nextTier:
+          type: string
+        pointsToNextTier:
+          type: integer
+        progressPercent:
+          type: number
+
+    LoyaltyStatusResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            account:
+              $ref: '#/components/schemas/LoyaltyAccount'
+            tierProgress:
+              $ref: '#/components/schemas/TierProgress'
+            recentTransactions:
+              type: array
+              items:
+                $ref: '#/components/schemas/PointsTransaction'
+            availableRewards:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reward'
+            activeChallenges:
+              type: array
+              items:
+                $ref: '#/components/schemas/UserChallenge'
+
+    TiersResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            tiers:
+              type: array
+              items:
+                $ref: '#/components/schemas/Tier'
+
+    BenefitsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            benefits:
+              type: object
+              properties:
+                discountPercent:
+                  type: number
+                pointsMultiplier:
+                  type: number
+                prioritySupport:
+                  type: boolean
+                exclusiveOffers:
+                  type: boolean
+
+    PointsTransaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [RIDE_COMPLETION, REFERRAL, CHALLENGE, REWARD_REDEMPTION, BONUS, ADJUSTMENT]
+        points:
+          type: integer
+        description:
+          type: string
+        reference:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    PointsHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transactions:
+              type: array
+              items:
+                $ref: '#/components/schemas/PointsTransaction'
+            currentPoints:
+              type: integer
+
+    RecordRideRequest:
+      type: object
+      required:
+        - userId
+        - rideId
+        - fareAmount
+      properties:
+        userId:
+          type: string
+          format: uuid
+        userType:
+          type: string
+          enum: [RIDER, DRIVER]
+          default: RIDER
+        rideId:
+          type: string
+          format: uuid
+        fareAmount:
+          type: number
+        rating:
+          type: integer
+
+    PointsTransactionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            transaction:
+              $ref: '#/components/schemas/PointsTransaction'
+
+    Reward:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        pointsCost:
+          type: integer
+        type:
+          type: string
+          enum: [DISCOUNT, FREE_RIDE, UPGRADE, MERCHANDISE, PARTNER_OFFER]
+        value:
+          type: number
+        validDays:
+          type: integer
+        imageUrl:
+          type: string
+        available:
+          type: boolean
+
+    RewardsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            userRewards:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reward'
+            currentPoints:
+              type: integer
+
+    RedeemRewardResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            reward:
+              type: object
+              properties:
+                id:
+                  type: string
+                rewardId:
+                  type: string
+                code:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+                status:
+                  type: string
+        message:
+          type: string
+
+    Challenge:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [RIDE_COUNT, SPEND_AMOUNT, RATING_AVERAGE, REFERRAL_COUNT, STREAK]
+        targetValue:
+          type: number
+        rewardPoints:
+          type: integer
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        imageUrl:
+          type: string
+
+    UserChallenge:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        challenge:
+          $ref: '#/components/schemas/Challenge'
+        currentProgress:
+          type: number
+        progressPercent:
+          type: number
+        completed:
+          type: boolean
+        completedAt:
+          type: string
+          format: date-time
+        rewardClaimed:
+          type: boolean
+
+    ChallengesResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            activeChallenges:
+              type: array
+              items:
+                $ref: '#/components/schemas/UserChallenge'
+
+    UserChallengeResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            challenge:
+              $ref: '#/components/schemas/UserChallenge'
+        message:
+          type: string
+
+    ReferralInfoResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            referralCode:
+              type: string
+            referralCount:
+              type: integer
+            referralEarnings:
+              type: number
+            shareUrl:
+              type: string
+
+    ReferralAppliedResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            referral:
+              type: object
+              properties:
+                bonusPoints:
+                  type: integer
+                referrerBonusPoints:
+                  type: integer
+        message:
+          type: string
+
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+        userId:
+          type: string
+          format: uuid
+        userName:
+          type: string
+        tier:
+          type: string
+        points:
+          type: integer
+        avatarUrl:
+          type: string
+
+    LeaderboardResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            leaderboard:
+              type: array
+              items:
+                $ref: '#/components/schemas/LeaderboardEntry'
+
+    UserRankResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            rank:
+              type: object
+              properties:
+                position:
+                  type: integer
+                totalUsers:
+                  type: integer
+                points:
+                  type: integer
+                percentile:
+                  type: number

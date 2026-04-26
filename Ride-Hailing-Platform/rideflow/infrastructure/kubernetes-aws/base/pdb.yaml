@@ -1,0 +1,188 @@
+# ===========================================
+# RideFlow AWS Pod Disruption Budgets (PDBs)
+# ===========================================
+# PodDisruptionBudgets ensure service availability during
+# voluntary disruptions like node drains, cluster upgrades,
+# or Karpenter node consolidation.
+#
+# Configuration:
+# - Critical services: minAvailable: 2
+# - Standard services: minAvailable: 1
+# ===========================================
+
+# -------------------------------------------
+# Critical Services - minAvailable: 2
+# -------------------------------------------
+
+# API Gateway PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api-gateway-pdb
+  namespace: rideflow
+  labels:
+    app: api-gateway
+    app.kubernetes.io/part-of: rideflow
+    criticality: high
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+
+---
+# Auth Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: auth-service-pdb
+  namespace: rideflow
+  labels:
+    app: auth-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: high
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: auth-service
+
+---
+# Ride Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ride-service-pdb
+  namespace: rideflow
+  labels:
+    app: ride-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: high
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: ride-service
+
+---
+# Payment Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment-service-pdb
+  namespace: rideflow
+  labels:
+    app: payment-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: high
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: payment-service
+
+---
+# Matching Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: matching-service-pdb
+  namespace: rideflow
+  labels:
+    app: matching-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: high
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: matching-service
+
+---
+# -------------------------------------------
+# Standard Services - minAvailable: 1
+# -------------------------------------------
+
+# User Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: user-service-pdb
+  namespace: rideflow
+  labels:
+    app: user-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: standard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: user-service
+
+---
+# Driver Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: driver-service-pdb
+  namespace: rideflow
+  labels:
+    app: driver-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: standard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: driver-service
+
+---
+# Notification Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: notification-service-pdb
+  namespace: rideflow
+  labels:
+    app: notification-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: standard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: notification-service
+
+---
+# Pricing Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pricing-service-pdb
+  namespace: rideflow
+  labels:
+    app: pricing-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: standard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: pricing-service
+
+---
+# Loyalty Service PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: loyalty-service-pdb
+  namespace: rideflow
+  labels:
+    app: loyalty-service
+    app.kubernetes.io/part-of: rideflow
+    criticality: standard
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: loyalty-service

@@ -1,0 +1,102 @@
+global:
+  environment: staging
+  project: rideflow
+
+image:
+  repository: ECR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/rideflow
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+
+tenantService:
+  enabled: true
+  name: tenant-service
+  replicas: 2
+  port: 3020
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  env:
+    NODE_ENV: production
+    PORT: "3020"
+    LOG_LEVEL: info
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilization: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+billingService:
+  enabled: true
+  name: billing-service
+  replicas: 2
+  port: 3021
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 768Mi
+  env:
+    NODE_ENV: production
+    PORT: "3021"
+    LOG_LEVEL: info
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilization: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+  hosts:
+    - host: api.rideflow.io
+      paths:
+        - path: /api/v1/tenants
+          pathType: Prefix
+          service: tenant-service
+        - path: /api/v1/billing
+          pathType: Prefix
+          service: billing-service
+  tls: []
+
+secrets:
+  name: rideflow-saas-secrets
+  # Values injected from AWS Secrets Manager or sealed-secrets
+  # These are placeholder keys; actual values must never be committed
+  databaseUrl: ""
+  redisUrl: ""
+  jwtSecret: ""
+  stripeSecretKey: ""
+  stripeWebhookSecret: ""
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+
+nodeSelector: {}
+
+tolerations: []
+
+terminationGracePeriodSeconds: 30

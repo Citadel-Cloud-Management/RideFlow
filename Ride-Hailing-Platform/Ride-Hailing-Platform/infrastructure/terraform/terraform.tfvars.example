@@ -1,0 +1,70 @@
+# ===========================================
+# RideFlow Terraform Configuration (AWS)
+# ===========================================
+# Copy this file to terraform.tfvars and customize
+# ===========================================
+
+# ===========================================
+# AWS CONFIGURATION
+# ===========================================
+aws_region     = "us-east-1"
+aws_account_id = "992382449461"
+
+# ===========================================
+# GENERAL
+# ===========================================
+project_name = "rideflow"
+environment  = "dev"  # Options: dev, staging, prod
+owner        = "platform-team"
+
+# ===========================================
+# NETWORKING (VPC)
+# ===========================================
+vpc_cidr              = "10.0.0.0/16"
+public_subnet_cidrs   = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+private_subnet_cidrs  = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
+database_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
+
+# ===========================================
+# KUBERNETES (EKS)
+# ===========================================
+kubernetes_version      = "1.28"
+eks_node_instance_types = ["m5.xlarge"]
+eks_desired_capacity    = 3
+eks_min_size            = 3
+eks_max_size            = 10
+
+# ===========================================
+# DATABASE (RDS PostgreSQL)
+# ===========================================
+postgres_admin_login    = "rideflow_admin"
+postgres_instance_class = "db.r5.xlarge"
+postgres_storage_gb     = 128
+
+# ===========================================
+# CACHE (ElastiCache Redis)
+# ===========================================
+elasticache_node_type       = "cache.r5.large"
+elasticache_num_cache_nodes = 2
+
+# ===========================================
+# CDN (CloudFront)
+# ===========================================
+custom_domains = []  # e.g., ["api.rideflow.io", "app.rideflow.io"]
+
+# ===========================================
+# MONITORING (CloudWatch)
+# ===========================================
+log_retention_days     = 30
+alert_email_recipients = []  # e.g., ["ops@rideflow.io"]
+
+# ===========================================
+# CI/CD CONFIGURATION (CodePipeline & CodeBuild)
+# ===========================================
+enable_cicd            = true
+github_repo            = "rideflow/rideflow-platform"
+github_branch          = "main"
+staging_namespace      = "staging"
+prod_namespace         = "production"
+cicd_build_compute_type = "BUILD_GENERAL1_MEDIUM"
+cicd_approval_emails   = []  # e.g., ["approvers@rideflow.io"]

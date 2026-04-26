@@ -1,0 +1,182 @@
+/**
+ * Repository Template: {{REPOSITORY_NAME}}
+ *
+ * Repository class using Prisma client with CRUD + findMany with pagination.
+ *
+ * Usage:
+ *   Replace {{REPOSITORY_NAME}}, {{MODEL_NAME}}, {{model_name}} with actual values.
+ *   Copy to: src/repositories/{{repositoryName}}.ts
+ */
+
+import { PrismaClient, Prisma, {{MODEL_NAME}} } from '@prisma/client';
+import { Logger } from 'pino';
+
+// --- Types ---
+
+export interface FindManyParams {
+  skip?: number;
+  take?: number;
+  orderBy?: Record<string, 'asc' | 'desc'>;
+  where?: Prisma.{{MODEL_NAME}}WhereInput;
+  include?: Prisma.{{MODEL_NAME}}Include;
+  select?: Prisma.{{MODEL_NAME}}Select;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+}
+
+export interface {{REPOSITORY_NAME}} {
+  findById(id: string): Promise<{{MODEL_NAME}} | null>;
+  findByName(name: string): Promise<{{MODEL_NAME}} | null>;
+  findMany(params: FindManyParams): Promise<PaginatedResult<{{MODEL_NAME}}>>;
+  create(data: Prisma.{{MODEL_NAME}}CreateInput): Promise<{{MODEL_NAME}}>;
+  update(id: string, data: Prisma.{{MODEL_NAME}}UpdateInput): Promise<{{MODEL_NAME}}>;
+  delete(id: string): Promise<void>;
+}
+
+// --- Implementation ---
+
+export class Prisma{{REPOSITORY_NAME}} implements {{REPOSITORY_NAME}} {
+  private readonly prisma: PrismaClient;
+  private readonly logger: Logger;
+
+  constructor(deps: { prisma: PrismaClient; logger: Logger }) {
+    this.prisma = deps.prisma;
+    this.logger = deps.logger.child({ repository: '{{REPOSITORY_NAME}}' });
+  }
+
+  async findById(id: string): Promise<{{MODEL_NAME}} | null> {
+    this.logger.debug({ id }, 'Finding {{MODEL_NAME}} by ID');
+
+    const result = await this.prisma.{{model_name}}.findUnique({
+      where: { id, deletedAt: null },
+    });
+
+    return result;
+  }
+
+  async findByName(name: string): Promise<{{MODEL_NAME}} | null> {
+    this.logger.debug({ name }, 'Finding {{MODEL_NAME}} by name');
+
+    const result = await this.prisma.{{model_name}}.findFirst({
+      where: {
+        name,
+        deletedAt: null,
+      },
+    });
+
+    return result;
+  }
+
+  async findMany(params: FindManyParams): Promise<PaginatedResult<{{MODEL_NAME}}>> {
+    this.logger.debug({ params }, 'Finding {{MODEL_NAME}} list');
+
+    const where: Prisma.{{MODEL_NAME}}WhereInput = {
+      ...params.where,
+      deletedAt: null,
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.{{model_name}}.findMany({
+        where,
+        skip: params.skip ?? 0,
+        take: params.take ?? 20,
+        orderBy: params.orderBy ?? { createdAt: 'desc' },
+        ...(params.include && { include: params.include }),
+        ...(params.select && { select: params.select }),
+      }),
+      this.prisma.{{model_name}}.count({ where }),
+    ]);
+
+    return { items, total };
+  }
+
+  async create(data: Prisma.{{MODEL_NAME}}CreateInput): Promise<{{MODEL_NAME}}> {
+    this.logger.info('Creating {{MODEL_NAME}}');
+
+    const result = await this.prisma.{{model_name}}.create({
+      data,
+    });
+
+    this.logger.info({ id: result.id }, '{{MODEL_NAME}} created');
+    return result;
+  }
+
+  async update(id: string, data: Prisma.{{MODEL_NAME}}UpdateInput): Promise<{{MODEL_NAME}}> {
+    this.logger.info({ id }, 'Updating {{MODEL_NAME}}');
+
+    const result = await this.prisma.{{model_name}}.update({
+      where: { id },
+      data,
+    });
+
+    this.logger.info({ id }, '{{MODEL_NAME}} updated');
+    return result;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.logger.info({ id }, 'Hard deleting {{MODEL_NAME}}');
+
+    await this.prisma.{{model_name}}.delete({
+      where: { id },
+    });
+
+    this.logger.info({ id }, '{{MODEL_NAME}} deleted');
+  }
+
+  /**
+   * Upsert: create or update based on unique constraint.
+   */
+  async upsert(
+    where: Prisma.{{MODEL_NAME}}WhereUniqueInput,
+    create: Prisma.{{MODEL_NAME}}CreateInput,
+    update: Prisma.{{MODEL_NAME}}UpdateInput,
+  ): Promise<{{MODEL_NAME}}> {
+    this.logger.debug({ where }, 'Upserting {{MODEL_NAME}}');
+
+    return this.prisma.{{model_name}}.upsert({
+      where,
+      create,
+      update,
+    });
+  }
+
+  /**
+   * Batch create with transaction support.
+   */
+  async createMany(
+    data: Prisma.{{MODEL_NAME}}CreateManyInput[],
+  ): Promise<{ count: number }> {
+    this.logger.info({ count: data.length }, 'Batch creating {{MODEL_NAME}}');
+
+    return this.prisma.{{model_name}}.createMany({
+      data,
+      skipDuplicates: true,
+    });
+  }
+
+  /**
+   * Find with relations eagerly loaded.
+   */
+  async findByIdWithRelations(
+    id: string,
+    include: Prisma.{{MODEL_NAME}}Include,
+  ): Promise<{{MODEL_NAME}} | null> {
+    return this.prisma.{{model_name}}.findUnique({
+      where: { id, deletedAt: null },
+      include,
+    });
+  }
+
+  /**
+   * Check existence without loading the full record.
+   */
+  async exists(id: string): Promise<boolean> {
+    const count = await this.prisma.{{model_name}}.count({
+      where: { id, deletedAt: null },
+    });
+    return count > 0;
+  }
+}

@@ -1,0 +1,134 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: rideflow
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: RideFlow Ride-Hailing Platform — 23 microservices across dev, staging, and production
+
+  # ---------------------------------------------------------------------------
+  # Source repositories
+  # ---------------------------------------------------------------------------
+  sourceRepos:
+    - https://github.com/Citadel-Cloud-Management/rideflow.git
+
+  # ---------------------------------------------------------------------------
+  # Allowed deployment destinations
+  # ---------------------------------------------------------------------------
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: rideflow-dev
+    - server: https://kubernetes.default.svc
+      namespace: rideflow-staging
+    - server: https://kubernetes.default.svc
+      namespace: rideflow-production
+
+  # ---------------------------------------------------------------------------
+  # Cluster-scoped resource whitelist
+  # ---------------------------------------------------------------------------
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: ""
+      kind: ServiceAccount
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+
+  # ---------------------------------------------------------------------------
+  # Namespace-scoped resource whitelist
+  # ---------------------------------------------------------------------------
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: batch
+      kind: Job
+    - group: batch
+      kind: CronJob
+
+  # ---------------------------------------------------------------------------
+  # RBAC roles
+  # ---------------------------------------------------------------------------
+  roles:
+    # Admin — full sync, override, and delete permissions
+    - name: admin
+      description: Full project administration including sync and rollback
+      policies:
+        - p, proj:rideflow:admin, applications, get, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, create, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, update, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, delete, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, sync, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, override, rideflow/*, allow
+        - p, proj:rideflow:admin, applications, action/*, rideflow/*, allow
+        - p, proj:rideflow:admin, logs, get, rideflow/*, allow
+        - p, proj:rideflow:admin, exec, create, rideflow/*, allow
+      groups:
+        - rideflow-admins
+        - platform-team
+
+    # Read-only — view applications and logs only
+    - name: readonly
+      description: View-only access to all RideFlow applications
+      policies:
+        - p, proj:rideflow:readonly, applications, get, rideflow/*, allow
+        - p, proj:rideflow:readonly, logs, get, rideflow/*, allow
+      groups:
+        - rideflow-viewers
+        - developers
+
+    # CI/CD — automated sync for dev and staging only
+    - name: ci-cd
+      description: Automated sync for non-production environments
+      policies:
+        - p, proj:rideflow:ci-cd, applications, get, rideflow/*, allow
+        - p, proj:rideflow:ci-cd, applications, sync, rideflow/*-dev, allow
+        - p, proj:rideflow:ci-cd, applications, sync, rideflow/*-staging, allow
+      groups:
+        - github-actions
+
+  # ---------------------------------------------------------------------------
+  # Deny list — prevent accidental deletion of critical namespaces
+  # ---------------------------------------------------------------------------
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: LimitRange
+    - group: ""
+      kind: ResourceQuota
+
+  # ---------------------------------------------------------------------------
+  # Orphaned resource monitoring
+  # ---------------------------------------------------------------------------
+  orphanedResources:
+    warn: true
+    ignore: []
+
+  # ---------------------------------------------------------------------------
+  # Signature verification (enable when cosign is configured)
+  # ---------------------------------------------------------------------------
+  # signatureKeys:
+  #   - keyID: rideflow-deploy-key

@@ -1,0 +1,20 @@
+# ===========================================
+# PgBouncer User List for RideFlow
+# ===========================================
+# Format: "username" "password"
+# Passwords can be plain text, md5 hashed, or SCRAM-SHA-256
+#
+# To generate MD5 password hash:
+# echo -n "passwordusername" | md5sum
+# Then prepend "md5" to the hash
+#
+# Example:
+# "postgres" "md5d8578edf8458ce06fbc5bb76a58c5ca4"
+
+# Default postgres user (update with your actual password hash)
+"rideflow" "md5placeholder"
+"postgres" "md5placeholder"
+
+# Note: Update these with actual password hashes before deploying
+# This file should be kept secure and not committed to version control
+# with real credentials

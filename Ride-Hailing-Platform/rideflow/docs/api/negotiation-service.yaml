@@ -1,0 +1,564 @@
+openapi: 3.0.3
+info:
+  title: RideFlow Negotiation Service API
+  description: |
+    Fare negotiation service for the RideFlow platform.
+    Handles fare negotiations between riders and drivers.
+  version: 1.0.0
+  contact:
+    name: RideFlow API Team
+    email: api@rideflow.com
+
+servers:
+  - url: https://api.rideflow.com/api/v1
+    description: Production server
+  - url: https://staging-api.rideflow.com/api/v1
+    description: Staging server
+  - url: http://localhost:3017/api/v1
+    description: Local development
+
+tags:
+  - name: Rider
+    description: Rider negotiation endpoints
+  - name: Driver
+    description: Driver negotiation endpoints
+  - name: Offers
+    description: Offer management
+
+paths:
+  /negotiations/fare-suggestion:
+    post:
+      tags:
+        - Rider
+      summary: Get fare suggestion
+      description: Get suggested fare for a route
+      operationId: getFareSuggestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareSuggestionRequest'
+      responses:
+        '200':
+          description: Suggestion retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FareSuggestionResponse'
+
+  /negotiations:
+    post:
+      tags:
+        - Rider
+      summary: Create negotiation
+      description: Create a new fare negotiation
+      operationId: createNegotiation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNegotiationRequest'
+      responses:
+        '201':
+          description: Negotiation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+        '409':
+          description: Already has active negotiation
+
+  /negotiations/active:
+    get:
+      tags:
+        - Rider
+      summary: Get active negotiation
+      description: Get rider's active negotiation
+      operationId: getActiveNegotiation
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Negotiation retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+
+  /negotiations/{negotiationId}:
+    get:
+      tags:
+        - Rider
+        - Driver
+      summary: Get negotiation
+      description: Get negotiation by ID
+      operationId: getNegotiation
+      parameters:
+        - name: negotiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Negotiation retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NegotiationResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /negotiations/{negotiationId}/offers/{offerId}/accept:
+    post:
+      tags:
+        - Rider
+      summary: Accept offer
+      description: Accept a driver's offer
+      operationId: acceptOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: negotiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Offer accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptOfferResponse'
+        '403':
+          description: Not authorized
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /negotiations/{negotiationId}/offers/{offerId}/counter:
+    post:
+      tags:
+        - Rider
+        - Driver
+      summary: Submit counter-offer
+      description: Submit a counter-offer
+      operationId: submitCounterOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: negotiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CounterOfferRequest'
+      responses:
+        '201':
+          description: Counter-offer submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferResponse'
+        '400':
+          description: Maximum counter-offers reached
+
+  /negotiations/{negotiationId}/cancel:
+    post:
+      tags:
+        - Rider
+      summary: Cancel negotiation
+      description: Cancel an active negotiation
+      operationId: cancelNegotiation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: negotiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Negotiation cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '403':
+          description: Not authorized
+
+  /negotiations/{negotiationId}/offers:
+    post:
+      tags:
+        - Driver
+      summary: Submit offer
+      description: Driver submits an offer
+      operationId: submitOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: negotiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitOfferRequest'
+      responses:
+        '201':
+          description: Offer submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferResponse'
+        '400':
+          description: Negotiation no longer accepting offers
+        '409':
+          description: Already has pending offer
+
+  /negotiations/offers/{offerId}/withdraw:
+    post:
+      tags:
+        - Driver
+      summary: Withdraw offer
+      description: Driver withdraws their offer
+      operationId: withdrawOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Offer withdrawn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '403':
+          description: Not authorized
+
+  /negotiations/health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Location:
+      type: object
+      required:
+        - lat
+        - lng
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        address:
+          type: string
+
+    FareSuggestionRequest:
+      type: object
+      required:
+        - pickup
+        - dropoff
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [ECONOMY, COMFORT, PREMIUM, XL, BIKE]
+          default: ECONOMY
+
+    FareSuggestionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            fareSuggestion:
+              type: object
+              properties:
+                suggestedFare:
+                  type: number
+                minimumFare:
+                  type: number
+                maximumFare:
+                  type: number
+                standardFare:
+                  type: number
+                distance:
+                  type: number
+                duration:
+                  type: integer
+                currency:
+                  type: string
+
+    CreateNegotiationRequest:
+      type: object
+      required:
+        - pickup
+        - dropoff
+        - proposedFare
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+          enum: [ECONOMY, COMFORT, PREMIUM, XL, BIKE]
+          default: ECONOMY
+        proposedFare:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          default: NGN
+        notes:
+          type: string
+        maxWaitTimeSeconds:
+          type: integer
+
+    Negotiation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Location'
+        dropoff:
+          $ref: '#/components/schemas/Location'
+        vehicleType:
+          type: string
+        proposedFare:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, ACCEPTED, CANCELLED, EXPIRED]
+        notes:
+          type: string
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        acceptedOffer:
+          $ref: '#/components/schemas/Offer'
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        offeredFare:
+          type: number
+        message:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN, EXPIRED]
+        eta:
+          type: integer
+          description: Driver ETA in minutes
+        driver:
+          type: object
+          properties:
+            name:
+              type: string
+            rating:
+              type: number
+            totalRides:
+              type: integer
+            vehicle:
+              type: object
+        counterOffers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CounterOffer'
+        createdAt:
+          type: string
+          format: date-time
+
+    CounterOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        message:
+          type: string
+        fromUser:
+          type: string
+          enum: [rider, driver]
+        createdAt:
+          type: string
+          format: date-time
+
+    NegotiationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            negotiation:
+              $ref: '#/components/schemas/Negotiation'
+
+    SubmitOfferRequest:
+      type: object
+      required:
+        - offeredFare
+      properties:
+        offeredFare:
+          type: number
+          minimum: 0
+        message:
+          type: string
+
+    OfferResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            offer:
+              $ref: '#/components/schemas/Offer'
+
+    CounterOfferRequest:
+      type: object
+      required:
+        - amount
+      properties:
+        amount:
+          type: number
+          minimum: 0
+        message:
+          type: string
+
+    AcceptOfferResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            negotiation:
+              $ref: '#/components/schemas/Negotiation'
+            ride:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                driver:
+                  type: object
+        message:
+          type: string
+
+  responses:
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+              error:
+                type: string

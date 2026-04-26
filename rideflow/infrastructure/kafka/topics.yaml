@@ -1,0 +1,356 @@
+# ===========================================
+# RideFlow Kafka Topics Configuration
+# ===========================================
+# This file defines all Kafka topics in a declarative format.
+# Compatible with Strimzi Kafka Operator for Kubernetes deployments.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rideflow-kafka-topics
+  namespace: rideflow
+  labels:
+    app: rideflow
+    component: kafka
+data:
+  topics: |
+    ---
+    # ===========================================
+    # RIDE TOPICS
+    # ===========================================
+    - name: ride.requests
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Ride requests initiated by riders"
+
+    - name: ride.status
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Ride status updates throughout lifecycle"
+
+    # ===========================================
+    # DRIVER TOPICS
+    # ===========================================
+    - name: driver.location
+      partitions: 12
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "1800000"  # 30 minutes
+        compression.type: "snappy"  # Better compression for location data
+      description: "Real-time driver location updates (high throughput)"
+
+    - name: driver.status
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Driver availability and status changes"
+
+    # ===========================================
+    # MATCHING TOPICS
+    # ===========================================
+    - name: matching.events
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Ride matching algorithm events"
+
+    # ===========================================
+    # PAYMENT TOPICS
+    # ===========================================
+    - name: payment.events
+      partitions: 3
+      replicationFactor: 3
+      config:
+        retention.ms: "2592000000"  # 30 days (compliance)
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "86400000"  # 24 hours
+        compression.type: "producer"
+      description: "Payment transaction events"
+
+    # ===========================================
+    # NOTIFICATION TOPICS
+    # ===========================================
+    - name: notification.events
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Multi-channel notification events"
+
+    # ===========================================
+    # SAFETY TOPICS
+    # ===========================================
+    - name: safety.alerts
+      partitions: 3
+      replicationFactor: 3
+      config:
+        retention.ms: "2592000000"  # 30 days (compliance)
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "86400000"  # 24 hours
+        compression.type: "producer"
+      description: "Safety and security alert events"
+
+    # ===========================================
+    # POOLING TOPICS
+    # ===========================================
+    - name: pooling.events
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "604800000"  # 7 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "3600000"  # 1 hour
+        compression.type: "producer"
+      description: "Ride pooling and shared ride events"
+
+    # ===========================================
+    # SUSTAINABILITY TOPICS
+    # ===========================================
+    - name: sustainability.events
+      partitions: 3
+      replicationFactor: 3
+      config:
+        retention.ms: "2592000000"  # 30 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "86400000"  # 24 hours
+        compression.type: "producer"
+      description: "Carbon footprint and sustainability metrics"
+
+    # ===========================================
+    # ANALYTICS TOPICS
+    # ===========================================
+    - name: analytics.events
+      partitions: 6
+      replicationFactor: 3
+      config:
+        retention.ms: "2592000000"  # 30 days
+        min.insync.replicas: "2"
+        cleanup.policy: "delete"
+        segment.ms: "86400000"  # 24 hours
+        compression.type: "snappy"  # Better compression for analytics
+      description: "Analytics and data warehouse events"
+
+---
+# Strimzi KafkaTopic Custom Resources
+# Use these for Kubernetes deployments with Strimzi Operator
+
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: ride-requests
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: ride-status
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: driver-location
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 12
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 1800000
+    compression.type: snappy
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: driver-status
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: matching-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: payment-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 3
+  replicas: 3
+  config:
+    retention.ms: 2592000000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 86400000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: notification-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: safety-alerts
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 3
+  replicas: 3
+  config:
+    retention.ms: 2592000000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 86400000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: pooling-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 3600000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: sustainability-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 3
+  replicas: 3
+  config:
+    retention.ms: 2592000000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 86400000
+
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: analytics-events
+  namespace: rideflow
+  labels:
+    strimzi.io/cluster: rideflow-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    retention.ms: 2592000000
+    min.insync.replicas: 2
+    cleanup.policy: delete
+    segment.ms: 86400000
+    compression.type: snappy

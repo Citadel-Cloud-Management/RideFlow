@@ -1,0 +1,380 @@
+# ===========================================
+# RideFlow SaaS Scheduled Maintenance
+# ===========================================
+# Automated recurring checks:
+# - Weekly dependency audit
+# - Weekly Trivy scan on ECR images
+# - Monthly license compliance check
+# ===========================================
+name: SaaS Scheduled Maintenance
+
+on:
+  schedule:
+    # Weekly: Sunday at 06:00 UTC (midnight CST)
+    - cron: '0 6 * * 0'
+    # Monthly: 1st of month at 08:00 UTC
+    - cron: '0 8 1 * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Which job to run'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - dependency-audit
+          - container-scan
+          - license-check
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '8'
+  AWS_REGION: us-east-1
+  ECR_REGISTRY_PREFIX: rideflow
+
+permissions:
+  id-token: write
+  contents: read
+  security-events: write
+  issues: write
+
+concurrency:
+  group: saas-scheduled
+  cancel-in-progress: false
+
+jobs:
+  # ===========================================
+  # WEEKLY DEPENDENCY AUDIT
+  # ===========================================
+  dependency-audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: |
+      github.event.schedule == '0 6 * * 0' ||
+      github.event_name == 'workflow_dispatch' && (github.event.inputs.job == 'all' || github.event.inputs.job == 'dependency-audit')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Run full dependency audit
+        id: audit
+        working-directory: Ride-Hailing-Platform/rideflow
+        continue-on-error: true
+        run: |
+          echo "## Dependency Audit Report" > audit-report.md
+          echo "" >> audit-report.md
+          echo "**Date:** $(date -u +%Y-%m-%d)" >> audit-report.md
+          echo "" >> audit-report.md
+
+          # Run audit and capture output
+          AUDIT_OUTPUT=$(pnpm audit --json 2>/dev/null || true)
+          echo "$AUDIT_OUTPUT" > audit-raw.json
+
+          # Count vulnerabilities by severity
+          CRITICAL=$(echo "$AUDIT_OUTPUT" | jq '[.advisories // {} | to_entries[] | select(.value.severity == "critical")] | length' 2>/dev/null || echo "0")
+          HIGH=$(echo "$AUDIT_OUTPUT" | jq '[.advisories // {} | to_entries[] | select(.value.severity == "high")] | length' 2>/dev/null || echo "0")
+          MODERATE=$(echo "$AUDIT_OUTPUT" | jq '[.advisories // {} | to_entries[] | select(.value.severity == "moderate")] | length' 2>/dev/null || echo "0")
+          LOW=$(echo "$AUDIT_OUTPUT" | jq '[.advisories // {} | to_entries[] | select(.value.severity == "low")] | length' 2>/dev/null || echo "0")
+
+          echo "| Severity | Count |" >> audit-report.md
+          echo "|----------|-------|" >> audit-report.md
+          echo "| Critical | ${CRITICAL} |" >> audit-report.md
+          echo "| High | ${HIGH} |" >> audit-report.md
+          echo "| Moderate | ${MODERATE} |" >> audit-report.md
+          echo "| Low | ${LOW} |" >> audit-report.md
+
+          # Set output for issue creation decision
+          if [ "$CRITICAL" -gt 0 ] || [ "$HIGH" -gt 0 ]; then
+            echo "has_critical=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_critical=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run per-service audit
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          echo "" >> audit-report.md
+          echo "### Per-Service Breakdown" >> audit-report.md
+          echo "" >> audit-report.md
+
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            SERVICE_DIR="backend/services/${SERVICE}"
+            if [ -d "$SERVICE_DIR" ]; then
+              echo "::group::Auditing ${SERVICE}"
+              cd "$SERVICE_DIR"
+              RESULT=$(pnpm audit --audit-level=moderate 2>&1 || true)
+              if echo "$RESULT" | grep -q "found 0 vulnerabilities"; then
+                echo "- **${SERVICE}**: No vulnerabilities found" >> ../../../audit-report.md
+              else
+                VULN_COUNT=$(echo "$RESULT" | grep -oP '\d+ vulnerabilities' | head -1 || echo "unknown")
+                echo "- **${SERVICE}**: ${VULN_COUNT}" >> ../../../audit-report.md
+              fi
+              cd ../../..
+              echo "::endgroup::"
+            fi
+          done
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-${{ github.run_number }}
+          path: |
+            Ride-Hailing-Platform/rideflow/audit-report.md
+            Ride-Hailing-Platform/rideflow/audit-raw.json
+          retention-days: 90
+
+      - name: Create issue for critical vulnerabilities
+        if: steps.audit.outputs.has_critical == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('Ride-Hailing-Platform/rideflow/audit-report.md', 'utf8');
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Security] Critical/High vulnerabilities found in SaaS dependencies - ${new Date().toISOString().split('T')[0]}`,
+              body: `## Automated Dependency Audit\n\n${report}\n\n---\n_This issue was automatically created by the SaaS Scheduled Maintenance workflow._`,
+              labels: ['security', 'dependencies', 'saas', 'priority:high']
+            });
+
+  # ===========================================
+  # WEEKLY TRIVY SCAN ON ECR IMAGES
+  # ===========================================
+  container-scan:
+    name: ECR Container Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: |
+      github.event.schedule == '0 6 * * 0' ||
+      github.event_name == 'workflow_dispatch' && (github.event.inputs.job == 'all' || github.event.inputs.job == 'container-scan')
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - tenant-service
+          - billing-service
+          - onboarding-service
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if image exists
+        id: check-image
+        continue-on-error: true
+        run: |
+          IMAGE="${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REGISTRY_PREFIX }}/${{ matrix.service }}:latest"
+          if docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No image found for ${{ matrix.service }} in ECR"
+          fi
+
+      - name: Run Trivy scan on ECR image
+        if: steps.check-image.outputs.exists == 'true'
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ steps.check-image.outputs.image }}
+          format: 'sarif'
+          output: 'trivy-ecr-${{ matrix.service }}.sarif'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Generate human-readable report
+        if: steps.check-image.outputs.exists == 'true'
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --format table \
+            "${{ steps.check-image.outputs.image }}" > "trivy-report-${{ matrix.service }}.txt" 2>&1 || true
+
+      - name: Upload Trivy SARIF results
+        if: steps.check-image.outputs.exists == 'true'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-ecr-${{ matrix.service }}.sarif'
+          category: 'trivy-weekly-${{ matrix.service }}'
+
+      - name: Upload scan report
+        if: always() && steps.check-image.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-ecr-scan-${{ matrix.service }}-${{ github.run_number }}
+          path: |
+            trivy-ecr-${{ matrix.service }}.sarif
+            trivy-report-${{ matrix.service }}.txt
+          retention-days: 90
+
+  # ===========================================
+  # MONTHLY LICENSE COMPLIANCE CHECK
+  # ===========================================
+  license-check:
+    name: License Compliance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: |
+      github.event.schedule == '0 8 1 * *' ||
+      github.event_name == 'workflow_dispatch' && (github.event.inputs.job == 'all' || github.event.inputs.job == 'license-check')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+          cache-dependency-path: 'Ride-Hailing-Platform/rideflow/pnpm-lock.yaml'
+
+      - name: Install dependencies
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: pnpm install --frozen-lockfile
+
+      - name: Install license checker
+        run: npm install -g license-checker
+
+      - name: Run license compliance check
+        id: license-check
+        working-directory: Ride-Hailing-Platform/rideflow
+        run: |
+          # Allowed licenses (MIT project compatibility)
+          ALLOWED="MIT;Apache-2.0;BSD-2-Clause;BSD-3-Clause;ISC;0BSD;CC0-1.0;CC-BY-3.0;CC-BY-4.0;Unlicense;Python-2.0;BlueOak-1.0.0"
+
+          # Forbidden copyleft licenses
+          FORBIDDEN="GPL;AGPL;LGPL;SSPL;EUPL;MPL;CPAL;OSL;RPSL;Watcom"
+
+          echo "## License Compliance Report" > license-report.md
+          echo "" >> license-report.md
+          echo "**Date:** $(date -u +%Y-%m-%d)" >> license-report.md
+          echo "**Allowed licenses:** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense" >> license-report.md
+          echo "**Forbidden licenses:** GPL, AGPL, LGPL, SSPL" >> license-report.md
+          echo "" >> license-report.md
+
+          HAS_VIOLATIONS=false
+
+          for SERVICE in tenant-service billing-service onboarding-service; do
+            SERVICE_DIR="backend/services/${SERVICE}"
+            if [ -d "$SERVICE_DIR" ]; then
+              echo "::group::Checking ${SERVICE} licenses"
+              echo "### ${SERVICE}" >> license-report.md
+              echo "" >> license-report.md
+
+              # Check for forbidden licenses
+              VIOLATIONS=$(license-checker --start "$SERVICE_DIR" --failOn "$FORBIDDEN" --json 2>&1 || true)
+
+              if echo "$VIOLATIONS" | grep -qi "found forbidden"; then
+                echo "- :x: **Forbidden license detected**" >> license-report.md
+                echo "$VIOLATIONS" | head -50 >> license-report.md
+                HAS_VIOLATIONS=true
+              else
+                # Generate summary
+                license-checker --start "$SERVICE_DIR" --summary --json > "license-${SERVICE}.json" 2>/dev/null || true
+                TOTAL=$(jq 'length' "license-${SERVICE}.json" 2>/dev/null || echo "0")
+                echo "- :white_check_mark: ${TOTAL} packages checked, no forbidden licenses" >> license-report.md
+              fi
+
+              echo "" >> license-report.md
+              echo "::endgroup::"
+            fi
+          done
+
+          if [ "$HAS_VIOLATIONS" = true ]; then
+            echo "has_violations=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_violations=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload license report
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-compliance-${{ github.run_number }}
+          path: |
+            Ride-Hailing-Platform/rideflow/license-report.md
+            Ride-Hailing-Platform/rideflow/license-*.json
+          retention-days: 90
+
+      - name: Create issue for license violations
+        if: steps.license-check.outputs.has_violations == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('Ride-Hailing-Platform/rideflow/license-report.md', 'utf8');
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Compliance] License violations found in SaaS dependencies - ${new Date().toISOString().split('T')[0]}`,
+              body: `## Automated License Compliance Check\n\n${report}\n\n---\n_This issue was automatically created by the SaaS Scheduled Maintenance workflow._`,
+              labels: ['compliance', 'dependencies', 'saas', 'priority:high']
+            });
+
+  # ===========================================
+  # SUMMARY NOTIFICATION
+  # ===========================================
+  notify:
+    name: Summary Notification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [dependency-audit, container-scan, license-check]
+    if: always()
+    steps:
+      - name: Determine overall status
+        id: status
+        run: |
+          if [ "${{ needs.dependency-audit.result }}" = "failure" ] || \
+             [ "${{ needs.container-scan.result }}" = "failure" ] || \
+             [ "${{ needs.license-check.result }}" = "failure" ]; then
+            echo "overall=failure" >> "$GITHUB_OUTPUT"
+          else
+            echo "overall=success" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post summary
+        run: |
+          echo "## SaaS Scheduled Maintenance Summary"
+          echo ""
+          echo "| Check | Status |"
+          echo "|-------|--------|"
+          echo "| Dependency Audit | ${{ needs.dependency-audit.result }} |"
+          echo "| Container Scan | ${{ needs.container-scan.result }} |"
+          echo "| License Check | ${{ needs.license-check.result }} |"
+          echo ""
+          echo "Overall: ${{ steps.status.outputs.overall }}"

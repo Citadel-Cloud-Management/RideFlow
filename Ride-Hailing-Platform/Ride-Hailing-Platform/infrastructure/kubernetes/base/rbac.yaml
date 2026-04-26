@@ -1,0 +1,90 @@
+# ===========================================
+# RideFlow RBAC Configuration
+# Configured for AWS EKS with IRSA
+# ===========================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rideflow-services
+  namespace: rideflow
+  annotations:
+    # AWS EKS IAM Roles for Service Accounts (IRSA)
+    eks.amazonaws.com/role-arn: "arn:aws:iam::${AWS_ACCOUNT_ID}:role/rideflow-services-role"
+    eks.amazonaws.com/sts-regional-endpoints: "true"
+  labels:
+    app.kubernetes.io/name: rideflow-services
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rideflow-service-role
+  namespace: rideflow
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rideflow-service-rolebinding
+  namespace: rideflow
+subjects:
+  - kind: ServiceAccount
+    name: rideflow-services
+    namespace: rideflow
+roleRef:
+  kind: Role
+  name: rideflow-service-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rideflow-monitoring
+  namespace: rideflow-monitoring
+  annotations:
+    # AWS EKS IRSA for monitoring
+    eks.amazonaws.com/role-arn: "arn:aws:iam::${AWS_ACCOUNT_ID}:role/rideflow-monitoring-role"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rideflow-prometheus
+rules:
+  - apiGroups: [""]
+    resources:
+      - nodes
+      - nodes/proxy
+      - nodes/metrics
+      - services
+      - endpoints
+      - pods
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["extensions", "networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - nonResourceURLs: ["/metrics", "/metrics/cadvisor"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rideflow-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: rideflow-monitoring
+    namespace: rideflow-monitoring
+roleRef:
+  kind: ClusterRole
+  name: rideflow-prometheus
+  apiGroup: rbac.authorization.k8s.io

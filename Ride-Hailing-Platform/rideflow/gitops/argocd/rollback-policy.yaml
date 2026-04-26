@@ -1,0 +1,294 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: rideflow-deployment-analysis
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+spec:
+  # ---------------------------------------------------------------------------
+  # Arguments — passed per service at rollout time
+  # ---------------------------------------------------------------------------
+  args:
+    - name: service-name
+    - name: namespace
+      value: rideflow-production
+    - name: prometheus-url
+      value: http://prometheus.monitoring.svc.cluster.local:9090
+
+  # ---------------------------------------------------------------------------
+  # Metrics — evaluated to determine deployment health
+  # ---------------------------------------------------------------------------
+  metrics:
+    # Metric 1: Error rate must be below 5%
+    - name: error-rate
+      interval: 60s
+      count: 5
+      successCondition: result[0] < 0.05
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            sum(
+              rate(
+                http_request_duration_seconds_count{
+                  namespace="{{args.namespace}}",
+                  app="{{args.service-name}}",
+                  status=~"5.."
+                }[2m]
+              )
+            )
+            /
+            sum(
+              rate(
+                http_request_duration_seconds_count{
+                  namespace="{{args.namespace}}",
+                  app="{{args.service-name}}"
+                }[2m]
+              )
+            )
+
+    # Metric 2: P99 latency must be below 2 seconds
+    - name: p99-latency
+      interval: 60s
+      count: 5
+      successCondition: result[0] < 2.0
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            histogram_quantile(
+              0.99,
+              sum(
+                rate(
+                  http_request_duration_seconds_bucket{
+                    namespace="{{args.namespace}}",
+                    app="{{args.service-name}}"
+                  }[2m]
+                )
+              ) by (le)
+            )
+
+    # Metric 3: Pod restart count should be zero during analysis
+    - name: pod-restarts
+      interval: 60s
+      count: 5
+      successCondition: result[0] == 0
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            sum(
+              increase(
+                kube_pod_container_status_restarts_total{
+                  namespace="{{args.namespace}}",
+                  container="{{args.service-name}}"
+                }[5m]
+              )
+            )
+
+    # Metric 4: Readiness probe success rate
+    - name: readiness-health
+      interval: 60s
+      count: 5
+      successCondition: result[0] >= 0.95
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            sum(
+              kube_pod_status_ready{
+                namespace="{{args.namespace}}",
+                condition="true",
+                pod=~"{{args.service-name}}-.*"
+              }
+            )
+            /
+            sum(
+              kube_pod_status_ready{
+                namespace="{{args.namespace}}",
+                pod=~"{{args.service-name}}-.*"
+              }
+            )
+
+  # ---------------------------------------------------------------------------
+  # Dry-run mode disabled — analysis results drive rollback decisions
+  # ---------------------------------------------------------------------------
+  dryRun: []
+
+---
+# ---------------------------------------------------------------------------
+# AnalysisRun template — configures how analysis integrates with rollouts
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: rideflow-canary-analysis
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+spec:
+  args:
+    - name: service-name
+    - name: namespace
+      value: rideflow-production
+    - name: canary-weight
+      value: "20"
+    - name: prometheus-url
+      value: http://prometheus.monitoring.svc.cluster.local:9090
+
+  metrics:
+    # Compare canary error rate against stable
+    - name: canary-vs-stable-error-rate
+      interval: 60s
+      count: 5
+      successCondition: result[0] < 1.2
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            (
+              sum(rate(http_request_duration_seconds_count{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="canary", status=~"5.."}[2m]))
+              /
+              sum(rate(http_request_duration_seconds_count{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="canary"}[2m]))
+            )
+            /
+            (
+              sum(rate(http_request_duration_seconds_count{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="stable", status=~"5.."}[2m]))
+              /
+              sum(rate(http_request_duration_seconds_count{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="stable"}[2m]))
+            )
+
+    # Compare canary latency against stable
+    - name: canary-vs-stable-latency
+      interval: 60s
+      count: 5
+      successCondition: result[0] < 1.3
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="canary"}[2m])) by (le))
+            /
+            histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace="{{args.namespace}}", app="{{args.service-name}}", rollout_type="stable"}[2m])) by (le))
+
+---
+# ---------------------------------------------------------------------------
+# Rollback ConfigMap — defines rollback behavior and notification triggers
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rideflow-rollback-config
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+data:
+  # Rollback policy configuration
+  rollback-policy.yaml: |
+    # Automated rollback settings for RideFlow production deployments
+    rollback:
+      enabled: true
+
+      # Analysis duration — how long to monitor after deployment
+      analysisDuration: 5m
+
+      # Analysis templates to execute
+      templates:
+        - name: rideflow-deployment-analysis
+          clusterScope: false
+
+      # Success criteria summary:
+      #   - Error rate < 5% (measured over 2-minute windows)
+      #   - P99 latency < 2 seconds
+      #   - Zero pod restarts during analysis
+      #   - Readiness probe success >= 95%
+
+      # On analysis failure:
+      actions:
+        - type: rollback
+          description: Revert to previous stable revision
+        - type: notify
+          channel: rideflow-production-alerts
+          template: rollback-triggered
+        - type: create-incident
+          severity: P2
+          description: "Automated rollback triggered for {{service-name}}"
+
+      # Rollback cooldown — prevent rapid rollback loops
+      cooldownPeriod: 15m
+
+      # Maximum consecutive rollbacks before requiring manual intervention
+      maxConsecutiveRollbacks: 3
+
+      # After max rollbacks, pause sync and alert on-call
+      pauseOnMaxRollbacks: true
+      escalationChannel: rideflow-oncall
+
+    # Per-service overrides
+    serviceOverrides:
+      # Payment service has stricter thresholds
+      payment-service:
+        errorRateThreshold: 0.01
+        latencyThresholdSeconds: 1.0
+        analysisDuration: 10m
+
+      # API gateway is critical — stricter monitoring
+      api-gateway:
+        errorRateThreshold: 0.02
+        latencyThresholdSeconds: 1.5
+        analysisDuration: 10m
+
+      # Analytics service is less critical — more lenient
+      analytics-service:
+        errorRateThreshold: 0.10
+        latencyThresholdSeconds: 5.0
+        analysisDuration: 3m
+
+---
+# ---------------------------------------------------------------------------
+# RBAC — allow ArgoCD to perform rollbacks
+# ---------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argocd-rollback-manager
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts", "rollouts/status", "analysisruns", "analysistemplates"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argocd-rollback-manager-binding
+  labels:
+    app.kubernetes.io/part-of: rideflow
+    app.kubernetes.io/managed-by: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-rollback-manager
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd

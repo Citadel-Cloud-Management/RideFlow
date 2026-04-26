@@ -1,0 +1,20 @@
+# ===========================================
+# Payment Service - PodDisruptionBudget
+# Critical service: Ensures at least 1 pod is available
+# ===========================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment-service-pdb
+  namespace: rideflow
+  labels:
+    app: payment-service
+    criticality: high
+    app.kubernetes.io/name: payment-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: payment-service

@@ -1,0 +1,191 @@
+{
+  "pipeline": {
+    "name": "rideflow-main-pipeline",
+    "roleArn": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/RideFlowCodePipelineRole",
+    "artifactStore": {
+      "type": "S3",
+      "location": "rideflow-codepipeline-artifacts-${AWS_REGION}"
+    },
+    "stages": [
+      {
+        "name": "Source",
+        "actions": [
+          {
+            "name": "GitHub_Source",
+            "actionTypeId": {
+              "category": "Source",
+              "owner": "AWS",
+              "provider": "CodeStarSourceConnection",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "ConnectionArn": "arn:aws:codestar-connections:${AWS_REGION}:${AWS_ACCOUNT_ID}:connection/${CODESTAR_CONNECTION_ID}",
+              "FullRepositoryId": "${GITHUB_ORG}/${GITHUB_REPO}",
+              "BranchName": "main",
+              "OutputArtifactFormat": "CODE_ZIP",
+              "DetectChanges": "true"
+            },
+            "outputArtifacts": [
+              {
+                "name": "SourceOutput"
+              }
+            ],
+            "region": "${AWS_REGION}"
+          }
+        ]
+      },
+      {
+        "name": "Build",
+        "actions": [
+          {
+            "name": "Build_Services",
+            "actionTypeId": {
+              "category": "Build",
+              "owner": "AWS",
+              "provider": "CodeBuild",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "ProjectName": "rideflow-build",
+              "PrimarySource": "SourceOutput",
+              "EnvironmentVariables": "[{\"name\":\"SERVICE_NAME\",\"value\":\"${SERVICE_NAME}\",\"type\":\"PLAINTEXT\"},{\"name\":\"AWS_ACCOUNT_ID\",\"value\":\"${AWS_ACCOUNT_ID}\",\"type\":\"PLAINTEXT\"},{\"name\":\"AWS_REGION\",\"value\":\"${AWS_REGION}\",\"type\":\"PLAINTEXT\"}]"
+            },
+            "inputArtifacts": [
+              {
+                "name": "SourceOutput"
+              }
+            ],
+            "outputArtifacts": [
+              {
+                "name": "BuildOutput"
+              }
+            ],
+            "region": "${AWS_REGION}"
+          }
+        ]
+      },
+      {
+        "name": "Test",
+        "actions": [
+          {
+            "name": "Run_Tests",
+            "actionTypeId": {
+              "category": "Build",
+              "owner": "AWS",
+              "provider": "CodeBuild",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "ProjectName": "rideflow-test",
+              "PrimarySource": "SourceOutput"
+            },
+            "inputArtifacts": [
+              {
+                "name": "SourceOutput"
+              }
+            ],
+            "outputArtifacts": [
+              {
+                "name": "TestOutput"
+              }
+            ],
+            "region": "${AWS_REGION}"
+          }
+        ]
+      },
+      {
+        "name": "Deploy_Staging",
+        "actions": [
+          {
+            "name": "Deploy_to_Staging",
+            "actionTypeId": {
+              "category": "Build",
+              "owner": "AWS",
+              "provider": "CodeBuild",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "ProjectName": "rideflow-deploy-staging",
+              "PrimarySource": "SourceOutput",
+              "EnvironmentVariables": "[{\"name\":\"ENVIRONMENT\",\"value\":\"staging\",\"type\":\"PLAINTEXT\"},{\"name\":\"EKS_CLUSTER_NAME\",\"value\":\"rideflow-staging\",\"type\":\"PLAINTEXT\"}]"
+            },
+            "inputArtifacts": [
+              {
+                "name": "SourceOutput"
+              },
+              {
+                "name": "BuildOutput"
+              }
+            ],
+            "outputArtifacts": [
+              {
+                "name": "StagingDeployOutput"
+              }
+            ],
+            "region": "${AWS_REGION}"
+          }
+        ]
+      },
+      {
+        "name": "Approval",
+        "actions": [
+          {
+            "name": "Production_Approval",
+            "actionTypeId": {
+              "category": "Approval",
+              "owner": "AWS",
+              "provider": "Manual",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "CustomData": "Please review the staging deployment and approve for production release.",
+              "ExternalEntityLink": "https://staging.rideflow.com",
+              "NotificationArn": "arn:aws:sns:${AWS_REGION}:${AWS_ACCOUNT_ID}:rideflow-deployment-approval"
+            },
+            "region": "${AWS_REGION}"
+          }
+        ]
+      },
+      {
+        "name": "Deploy_Production",
+        "actions": [
+          {
+            "name": "Deploy_to_Production",
+            "actionTypeId": {
+              "category": "Build",
+              "owner": "AWS",
+              "provider": "CodeBuild",
+              "version": "1"
+            },
+            "runOrder": 1,
+            "configuration": {
+              "ProjectName": "rideflow-deploy-production",
+              "PrimarySource": "SourceOutput",
+              "EnvironmentVariables": "[{\"name\":\"ENVIRONMENT\",\"value\":\"production\",\"type\":\"PLAINTEXT\"},{\"name\":\"EKS_CLUSTER_NAME\",\"value\":\"rideflow-prod\",\"type\":\"PLAINTEXT\"}]"
+            },
+            "inputArtifacts": [
+              {
+                "name": "SourceOutput"
+              },
+              {
+                "name": "BuildOutput"
+              }
+            ],
+            "outputArtifacts": [
+              {
+                "name": "ProductionDeployOutput"
+              }
+            ],
+            "region": "${AWS_REGION}"
+          }
+        ]
+      }
+    ],
+    "version": 1
+  }
+}

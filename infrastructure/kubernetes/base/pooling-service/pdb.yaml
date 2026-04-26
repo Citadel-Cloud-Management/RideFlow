@@ -1,0 +1,19 @@
+# ===========================================
+# Pooling Service - PodDisruptionBudget
+# Ensures at least 1 pod is available during disruptions
+# ===========================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pooling-service-pdb
+  namespace: rideflow
+  labels:
+    app: pooling-service
+    app.kubernetes.io/name: pooling-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: rideflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: pooling-service

@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+  DELINQUENT
+
+  @@map("tenant_status")
+}
+
+enum TenantPlan {
+  STARTER
+  GROWTH
+  ENTERPRISE
+
+  @@map("tenant_plan")
+}
+
+enum TenantIsolation {
+  RLS
+  SCHEMA
+
+  @@map("tenant_isolation")
+}
+
+model Tenant {
+  id              String          @id @default(uuid())
+  name            String
+  slug            String          @unique
+  domain          String?         @unique
+  status          TenantStatus    @default(TRIAL)
+  plan            TenantPlan      @default(STARTER)
+  isolation       TenantIsolation @default(RLS)
+  stripeCustomerId String?        @unique @map("stripe_customer_id")
+  stripeSubscriptionId String?    @unique @map("stripe_subscription_id")
+  settings        Json            @default("{}")
+  featureFlags    Json            @default("{}") @map("feature_flags")
+  metadata        Json            @default("{}")
+  maxDrivers      Int             @default(25) @map("max_drivers")
+  maxRidesPerMonth Int            @default(1000) @map("max_rides_per_month")
+  trialEndsAt     DateTime?       @map("trial_ends_at")
+  activatedAt     DateTime?       @map("activated_at")
+  suspendedAt     DateTime?       @map("suspended_at")
+  cancelledAt     DateTime?       @map("cancelled_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  deletedAt       DateTime?       @map("deleted_at")
+
+  members         TenantMember[]
+  apiKeys         ApiKey[]
+  usageRecords    UsageRecord[]
+
+  @@map("tenants")
+  @@index([status])
+  @@index([plan])
+  @@index([slug])
+}
+
+enum MemberRole {
+  SUPER_ADMIN
+  ADMIN
+  USER
+  GUEST
+
+  @@map("member_role")
+}
+
+model TenantMember {
+  id        String     @id @default(uuid())
+  tenantId  String     @map("tenant_id")
+  userId    String     @map("user_id")
+  role      MemberRole @default(USER)
+  invitedBy String?    @map("invited_by")
+  joinedAt  DateTime   @default(now()) @map("joined_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@map("tenant_members")
+  @@index([userId])
+  @@index([tenantId])
+}
+
+model ApiKey {
+  id          String    @id @default(uuid())
+  tenantId    String    @map("tenant_id")
+  name        String
+  keyHash     String    @unique @map("key_hash")
+  keyPrefix   String    @map("key_prefix")
+  scopes      String[]  @default(["read"])
+  rateLimit   Int       @default(100) @map("rate_limit")
+  lastUsedAt  DateTime? @map("last_used_at")
+  expiresAt   DateTime? @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant      Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@map("api_keys")
+  @@index([tenantId])
+  @@index([keyHash])
+}
+
+model UsageRecord {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  metric    String
+  quantity  Int
+  period    String
+  recordedAt DateTime @default(now()) @map("recorded_at")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("usage_records")
+  @@index([tenantId, metric, period])
+  @@index([recordedAt])
+}

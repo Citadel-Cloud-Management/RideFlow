@@ -1,0 +1,240 @@
+{
+  "projects": [
+    {
+      "name": "rideflow-build",
+      "description": "Build Docker images for RideFlow microservices",
+      "source": {
+        "type": "CODEPIPELINE",
+        "buildspec": "codepipeline/stages/buildspec-build.yml"
+      },
+      "artifacts": {
+        "type": "CODEPIPELINE"
+      },
+      "environment": {
+        "type": "LINUX_CONTAINER",
+        "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+        "computeType": "BUILD_GENERAL1_MEDIUM",
+        "privilegedMode": true,
+        "environmentVariables": [
+          {
+            "name": "AWS_ACCOUNT_ID",
+            "value": "${AWS_ACCOUNT_ID}",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "AWS_REGION",
+            "value": "${AWS_REGION}",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "DOCKER_HUB_USERNAME",
+            "value": "/rideflow/dockerhub/username",
+            "type": "PARAMETER_STORE"
+          },
+          {
+            "name": "DOCKER_HUB_PASSWORD",
+            "value": "/rideflow/dockerhub/password",
+            "type": "PARAMETER_STORE"
+          }
+        ]
+      },
+      "serviceRole": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/RideFlowCodeBuildRole",
+      "timeoutInMinutes": 45,
+      "queuedTimeoutInMinutes": 480,
+      "cache": {
+        "type": "LOCAL",
+        "modes": [
+          "LOCAL_DOCKER_LAYER_CACHE",
+          "LOCAL_SOURCE_CACHE"
+        ]
+      },
+      "logsConfig": {
+        "cloudWatchLogs": {
+          "status": "ENABLED",
+          "groupName": "/aws/codebuild/rideflow-build",
+          "streamName": "build-log"
+        }
+      },
+      "tags": [
+        {
+          "key": "Project",
+          "value": "RideFlow"
+        },
+        {
+          "key": "Stage",
+          "value": "Build"
+        }
+      ]
+    },
+    {
+      "name": "rideflow-test",
+      "description": "Run tests for RideFlow microservices",
+      "source": {
+        "type": "CODEPIPELINE",
+        "buildspec": "codepipeline/stages/buildspec-test.yml"
+      },
+      "artifacts": {
+        "type": "CODEPIPELINE"
+      },
+      "environment": {
+        "type": "LINUX_CONTAINER",
+        "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+        "computeType": "BUILD_GENERAL1_SMALL",
+        "privilegedMode": false,
+        "environmentVariables": [
+          {
+            "name": "NODE_ENV",
+            "value": "test",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "CI",
+            "value": "true",
+            "type": "PLAINTEXT"
+          }
+        ]
+      },
+      "serviceRole": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/RideFlowCodeBuildRole",
+      "timeoutInMinutes": 30,
+      "cache": {
+        "type": "LOCAL",
+        "modes": [
+          "LOCAL_SOURCE_CACHE"
+        ]
+      },
+      "logsConfig": {
+        "cloudWatchLogs": {
+          "status": "ENABLED",
+          "groupName": "/aws/codebuild/rideflow-test",
+          "streamName": "test-log"
+        }
+      },
+      "tags": [
+        {
+          "key": "Project",
+          "value": "RideFlow"
+        },
+        {
+          "key": "Stage",
+          "value": "Test"
+        }
+      ]
+    },
+    {
+      "name": "rideflow-deploy-staging",
+      "description": "Deploy RideFlow services to staging environment",
+      "source": {
+        "type": "CODEPIPELINE",
+        "buildspec": "codepipeline/stages/buildspec-deploy-staging.yml"
+      },
+      "artifacts": {
+        "type": "CODEPIPELINE"
+      },
+      "environment": {
+        "type": "LINUX_CONTAINER",
+        "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+        "computeType": "BUILD_GENERAL1_SMALL",
+        "privilegedMode": false,
+        "environmentVariables": [
+          {
+            "name": "ENVIRONMENT",
+            "value": "staging",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "EKS_CLUSTER_NAME",
+            "value": "rideflow-staging",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "AWS_ACCOUNT_ID",
+            "value": "${AWS_ACCOUNT_ID}",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "AWS_REGION",
+            "value": "${AWS_REGION}",
+            "type": "PLAINTEXT"
+          }
+        ]
+      },
+      "serviceRole": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/RideFlowCodeBuildDeployRole",
+      "timeoutInMinutes": 30,
+      "logsConfig": {
+        "cloudWatchLogs": {
+          "status": "ENABLED",
+          "groupName": "/aws/codebuild/rideflow-deploy-staging",
+          "streamName": "deploy-log"
+        }
+      },
+      "tags": [
+        {
+          "key": "Project",
+          "value": "RideFlow"
+        },
+        {
+          "key": "Stage",
+          "value": "Deploy-Staging"
+        }
+      ]
+    },
+    {
+      "name": "rideflow-deploy-production",
+      "description": "Deploy RideFlow services to production environment",
+      "source": {
+        "type": "CODEPIPELINE",
+        "buildspec": "codepipeline/stages/buildspec-deploy-production.yml"
+      },
+      "artifacts": {
+        "type": "CODEPIPELINE"
+      },
+      "environment": {
+        "type": "LINUX_CONTAINER",
+        "image": "aws/codebuild/amazonlinux2-x86_64-standard:5.0",
+        "computeType": "BUILD_GENERAL1_MEDIUM",
+        "privilegedMode": false,
+        "environmentVariables": [
+          {
+            "name": "ENVIRONMENT",
+            "value": "production",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "EKS_CLUSTER_NAME",
+            "value": "rideflow-prod",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "AWS_ACCOUNT_ID",
+            "value": "${AWS_ACCOUNT_ID}",
+            "type": "PLAINTEXT"
+          },
+          {
+            "name": "AWS_REGION",
+            "value": "${AWS_REGION}",
+            "type": "PLAINTEXT"
+          }
+        ]
+      },
+      "serviceRole": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/RideFlowCodeBuildDeployRole",
+      "timeoutInMinutes": 45,
+      "logsConfig": {
+        "cloudWatchLogs": {
+          "status": "ENABLED",
+          "groupName": "/aws/codebuild/rideflow-deploy-production",
+          "streamName": "deploy-log"
+        }
+      },
+      "tags": [
+        {
+          "key": "Project",
+          "value": "RideFlow"
+        },
+        {
+          "key": "Stage",
+          "value": "Deploy-Production"
+        }
+      ]
+    }
+  ]
+}

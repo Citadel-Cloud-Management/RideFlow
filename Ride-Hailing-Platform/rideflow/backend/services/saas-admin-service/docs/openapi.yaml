@@ -1,0 +1,949 @@
+openapi: 3.1.0
+info:
+  title: RideFlow SaaS Admin Service API
+  version: 1.0.0
+  description: |
+    Platform-level administration for SaaS operators. Provides platform metrics
+    (MRR, churn, conversion funnel), tenant health monitoring, global feature
+    flag management, audit logging, and tenant impersonation.
+
+servers:
+  - url: http://localhost:3013/api/v1
+    description: Local development
+  - url: https://api-staging.rideflow.io/api/v1
+    description: Staging
+  - url: https://api.rideflow.io/api/v1
+    description: Production
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Metrics
+    description: Platform-level business metrics
+  - name: Tenant Health
+    description: Tenant health scoring
+  - name: Feature Flags
+    description: Global and per-tenant feature flag management
+  - name: Audit
+    description: Audit log queries
+  - name: Impersonation
+    description: Tenant impersonation for support
+
+paths:
+  /metrics/overview:
+    get:
+      operationId: getPlatformOverview
+      summary: Get platform overview metrics
+      description: Returns high-level platform KPIs including total tenants, active users, and revenue.
+      tags: [Metrics]
+      responses:
+        "200":
+          description: Platform overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /metrics/mrr:
+    get:
+      operationId: getMrrMetrics
+      summary: Get Monthly Recurring Revenue metrics
+      tags: [Metrics]
+      responses:
+        "200":
+          description: MRR metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MrrResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /metrics/churn:
+    get:
+      operationId: getChurnMetrics
+      summary: Get churn metrics
+      tags: [Metrics]
+      parameters:
+        - name: period
+          in: query
+          description: Analysis period
+          schema:
+            type: string
+            default: "30d"
+            example: "30d"
+            enum: ["7d", "30d", "90d", "365d"]
+      responses:
+        "200":
+          description: Churn metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChurnResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /metrics/revenue-by-plan:
+    get:
+      operationId: getRevenueByPlan
+      summary: Get revenue breakdown by plan
+      tags: [Metrics]
+      responses:
+        "200":
+          description: Revenue by plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevenueByPlanResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /metrics/conversion-funnel:
+    get:
+      operationId: getTrialConversionFunnel
+      summary: Get trial-to-paid conversion funnel
+      tags: [Metrics]
+      responses:
+        "200":
+          description: Conversion funnel data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversionFunnelResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/health:
+    get:
+      operationId: getTenantHealthScores
+      summary: Get health scores for all tenants
+      tags: [Tenant Health]
+      responses:
+        "200":
+          description: Tenant health scores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantHealthResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /flags:
+    get:
+      operationId: getFlags
+      summary: List all feature flags
+      tags: [Feature Flags]
+      responses:
+        "200":
+          description: Feature flags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlagListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /flags/{flag}:
+    parameters:
+      - $ref: "#/components/parameters/FlagName"
+    put:
+      operationId: setFlag
+      summary: Set a global feature flag
+      tags: [Feature Flags]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetFlagRequest"
+            example:
+              enabled: true
+      responses:
+        "200":
+          description: Flag updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlagResponse"
+              example:
+                success: true
+                data:
+                  flag: ride_pooling
+                  enabled: true
+                error: null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /flags/{flag}/tenants/{tenantId}:
+    parameters:
+      - $ref: "#/components/parameters/FlagName"
+      - $ref: "#/components/parameters/TenantId"
+    put:
+      operationId: setTenantFlag
+      summary: Set a feature flag for a specific tenant
+      tags: [Feature Flags]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetFlagRequest"
+            example:
+              enabled: false
+      responses:
+        "200":
+          description: Tenant flag updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantFlagResponse"
+              example:
+                success: true
+                data:
+                  tenantId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  flag: surge_pricing
+                  enabled: false
+                error: null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /audit:
+    get:
+      operationId: getAuditLog
+      summary: Query audit log entries
+      tags: [Audit]
+      parameters:
+        - name: actor
+          in: query
+          description: Filter by actor ID
+          schema:
+            type: string
+            example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        - name: action
+          in: query
+          description: Filter by action type
+          schema:
+            type: string
+            example: feature_flag.update
+        - name: resource
+          in: query
+          description: Filter by resource identifier
+          schema:
+            type: string
+            example: "flag:ride_pooling"
+        - name: startDate
+          in: query
+          description: Filter entries from this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+            example: "2026-04-01T00:00:00Z"
+        - name: endDate
+          in: query
+          description: Filter entries until this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+            example: "2026-04-30T23:59:59Z"
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+            example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+            example: 20
+      responses:
+        "200":
+          description: Paginated audit log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /tenants/{tenantId}/impersonate:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: impersonateTenant
+      summary: Generate a tenant impersonation token
+      description: |
+        Creates a short-lived JWT for impersonating a tenant admin.
+        This action is logged in the audit trail and requires a reason.
+      tags: [Impersonation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImpersonateRequest"
+            example:
+              reason: Investigating billing issue reported in ticket RF-1234
+      responses:
+        "200":
+          description: Impersonation token generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImpersonationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token (platform admin role required)
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Platform API key
+
+  parameters:
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+
+    FlagName:
+      name: flag
+      in: path
+      required: true
+      schema:
+        type: string
+        example: ride_pooling
+
+  schemas:
+    PlatformOverview:
+      type: object
+      properties:
+        totalTenants:
+          type: integer
+          example: 142
+        activeTenants:
+          type: integer
+          example: 118
+        trialTenants:
+          type: integer
+          example: 24
+        totalUsers:
+          type: integer
+          example: 15430
+        totalRides:
+          type: integer
+          example: 892000
+        mrr:
+          type: number
+          format: float
+          description: Monthly Recurring Revenue in USD
+          example: 47500.00
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-04-26T12:00:00Z"
+
+    MrrMetrics:
+      type: object
+      properties:
+        currentMrr:
+          type: number
+          format: float
+          example: 47500.00
+        previousMrr:
+          type: number
+          format: float
+          example: 44200.00
+        mrrGrowthPercent:
+          type: number
+          format: float
+          example: 7.46
+        newMrr:
+          type: number
+          format: float
+          example: 4800.00
+        churnedMrr:
+          type: number
+          format: float
+          example: 1500.00
+        expansionMrr:
+          type: number
+          format: float
+          example: 0.00
+        period:
+          type: string
+          example: "2026-04"
+
+    ChurnMetrics:
+      type: object
+      properties:
+        period:
+          type: string
+          example: "30d"
+        churnRate:
+          type: number
+          format: float
+          description: Churn rate as a percentage
+          example: 3.2
+        churnedTenants:
+          type: integer
+          example: 4
+        totalTenantsAtStart:
+          type: integer
+          example: 125
+        averageTenantLifetimeDays:
+          type: integer
+          example: 187
+
+    RevenueByPlan:
+      type: object
+      properties:
+        plans:
+          type: array
+          items:
+            type: object
+            properties:
+              plan:
+                type: string
+                enum: [STARTER, GROWTH, ENTERPRISE]
+                example: GROWTH
+              tenantCount:
+                type: integer
+                example: 65
+              revenue:
+                type: number
+                format: float
+                example: 19500.00
+              percentOfTotal:
+                type: number
+                format: float
+                example: 41.05
+
+    ConversionFunnel:
+      type: object
+      properties:
+        signups:
+          type: integer
+          example: 500
+        emailVerified:
+          type: integer
+          example: 420
+        tenantCreated:
+          type: integer
+          example: 350
+        trialStarted:
+          type: integer
+          example: 310
+        trialConverted:
+          type: integer
+          example: 142
+        conversionRate:
+          type: number
+          format: float
+          description: Trial-to-paid conversion rate as a percentage
+          example: 45.81
+
+    TenantHealthScore:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        tenantName:
+          type: string
+          example: Acme Rides
+        healthScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Overall health score (0-100)
+          example: 85
+        riskLevel:
+          type: string
+          enum: [low, medium, high, critical]
+          example: low
+        lastActiveAt:
+          type: string
+          format: date-time
+          example: "2026-04-26T10:30:00Z"
+        ridesLast30d:
+          type: integer
+          example: 1540
+        apiCallsLast30d:
+          type: integer
+          example: 245000
+
+    FeatureFlag:
+      type: object
+      properties:
+        flag:
+          type: string
+          example: ride_pooling
+        enabled:
+          type: boolean
+          example: true
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-04-20T14:00:00Z"
+
+    SetFlagRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          example: true
+
+    ImpersonateRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          description: Reason for impersonation (audited)
+          example: Investigating billing issue reported in ticket RF-1234
+
+    AuditEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: c3d4e5f6-a7b8-9012-cdef-345678901234
+        actor:
+          type: string
+          example: f1a2b3c4-d5e6-7890-abcd-ef1234567890
+        action:
+          type: string
+          example: feature_flag.update
+        resource:
+          type: string
+          example: "flag:ride_pooling"
+        details:
+          type: object
+          example:
+            flag: ride_pooling
+            enabled: true
+        ipAddress:
+          type: string
+          example: "192.168.1.100"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-04-26T14:30:00Z"
+
+    ImpersonationToken:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Short-lived JWT for tenant impersonation
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        tenantId:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        expiresIn:
+          type: string
+          description: Token expiration duration
+          example: "1h"
+
+    PaginationMeta:
+      type: object
+      properties:
+        total:
+          type: integer
+          example: 156
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          example: Invalid input
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: enabled
+              message:
+                type: string
+                example: Expected boolean, received string
+
+    PlatformOverviewResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/PlatformOverview"
+        error:
+          nullable: true
+          example: null
+
+    MrrResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/MrrMetrics"
+        error:
+          nullable: true
+          example: null
+
+    ChurnResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/ChurnMetrics"
+        error:
+          nullable: true
+          example: null
+
+    RevenueByPlanResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/RevenueByPlan"
+        error:
+          nullable: true
+          example: null
+
+    ConversionFunnelResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/ConversionFunnel"
+        error:
+          nullable: true
+          example: null
+
+    TenantHealthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TenantHealthScore"
+        error:
+          nullable: true
+          example: null
+
+    FlagListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeatureFlag"
+        error:
+          nullable: true
+          example: null
+
+    FlagResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            flag:
+              type: string
+              example: ride_pooling
+            enabled:
+              type: boolean
+              example: true
+        error:
+          nullable: true
+          example: null
+
+    TenantFlagResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            tenantId:
+              type: string
+              format: uuid
+              example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+            flag:
+              type: string
+              example: surge_pricing
+            enabled:
+              type: boolean
+              example: false
+        error:
+          nullable: true
+          example: null
+
+    AuditLogResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        error:
+          nullable: true
+          example: null
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+
+    ImpersonationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/ImpersonationToken"
+        error:
+          nullable: true
+          example: null
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          nullable: true
+          example: null
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: VALIDATION_FAILED
+              message: Invalid query params
+              details:
+                - field: startDate
+                  message: Invalid datetime format
+
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    Forbidden:
+      description: Insufficient permissions (platform admin required)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: FORBIDDEN
+              message: Platform admin access required
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: TENANT_NOT_FOUND
+              message: Tenant not found
+
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: RATE_LIMITED
+              message: Too many requests
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            data: null
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred

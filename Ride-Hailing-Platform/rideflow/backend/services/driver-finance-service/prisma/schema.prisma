@@ -1,0 +1,372 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Driver Wallet for earnings and instant pay
+model DriverWallet {
+  id              String          @id @default(uuid())
+  driverId        String          @unique
+
+  // Balance breakdown
+  availableBalance    Float       @default(0)
+  pendingBalance      Float       @default(0) // Earnings being processed
+  instantPayBalance   Float       @default(0) // Eligible for instant cashout
+  totalEarnings       Float       @default(0)
+
+  // Payout settings
+  defaultPayoutMethod String?     // bank_account, mobile_money, card
+  bankAccountId       String?
+  mobileMoneyNumber   String?
+
+  // Instant pay settings
+  instantPayEnabled   Boolean     @default(true)
+  instantPayFeePercent Float      @default(1.5) // Fee for instant cashout
+  dailyInstantPayLimit Float      @default(50000) // NGN
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  transactions    WalletTransaction[]
+  payouts         Payout[]
+
+  @@index([driverId])
+}
+
+// Track all wallet transactions
+model WalletTransaction {
+  id              String          @id @default(uuid())
+  walletId        String
+  wallet          DriverWallet    @relation(fields: [walletId], references: [id])
+
+  type            TransactionType
+  amount          Float
+  fee             Float           @default(0)
+  netAmount       Float           // amount - fee
+
+  // Reference
+  referenceType   String?         // ride, bonus, loan, payout, savings
+  referenceId     String?
+
+  // Status
+  status          TransactionStatus @default(PENDING)
+
+  // Balance after transaction
+  balanceAfter    Float
+
+  description     String?
+  metadata        Json?
+
+  createdAt       DateTime        @default(now())
+  processedAt     DateTime?
+
+  @@index([walletId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// Payout requests
+model Payout {
+  id              String          @id @default(uuid())
+  walletId        String
+  wallet          DriverWallet    @relation(fields: [walletId], references: [id])
+  driverId        String
+
+  amount          Float
+  fee             Float           @default(0)
+  netAmount       Float
+
+  payoutMethod    PayoutMethod
+  isInstantPay    Boolean         @default(false)
+
+  // Bank details (if bank transfer)
+  bankCode        String?
+  accountNumber   String?
+  accountName     String?
+
+  // Mobile money (if applicable)
+  mobileNumber    String?
+  mobileProvider  String?
+
+  // Processing
+  status          PayoutStatus    @default(PENDING)
+  processedAt     DateTime?
+  failureReason   String?
+
+  // External reference
+  providerRef     String?
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([walletId])
+  @@index([driverId])
+  @@index([status])
+}
+
+// Driver Loans
+model DriverLoan {
+  id              String          @id @default(uuid())
+  driverId        String
+
+  // Loan details
+  loanType        LoanType
+  principalAmount Float
+  interestRate    Float           // Annual percentage
+  termMonths      Int
+  monthlyPayment  Float
+
+  // Status
+  status          LoanStatus      @default(PENDING)
+  approvedAt      DateTime?
+  disbursedAt     DateTime?
+
+  // Repayment tracking
+  totalRepaid     Float           @default(0)
+  remainingBalance Float
+  nextPaymentDate DateTime?
+  missedPayments  Int             @default(0)
+
+  // Collateral/Security
+  vehicleId       String?         // Vehicle as collateral
+  guarantorId     String?
+
+  // Risk assessment
+  creditScore     Float?
+  riskLevel       RiskLevel?
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  repayments      LoanRepayment[]
+
+  @@index([driverId])
+  @@index([status])
+}
+
+// Loan repayments
+model LoanRepayment {
+  id              String          @id @default(uuid())
+  loanId          String
+  loan            DriverLoan      @relation(fields: [loanId], references: [id])
+
+  amount          Float
+  principal       Float
+  interest        Float
+
+  paymentMethod   String          // wallet_deduction, manual, bank_transfer
+  status          PaymentStatus   @default(PENDING)
+
+  dueDate         DateTime
+  paidAt          DateTime?
+
+  createdAt       DateTime        @default(now())
+
+  @@index([loanId])
+  @@index([dueDate])
+}
+
+// Driver Savings Goals
+model SavingsGoal {
+  id              String          @id @default(uuid())
+  driverId        String
+
+  name            String
+  targetAmount    Float
+  currentAmount   Float           @default(0)
+
+  // Auto-save settings
+  autoSaveEnabled Boolean         @default(false)
+  autoSavePercent Float?          // % of each ride earning
+  autoSaveAmount  Float?          // Fixed amount per ride/day
+  autoSaveFrequency AutoSaveFrequency?
+
+  // Goal details
+  targetDate      DateTime?
+  category        SavingsCategory @default(GENERAL)
+
+  // Status
+  status          SavingsStatus   @default(ACTIVE)
+  completedAt     DateTime?
+
+  // Withdrawal restrictions
+  lockedUntil     DateTime?
+  earlyWithdrawalPenalty Float   @default(0) // Percentage penalty
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  contributions   SavingsContribution[]
+
+  @@index([driverId])
+  @@index([status])
+}
+
+// Savings contributions
+model SavingsContribution {
+  id              String          @id @default(uuid())
+  goalId          String
+  goal            SavingsGoal     @relation(fields: [goalId], references: [id])
+
+  amount          Float
+  type            ContributionType // MANUAL, AUTO_RIDE, AUTO_DAILY
+
+  // Source
+  sourceType      String?         // wallet, ride_earning, manual
+  sourceId        String?
+
+  status          PaymentStatus   @default(COMPLETED)
+
+  createdAt       DateTime        @default(now())
+
+  @@index([goalId])
+}
+
+// Earnings Analytics
+model EarningsRecord {
+  id              String          @id @default(uuid())
+  driverId        String
+
+  // Period
+  periodType      PeriodType      // DAILY, WEEKLY, MONTHLY
+  periodStart     DateTime
+  periodEnd       DateTime
+
+  // Earnings breakdown
+  rideEarnings    Float           @default(0)
+  tipEarnings     Float           @default(0)
+  bonusEarnings   Float           @default(0)
+  incentiveEarnings Float         @default(0)
+
+  totalGross      Float           @default(0)
+
+  // Deductions
+  commissionFees  Float           @default(0)
+  instantPayFees  Float           @default(0)
+  loanDeductions  Float           @default(0)
+  savingsDeductions Float         @default(0)
+  otherDeductions Float           @default(0)
+
+  totalDeductions Float           @default(0)
+  netEarnings     Float           @default(0)
+
+  // Stats
+  totalRides      Int             @default(0)
+  totalHoursOnline Float          @default(0)
+  avgEarningsPerRide Float        @default(0)
+  avgEarningsPerHour Float        @default(0)
+
+  createdAt       DateTime        @default(now())
+
+  @@unique([driverId, periodType, periodStart])
+  @@index([driverId])
+  @@index([periodStart])
+}
+
+// Enums
+enum TransactionType {
+  CREDIT_RIDE_EARNING
+  CREDIT_TIP
+  CREDIT_BONUS
+  CREDIT_INCENTIVE
+  CREDIT_LOAN_DISBURSEMENT
+  CREDIT_REFUND
+  DEBIT_PAYOUT
+  DEBIT_INSTANT_PAY
+  DEBIT_LOAN_REPAYMENT
+  DEBIT_SAVINGS
+  DEBIT_COMMISSION
+  DEBIT_PENALTY
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum PayoutMethod {
+  BANK_TRANSFER
+  MOBILE_MONEY
+  INSTANT_PAY
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum LoanType {
+  VEHICLE_PURCHASE
+  VEHICLE_REPAIR
+  FUEL_ADVANCE
+  EMERGENCY
+  SCHOOL_FEES
+  MEDICAL
+}
+
+enum LoanStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISBURSED
+  ACTIVE
+  COMPLETED
+  DEFAULTED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum AutoSaveFrequency {
+  PER_RIDE
+  DAILY
+  WEEKLY
+}
+
+enum SavingsCategory {
+  GENERAL
+  VEHICLE
+  EDUCATION
+  EMERGENCY
+  RETIREMENT
+  FAMILY
+}
+
+enum SavingsStatus {
+  ACTIVE
+  COMPLETED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum ContributionType {
+  MANUAL
+  AUTO_RIDE
+  AUTO_DAILY
+  AUTO_WEEKLY
+}
+
+enum PeriodType {
+  DAILY
+  WEEKLY
+  MONTHLY
+}

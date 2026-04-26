@@ -1,0 +1,184 @@
+// This is your Prisma schema file for the Ride Service
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// RIDE/TRIP MODEL
+// ===========================================
+model Trip {
+  id                  String    @id @default(uuid())
+  rider_id            String
+  driver_id           String?
+
+  // Status
+  status              String    @default("pending")
+
+  // Vehicle
+  vehicle_type        String
+
+  // Locations (stored as JSON for GeoJSON support)
+  pickup_location     Json
+  pickup_address      String?
+  dropoff_location    Json
+  dropoff_address     String?
+
+  // Stops (multi-stop rides)
+  stops               Json?
+
+  // Pricing
+  estimated_fare      Decimal   @db.Decimal(10, 2)
+  actual_fare         Decimal?  @db.Decimal(10, 2)
+  currency            String    @default("NGN")
+  surge_multiplier    Decimal   @default(1.0) @db.Decimal(4, 2)
+  discount_amount     Decimal?  @db.Decimal(10, 2)
+
+  // Platform Revenue Split
+  platform_fee        Decimal?  @db.Decimal(10, 2)  // Platform commission from the ride
+  driver_earnings     Decimal?  @db.Decimal(10, 2)  // Driver's earnings after platform fee
+
+  // Payment
+  payment_method      String    @default("card")
+  payment_method_id   String?
+  payment_status      String    @default("pending")
+  transaction_id      String?
+
+  // Distance & Duration
+  estimated_distance  Int?      // meters
+  estimated_duration  Int?      // seconds
+  distance            Int?      // actual distance in meters
+  duration            Int?      // actual duration in seconds
+  route_polyline      String?   @db.Text
+
+  // Timestamps
+  scheduled_at        DateTime?
+  driver_assigned_at  DateTime?
+  driver_arrived_at   DateTime?
+  started_at          DateTime?
+  completed_at        DateTime?
+  cancelled_at        DateTime?
+
+  // Cancellation
+  cancellation_reason String?
+  cancelled_by        String?   // 'rider', 'driver', 'system'
+  refund_amount       Decimal?  @db.Decimal(10, 2)
+
+  // Ratings
+  rider_rating        Int?      // 1-5
+  driver_rating       Int?      // 1-5
+  rider_comment       String?
+  driver_comment      String?
+
+  // Additional
+  promo_code          String?
+  notes               String?
+  metadata            Json?
+
+  // Audit
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+
+  // Indexes
+  @@index([rider_id])
+  @@index([driver_id])
+  @@index([status])
+  @@index([created_at])
+  @@index([scheduled_at])
+  // OPTIMIZATION: Composite indexes for common query patterns
+  @@index([rider_id, status]) // Finding active rides by rider
+  @@index([driver_id, status]) // Finding active rides by driver
+  @@index([status, created_at]) // Filtering and sorting rides
+  @@index([rider_id, created_at]) // Ride history queries
+
+  @@map("trips")
+}
+
+// ===========================================
+// RIDE EVENTS MODEL (for audit trail)
+// ===========================================
+model TripEvent {
+  id          String   @id @default(uuid())
+  trip_id     String
+  event_type  String   // 'status_changed', 'location_updated', 'payment_processed', etc.
+  event_data  Json
+  actor_id    String?  // who triggered the event
+  actor_type  String?  // 'rider', 'driver', 'system'
+  created_at  DateTime @default(now())
+
+  @@index([trip_id])
+  @@index([event_type])
+  @@index([created_at])
+
+  @@map("trip_events")
+}
+
+// ===========================================
+// SCHEDULED RIDES MODEL
+// ===========================================
+model ScheduledTrip {
+  id              String    @id @default(uuid())
+  rider_id        String
+
+  // Location
+  pickup_location Json
+  pickup_address  String?
+  dropoff_location Json
+  dropoff_address String?
+
+  // Scheduling
+  scheduled_at    DateTime
+  vehicle_type    String
+
+  // Status
+  status          String    @default("scheduled") // 'scheduled', 'dispatched', 'cancelled'
+  trip_id         String?   // linked trip once created
+
+  // Metadata
+  notes           String?
+
+  // Audit
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@index([rider_id])
+  @@index([scheduled_at])
+  @@index([status])
+
+  @@map("scheduled_trips")
+}
+
+// ===========================================
+// FARE ESTIMATES CACHE MODEL
+// ===========================================
+model FareEstimate {
+  id                String   @id @default(uuid())
+  rider_id          String
+
+  // Locations
+  pickup_lat        Float
+  pickup_lng        Float
+  dropoff_lat       Float
+  dropoff_lng       Float
+
+  // Estimates (JSON for different vehicle types)
+  estimates         Json
+  surge_multiplier  Decimal  @db.Decimal(4, 2)
+
+  // Validity
+  valid_until       DateTime
+
+  // Audit
+  created_at        DateTime @default(now())
+
+  @@index([rider_id])
+  @@index([valid_until])
+
+  @@map("fare_estimates")
+}

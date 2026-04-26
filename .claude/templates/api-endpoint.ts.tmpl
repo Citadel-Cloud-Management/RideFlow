@@ -1,0 +1,208 @@
+/**
+ * API Endpoint Template: {{ENDPOINT_NAME}}
+ *
+ * Express route handler with Zod validation, service injection,
+ * error handling, and response envelope.
+ *
+ * Usage:
+ *   Replace {{ENDPOINT_NAME}}, {{RESOURCE}}, {{SERVICE_NAME}} with actual values.
+ *   Copy to: src/api/routes/{{resource}}.routes.ts
+ */
+
+import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import { {{SERVICE_NAME}} } from '../services/{{serviceName}}';
+import { AppError } from '../errors/AppError';
+import { authenticate } from '../middleware/authenticate';
+import { authorize } from '../middleware/authorize';
+import { validate } from '../middleware/validate';
+
+// --- Request Schemas ---
+
+const create{{RESOURCE}}Schema = z.object({
+  body: z.object({
+    name: z.string().min(1).max(255),
+    description: z.string().max(1000).optional(),
+    // Add fields specific to your resource
+  }),
+});
+
+const update{{RESOURCE}}Schema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+  body: z.object({
+    name: z.string().min(1).max(255).optional(),
+    description: z.string().max(1000).optional(),
+    // Add fields specific to your resource
+  }),
+});
+
+const get{{RESOURCE}}Schema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+});
+
+const list{{RESOURCE}}Schema = z.object({
+  query: z.object({
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().positive().max(100).default(20),
+    sortBy: z.string().default('createdAt'),
+    sortOrder: z.enum(['asc', 'desc']).default('desc'),
+    search: z.string().optional(),
+  }),
+});
+
+// --- Response Envelope ---
+
+interface ApiResponse<T> {
+  success: boolean;
+  data: T | null;
+  error: string | null;
+  meta?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+function sendSuccess<T>(res: Response, data: T, statusCode = 200): void {
+  const response: ApiResponse<T> = {
+    success: true,
+    data,
+    error: null,
+  };
+  res.status(statusCode).json(response);
+}
+
+function sendPaginated<T>(
+  res: Response,
+  data: T[],
+  meta: { page: number; limit: number; total: number },
+): void {
+  const response: ApiResponse<T[]> = {
+    success: true,
+    data,
+    error: null,
+    meta: {
+      ...meta,
+      totalPages: Math.ceil(meta.total / meta.limit),
+    },
+  };
+  res.status(200).json(response);
+}
+
+// --- Route Factory ---
+
+export function create{{RESOURCE}}Router(service: {{SERVICE_NAME}}): Router {
+  const router = Router();
+
+  // POST /{{resource}} - Create
+  router.post(
+    '/',
+    authenticate,
+    authorize(['admin', 'manager']),
+    validate(create{{RESOURCE}}Schema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await service.create({
+          ...req.body,
+          createdBy: req.user!.id,
+        });
+        sendSuccess(res, result, 201);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // GET /{{resource}} - List
+  router.get(
+    '/',
+    authenticate,
+    validate(list{{RESOURCE}}Schema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { page, limit, sortBy, sortOrder, search } = req.query as z.infer<
+          typeof list{{RESOURCE}}Schema
+        >['query'];
+
+        const { items, total } = await service.findMany({
+          page,
+          limit,
+          sortBy,
+          sortOrder,
+          search,
+        });
+
+        sendPaginated(res, items, { page, limit, total });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // GET /{{resource}}/:id - Get by ID
+  router.get(
+    '/:id',
+    authenticate,
+    validate(get{{RESOURCE}}Schema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await service.findById(req.params.id);
+
+        if (!result) {
+          throw new AppError('{{RESOURCE}} not found', 404);
+        }
+
+        sendSuccess(res, result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // PUT /{{resource}}/:id - Update
+  router.put(
+    '/:id',
+    authenticate,
+    authorize(['admin', 'manager']),
+    validate(update{{RESOURCE}}Schema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await service.update(req.params.id, {
+          ...req.body,
+          updatedBy: req.user!.id,
+        });
+
+        if (!result) {
+          throw new AppError('{{RESOURCE}} not found', 404);
+        }
+
+        sendSuccess(res, result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // DELETE /{{resource}}/:id - Soft delete
+  router.delete(
+    '/:id',
+    authenticate,
+    authorize(['admin']),
+    validate(get{{RESOURCE}}Schema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await service.softDelete(req.params.id, req.user!.id);
+        sendSuccess(res, { deleted: true });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  return router;
+}

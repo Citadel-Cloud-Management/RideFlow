@@ -1,0 +1,1309 @@
+# ===========================================
+# RideFlow Kyverno Admission Policies
+# ===========================================
+# Comprehensive Kyverno policies for production security:
+# - Require resource limits on all pods
+# - Require liveness/readiness probes
+# - Disallow privileged containers
+# - Require non-root user
+# - Enforce image pull policy
+# - Require approved image registries
+# - Disallow latest tag
+#
+# Prerequisites: Kyverno must be installed in the cluster
+# Install: kubectl apply -f https://raw.githubusercontent.com/kyverno/kyverno/main/config/install.yaml
+# ===========================================
+#
+# ===========================================
+# POLICY ENFORCEMENT MODES
+# ===========================================
+# ENFORCE MODE - Critical security policies that BLOCK non-compliant deployments:
+#   - rideflow-require-resource-limits: Prevents resource exhaustion (DoS)
+#   - rideflow-require-liveness-probes: Required for automatic recovery in production
+#   - rideflow-require-readiness-probes: Required for proper load balancing
+#   - rideflow-disallow-privileged-containers: Prevents full host access
+#   - rideflow-require-non-root-user: Prevents root exploitation
+#   - rideflow-disallow-privilege-escalation: Prevents privilege escalation
+#   - rideflow-require-readonly-root-fs: Prevents malicious filesystem writes
+#   - rideflow-require-drop-all-capabilities: Reduces attack surface
+#   - rideflow-restrict-capabilities: Only allows NET_BIND_SERVICE
+#   - rideflow-enforce-image-pull-policy: Ensures images from trusted registry
+#   - rideflow-require-approved-registries: Supply chain security
+#   - rideflow-disallow-latest-tag: Ensures reproducible deployments
+#   - rideflow-disallow-host-namespaces: Prevents host resource access
+#   - rideflow-disallow-host-ports: Prevents network policy bypass
+#   - rideflow-disallow-host-path: Prevents container escape via host filesystem
+#   - rideflow-disallow-default-serviceaccount: Enforces least privilege
+#
+# AUDIT MODE - Policies that LOG violations but ALLOW deployment:
+#   - rideflow-validate-resource-ranges: May need exceptions for data-heavy workloads
+#   - rideflow-validate-probe-config: Probe timing may vary by service
+#   - rideflow-require-image-digest: CD pipeline needs to support digests first
+#   - rideflow-restrict-automount-sa-token: Some services need K8s API access
+#   - rideflow-require-seccomp-profile: Requires seccomp profiles to be configured
+#   - rideflow-require-standard-labels: Organizational best practice, not security-critical
+#
+# GRADUAL ENFORCEMENT STRATEGY:
+# 1. Monitor Audit mode violations in Grafana/Prometheus
+# 2. Update workloads to become compliant
+# 3. Add exceptions for legitimate use cases
+# 4. Switch to Enforce mode once violations are resolved
+# ===========================================
+
+# ===========================================
+# SECTION 1: RESOURCE MANAGEMENT POLICIES
+# ===========================================
+
+---
+# Policy: Require Resource Limits
+# ENFORCE MODE: Critical security policy - prevents resource exhaustion attacks (DoS)
+# Ensures all containers specify CPU and memory resource limits
+# This prevents resource exhaustion and ensures fair scheduling
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require Resource Limits
+    policies.kyverno.io/category: Resource Management
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/minversion: 1.6.0
+    policies.kyverno.io/description: >-
+      All containers must specify CPU and memory resource requests and limits.
+      This ensures proper resource allocation, prevents noisy neighbor issues,
+      and enables the cluster autoscaler to make informed decisions.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-container-resources
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: >-
+          CPU and memory resource requests and limits are required for all containers.
+          Please specify resources.requests.cpu, resources.requests.memory,
+          resources.limits.cpu, and resources.limits.memory.
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+    - name: validate-init-container-resources
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      preconditions:
+        all:
+          - key: "{{ request.object.spec.initContainers[] | length(@) }}"
+            operator: GreaterThan
+            value: 0
+      validate:
+        message: "Init containers must also specify resource requests and limits."
+        pattern:
+          spec:
+            =(initContainers):
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+
+---
+# Policy: Validate Resource Limit Ranges
+# AUDIT MODE: May need exceptions for data-heavy workloads (analytics, ML services)
+# Ensures resource limits are within acceptable ranges
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-validate-resource-ranges
+  annotations:
+    policies.kyverno.io/title: Validate Resource Limit Ranges
+    policies.kyverno.io/category: Resource Management
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Ensures resource limits are within acceptable ranges to prevent
+      over-provisioning and maintain cluster stability.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: validate-memory-limits
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Memory limit should not exceed 16Gi per container."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.containers[].resources.limits.memory }}"
+                operator: AnyIn
+                value:
+                  - "32Gi"
+                  - "64Gi"
+                  - "128Gi"
+
+# ===========================================
+# SECTION 2: HEALTH CHECK POLICIES
+# ===========================================
+
+---
+# Policy: Require Liveness Probes
+# ENFORCE MODE: Critical for automatic recovery in production - detects broken containers
+# Ensures containers have liveness probes for automatic recovery
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-liveness-probes
+  annotations:
+    policies.kyverno.io/title: Require Liveness Probes
+    policies.kyverno.io/category: Reliability
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Liveness probes help Kubernetes detect when a container is in a broken state
+      and should be restarted. All production containers must have liveness probes.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-liveness-probe
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      exclude:
+        resources:
+          names:
+            - "*-job-*"
+            - "*-cronjob-*"
+      validate:
+        message: >-
+          Liveness probe is required for all containers in production.
+          Add a livenessProbe with httpGet, tcpSocket, or exec configuration.
+        pattern:
+          spec:
+            containers:
+              - livenessProbe:
+                  "?*": "?*"
+
+---
+# Policy: Require Readiness Probes
+# ENFORCE MODE: Critical for proper load balancing and zero-downtime deployments
+# Ensures containers have readiness probes for service availability
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-readiness-probes
+  annotations:
+    policies.kyverno.io/title: Require Readiness Probes
+    policies.kyverno.io/category: Reliability
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Readiness probes determine when a container is ready to accept traffic.
+      This is essential for proper load balancing and zero-downtime deployments.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-readiness-probe
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      exclude:
+        resources:
+          names:
+            - "*-job-*"
+            - "*-cronjob-*"
+      validate:
+        message: >-
+          Readiness probe is required for all containers in production.
+          Add a readinessProbe with httpGet, tcpSocket, or exec configuration.
+        pattern:
+          spec:
+            containers:
+              - readinessProbe:
+                  "?*": "?*"
+
+---
+# Policy: Validate Probe Configuration
+# AUDIT MODE: Probe timing may vary by service - some services need longer startup times
+# Ensures probes have reasonable configuration values
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-validate-probe-config
+  annotations:
+    policies.kyverno.io/title: Validate Probe Configuration
+    policies.kyverno.io/category: Reliability
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Validates that probe configuration values are within recommended ranges
+      to ensure timely failure detection without causing unnecessary restarts.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: validate-probe-timing
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: "Probe initialDelaySeconds should be at least 5 seconds."
+        pattern:
+          spec:
+            containers:
+              - =(livenessProbe):
+                  initialDelaySeconds: ">=5"
+              - =(readinessProbe):
+                  initialDelaySeconds: ">=3"
+
+# ===========================================
+# SECTION 3: CONTAINER SECURITY POLICIES
+# ===========================================
+
+---
+# Policy: Disallow Privileged Containers
+# ENFORCE MODE: Critical security policy - privileged containers have full host access
+# Prevents containers from running with elevated privileges
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-privileged-containers
+  annotations:
+    policies.kyverno.io/title: Disallow Privileged Containers
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Privileged containers have full access to the host's resources and
+      represent a significant security risk. This policy ensures no container
+      runs in privileged mode.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: deny-privileged-containers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      validate:
+        message: >-
+          Privileged containers are not allowed. Remove 'privileged: true'
+          from the container's securityContext.
+        pattern:
+          spec:
+            containers:
+              - =(securityContext):
+                  =(privileged): false
+            =(initContainers):
+              - =(securityContext):
+                  =(privileged): false
+            =(ephemeralContainers):
+              - =(securityContext):
+                  =(privileged): false
+
+---
+# Policy: Require Non-Root User
+# ENFORCE MODE: Critical security policy - running as root is a significant security risk
+# Ensures containers do not run as root
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-non-root-user
+  annotations:
+    policies.kyverno.io/title: Require Non-Root User
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Running as root inside a container is a security risk. This policy
+      ensures containers run as a non-root user by requiring runAsNonRoot: true
+      and a specific non-root runAsUser ID.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-run-as-non-root
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: >-
+          Containers must not run as root. Set securityContext.runAsNonRoot to true
+          and securityContext.runAsUser to a non-root user ID (>= 1000).
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  runAsNonRoot: true
+            =(initContainers):
+              - securityContext:
+                  runAsNonRoot: true
+    - name: validate-run-as-user
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: "Container runAsUser must be >= 1000 (non-root)"
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  runAsUser: ">=1000"
+
+---
+# Policy: Disallow Privilege Escalation
+# ENFORCE MODE: Critical security policy - prevents privilege escalation attacks
+# Prevents processes from gaining more privileges than their parent
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-privilege-escalation
+  annotations:
+    policies.kyverno.io/title: Disallow Privilege Escalation
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Privilege escalation allows a process to gain more privileges than its parent.
+      Setting allowPrivilegeEscalation to false prevents setuid binaries from
+      changing the effective user ID.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: deny-privilege-escalation
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: >-
+          Privilege escalation is not allowed. Set allowPrivilegeEscalation to false
+          in the container's securityContext.
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+            =(initContainers):
+              - securityContext:
+                  allowPrivilegeEscalation: false
+            =(ephemeralContainers):
+              - securityContext:
+                  allowPrivilegeEscalation: false
+
+---
+# Policy: Require Read-Only Root Filesystem
+# ENFORCE MODE: Critical security policy - prevents malicious filesystem modifications
+# Ensures containers use read-only root filesystems
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-readonly-root-fs
+  annotations:
+    policies.kyverno.io/title: Require Read-Only Root Filesystem
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      A read-only root filesystem prevents malicious processes from writing
+      to the container filesystem. Use emptyDir volumes for temporary storage.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-readonly-root-filesystem
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Containers must use a read-only root filesystem. Set readOnlyRootFilesystem
+          to true and use emptyDir volumes for any required writable paths.
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  readOnlyRootFilesystem: true
+            =(initContainers):
+              - securityContext:
+                  readOnlyRootFilesystem: true
+
+---
+# Policy: Drop All Capabilities
+# ENFORCE MODE: Critical security policy - dropping capabilities reduces attack surface
+# Ensures containers drop all Linux capabilities
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-drop-all-capabilities
+  annotations:
+    policies.kyverno.io/title: Require Drop All Capabilities
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Linux capabilities provide fine-grained privileges. Dropping all capabilities
+      and only adding back specific ones reduces the attack surface.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-drop-all
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Containers must drop all capabilities. Add 'ALL' to
+          securityContext.capabilities.drop. You may add back only
+          NET_BIND_SERVICE if needed.
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  capabilities:
+                    drop:
+                      - ALL
+            =(initContainers):
+              - securityContext:
+                  capabilities:
+                    drop:
+                      - ALL
+
+---
+# Policy: Restrict Allowed Capabilities
+# ENFORCE MODE: Critical security policy - only NET_BIND_SERVICE is allowed
+# Only allows NET_BIND_SERVICE capability
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-restrict-capabilities
+  annotations:
+    policies.kyverno.io/title: Restrict Allowed Capabilities
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Only NET_BIND_SERVICE capability is allowed to be added.
+      All other capabilities are restricted.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: restrict-added-capabilities
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Only NET_BIND_SERVICE capability may be added."
+        foreach:
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.securityContext.capabilities.add[] || `[]` }}"
+                    operator: AnyNotIn
+                    value:
+                      - NET_BIND_SERVICE
+
+# ===========================================
+# SECTION 4: IMAGE SECURITY POLICIES
+# ===========================================
+
+---
+# Policy: Enforce Image Pull Policy
+# ENFORCE MODE: Ensures images are pulled from trusted registry, prevents using local unverified images
+# Ensures images are always pulled from the registry
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-enforce-image-pull-policy
+  annotations:
+    policies.kyverno.io/title: Enforce Image Pull Policy
+    policies.kyverno.io/category: Image Security
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Ensures containers use 'Always' or 'IfNotPresent' as imagePullPolicy.
+      'Never' is not allowed in production to ensure images are pulled
+      from the trusted registry.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-image-pull-policy
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "imagePullPolicy must be 'Always' or 'IfNotPresent'. 'Never' is not allowed."
+        pattern:
+          spec:
+            containers:
+              - imagePullPolicy: "Always | IfNotPresent"
+            =(initContainers):
+              - imagePullPolicy: "Always | IfNotPresent"
+    - name: require-always-for-latest
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow-staging
+      validate:
+        message: "Images using 'latest' tag must have imagePullPolicy: Always"
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                all:
+                  - key: "{{ element.image }}"
+                    operator: Equals
+                    value: "*:latest"
+                  - key: "{{ element.imagePullPolicy }}"
+                    operator: NotEquals
+                    value: "Always"
+
+---
+# Policy: Require Approved Image Registries
+# ENFORCE MODE: Critical supply chain security - prevents untrusted/malicious images
+# Only allows images from approved container registries
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-approved-registries
+  annotations:
+    policies.kyverno.io/title: Require Approved Image Registries
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Container images must be pulled from approved registries only.
+      This prevents the use of untrusted or potentially malicious images.
+      Approved registries: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow, public.ecr.aws
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-container-registries
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: >-
+          Images must be from approved registries:
+          ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow or public.ecr.aws
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                all:
+                  - key: "{{ element.image }}"
+                    operator: AnyNotIn
+                    value:
+                      - "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/*"
+                      - "public.ecr.aws/*"
+    - name: validate-init-container-registries
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      preconditions:
+        all:
+          - key: "{{ request.object.spec.initContainers[] | length(@) }}"
+            operator: GreaterThan
+            value: 0
+      validate:
+        message: "Init container images must also be from approved registries."
+        foreach:
+          - list: "request.object.spec.initContainers"
+            deny:
+              conditions:
+                all:
+                  - key: "{{ element.image }}"
+                    operator: AnyNotIn
+                    value:
+                      - "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/*"
+                      - "public.ecr.aws/*"
+
+---
+# Policy: Disallow Latest Tag
+# ENFORCE MODE: Critical for reproducible, auditable deployments - 'latest' is mutable
+# Prevents use of the mutable 'latest' tag
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow Latest Tag
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      The 'latest' tag is mutable and can point to different images over time.
+      This makes deployments non-reproducible and non-auditable. Use specific
+      version tags or SHA digests instead.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-latest-tag-containers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Using 'latest' tag is not allowed in production. Use a specific
+          version tag (e.g., v1.2.3) or SHA digest (e.g., @sha256:...).
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+    - name: disallow-latest-tag-init-containers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: "Init containers must also not use 'latest' tag."
+        pattern:
+          spec:
+            =(initContainers):
+              - image: "!*:latest"
+    - name: disallow-untagged-images
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: "Images without a tag default to 'latest' and are not allowed."
+        pattern:
+          spec:
+            containers:
+              - image: "*:*"
+            =(initContainers):
+              - image: "*:*"
+
+---
+# Policy: Require Image Digest in Production
+# AUDIT MODE: CD pipeline needs to be updated to support SHA256 digest references
+# Move to Enforce after CI/CD supports publishing images with digest references
+# For production, requires SHA256 digest for immutability
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-image-digest
+  annotations:
+    policies.kyverno.io/title: Require Image Digest in Production
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Production images should use SHA256 digest references for true immutability.
+      This ensures the exact same image is deployed every time.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: require-digest
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow-production
+      validate:
+        message: "Production images should use SHA256 digest references (image@sha256:...)"
+        pattern:
+          spec:
+            containers:
+              - image: "*@sha256:*"
+
+# ===========================================
+# SECTION 5: HOST AND NETWORK SECURITY
+# ===========================================
+
+---
+# Policy: Disallow Host Namespaces
+# ENFORCE MODE: Critical security policy - prevents container escape via host namespace access
+# Prevents sharing host namespaces
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-host-namespaces
+  annotations:
+    policies.kyverno.io/title: Disallow Host Namespaces
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Sharing host namespaces (PID, IPC, Network) allows containers to access
+      host resources and other containers, which is a significant security risk.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-host-pid
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Sharing the host PID namespace is not allowed. Set hostPID to false."
+        pattern:
+          spec:
+            =(hostPID): false
+    - name: disallow-host-ipc
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Sharing the host IPC namespace is not allowed. Set hostIPC to false."
+        pattern:
+          spec:
+            =(hostIPC): false
+    - name: disallow-host-network
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Sharing the host network namespace is not allowed. Set hostNetwork to false."
+        pattern:
+          spec:
+            =(hostNetwork): false
+
+---
+# Policy: Disallow Host Ports
+# ENFORCE MODE: Critical security policy - prevents bypassing network policies
+# Prevents containers from binding to host ports
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-host-ports
+  annotations:
+    policies.kyverno.io/title: Disallow Host Ports
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Binding to host ports exposes services directly on the node's IP address,
+      which can conflict with other services and bypasses network policies.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-host-ports
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "Host ports are not allowed. Use ClusterIP or NodePort services instead."
+        pattern:
+          spec:
+            containers:
+              - =(ports):
+                  - =(hostPort): 0
+            =(initContainers):
+              - =(ports):
+                  - =(hostPort): 0
+
+---
+# Policy: Disallow Host Path Volumes
+# ENFORCE MODE: Critical security policy - prevents container escape via host filesystem
+# Prevents mounting host filesystem paths
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-host-path
+  annotations:
+    policies.kyverno.io/title: Disallow Host Path Volumes
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      HostPath volumes mount directories from the host filesystem into containers,
+      which can lead to container escape and host compromise.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-host-path-volumes
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "HostPath volumes are not allowed. Use PersistentVolumeClaim or emptyDir instead."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.volumes[?hostPath] | length(@) }}"
+                operator: GreaterThan
+                value: 0
+
+# ===========================================
+# SECTION 6: SERVICE ACCOUNT SECURITY
+# ===========================================
+
+---
+# Policy: Disallow Default Service Account
+# ENFORCE MODE: Enforces least privilege - default SA may have excessive permissions
+# Ensures pods use dedicated service accounts
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-disallow-default-serviceaccount
+  annotations:
+    policies.kyverno.io/title: Disallow Default Service Account
+    policies.kyverno.io/category: Access Control
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      The default service account may have more permissions than necessary.
+      Each workload should use a dedicated service account with minimal permissions.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-default-serviceaccount
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Using the 'default' service account is not allowed. Create a dedicated
+          service account for this workload with appropriate RBAC permissions.
+        pattern:
+          spec:
+            serviceAccountName: "!default"
+
+---
+# Policy: Restrict Automounting Service Account Token
+# AUDIT MODE: Some services legitimately need Kubernetes API access (e.g., operators)
+# Keep in Audit to identify which pods need exceptions before enforcing
+# Prevents automatic token mounting when not needed
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-restrict-automount-sa-token
+  annotations:
+    policies.kyverno.io/title: Restrict Automounting Service Account Token
+    policies.kyverno.io/category: Access Control
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Service account tokens should only be mounted when the pod needs to
+      access the Kubernetes API. Disable automounting for pods that don't
+      need API access to reduce attack surface.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: restrict-automount
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Consider setting automountServiceAccountToken to false if this pod
+          does not need to access the Kubernetes API.
+        pattern:
+          spec:
+            automountServiceAccountToken: false
+
+# ===========================================
+# SECTION 7: LABELING AND METADATA POLICIES
+# ===========================================
+
+---
+# Policy: Require Standard Labels
+# AUDIT MODE: Organizational best practice - not security-critical
+# Kept in Audit to allow gradual adoption without blocking deployments
+# Ensures pods have required metadata labels
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-standard-labels
+  annotations:
+    policies.kyverno.io/title: Require Standard Labels
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Requires pods to have standard Kubernetes labels for identification,
+      management, and observability purposes.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: require-app-label
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      validate:
+        message: "The 'app' label is required for all pods."
+        pattern:
+          metadata:
+            labels:
+              app: "?*"
+    - name: require-version-label
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow-production
+      validate:
+        message: "The 'app.kubernetes.io/version' label is required in production."
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/version: "?*"
+
+# ===========================================
+# SECTION 8: SECCOMP PROFILE POLICIES
+# ===========================================
+
+---
+# Policy: Require Seccomp Profile
+# AUDIT MODE: Requires seccomp profiles to be configured and tested first
+# Move to Enforce after RuntimeDefault or custom profiles are validated
+# Ensures pods use seccomp profiles for syscall filtering
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-require-seccomp-profile
+  annotations:
+    policies.kyverno.io/title: Require Seccomp Profile
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Seccomp (Secure Computing Mode) profiles restrict the system calls
+      that containers can make, reducing the attack surface.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: require-seccomp
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-production
+      validate:
+        message: >-
+          Pods must use a seccomp profile. Set securityContext.seccompProfile
+          to RuntimeDefault or Localhost with a custom profile.
+        pattern:
+          spec:
+            securityContext:
+              seccompProfile:
+                type: "RuntimeDefault | Localhost"
+
+# ===========================================
+# SECTION 9: MUTATION POLICIES (DEFAULTS)
+# ===========================================
+
+---
+# Policy: Add Default Security Context
+# Automatically adds security context if not specified
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-add-default-security-context
+  annotations:
+    policies.kyverno.io/title: Add Default Security Context
+    policies.kyverno.io/category: Defaults
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Automatically adds a secure default security context to pods that
+      don't specify one.
+spec:
+  rules:
+    - name: add-pod-security-context
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      mutate:
+        patchStrategicMerge:
+          spec:
+            securityContext:
+              +(runAsNonRoot): true
+              +(runAsUser): 10000
+              +(runAsGroup): 10000
+              +(fsGroup): 10000
+    - name: add-container-security-context
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      mutate:
+        foreach:
+          - list: "request.object.spec.containers"
+            patchStrategicMerge:
+              spec:
+                containers:
+                  - name: "{{ element.name }}"
+                    securityContext:
+                      +(allowPrivilegeEscalation): false
+                      +(readOnlyRootFilesystem): true
+                      +(capabilities):
+                        +(drop):
+                          - ALL
+
+---
+# Policy: Add Default Resource Requests
+# Automatically adds resource requests if not specified
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-add-default-resources
+  annotations:
+    policies.kyverno.io/title: Add Default Resource Requests
+    policies.kyverno.io/category: Defaults
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Automatically adds default resource requests to containers that
+      don't specify them, ensuring proper scheduling.
+spec:
+  rules:
+    - name: add-default-resources
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+      mutate:
+        foreach:
+          - list: "request.object.spec.containers"
+            patchStrategicMerge:
+              spec:
+                containers:
+                  - name: "{{ element.name }}"
+                    resources:
+                      requests:
+                        +(cpu): "100m"
+                        +(memory): "128Mi"
+                      limits:
+                        +(cpu): "500m"
+                        +(memory): "512Mi"
+
+---
+# Policy: Add Network Policy Labels
+# Automatically adds tier label for network policy selection
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: rideflow-add-network-labels
+  annotations:
+    policies.kyverno.io/title: Add Network Policy Labels
+    policies.kyverno.io/category: Defaults
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Automatically adds the 'tier: backend' label to pods that don't
+      specify it, enabling network policy enforcement.
+spec:
+  rules:
+    - name: add-tier-label
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - rideflow
+                - rideflow-staging
+                - rideflow-production
+      exclude:
+        any:
+          - resources:
+              selector:
+                matchLabels:
+                  app: api-gateway
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            labels:
+              +(tier): backend

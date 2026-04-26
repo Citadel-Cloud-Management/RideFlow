@@ -1,0 +1,191 @@
+# Artillery WebSocket Load Test Configuration
+# Tests WebSocket connection limits and message throughput
+
+config:
+  target: "{{ $processEnvironment.WS_ENDPOINT || 'ws://localhost:3000' }}"
+  phases:
+    - duration: 60
+      arrivalRate: 10
+      name: "Connection ramp up"
+    - duration: 300
+      arrivalRate: 20
+      name: "Sustained connections"
+    - duration: 120
+      arrivalRate: 50
+      name: "High connection volume"
+    - duration: 60
+      arrivalRate: 100
+      name: "Connection stress"
+
+  processor: "../processors/websocket-processor.js"
+
+  plugins:
+    expect: {}
+    metrics-by-endpoint:
+      metricsNamespace: "websocket_load"
+
+  ensure:
+    maxErrorRate: 2
+    connectionTime:
+      p95: 200
+
+  ws:
+    # WebSocket-specific configuration
+    subprotocols:
+      - "rideflow-v1"
+
+scenarios:
+  # Basic WebSocket connection test
+  - name: "WebSocket Rider Connection"
+    weight: 50
+    engine: ws
+    flow:
+      - function: "generateAuthToken"
+
+      - connect:
+          url: "/ws?token={{ authToken }}"
+          subprotocols:
+            - "rideflow-v1"
+
+      - think: 1
+
+      - send:
+          payload:
+            type: "subscribe"
+            channels:
+              - "ride_updates"
+              - "driver_location"
+              - "notifications"
+            userId: "{{ userId }}"
+
+      - think: 2
+
+      # Send periodic location updates
+      - loop:
+          - send:
+              payload:
+                type: "location_update"
+                userId: "{{ userId }}"
+                latitude: "{{ $randomNumber(37.7, 37.8) }}"
+                longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+                timestamp: "{{ $now() }}"
+
+          - think: 5
+
+          - send:
+              payload:
+                type: "ping"
+                timestamp: "{{ $now() }}"
+
+          - think: 25
+        count: 10
+
+      # Simulate ride request via WebSocket
+      - send:
+          payload:
+            type: "ride_request"
+            userId: "{{ userId }}"
+            pickupLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            dropoffLocation:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            vehicleType: "economy"
+            timestamp: "{{ $now() }}"
+
+      - think: 30
+
+      # Wait for messages
+      - loop:
+          - think: 5
+        count: 20
+
+  # WebSocket driver connection test
+  - name: "WebSocket Driver Connection"
+    weight: 30
+    engine: ws
+    flow:
+      - function: "generateDriverToken"
+
+      - connect:
+          url: "/ws?token={{ driverToken }}"
+          subprotocols:
+            - "rideflow-v1"
+
+      - send:
+          payload:
+            type: "subscribe"
+            channels:
+              - "ride_requests"
+              - "ride_updates"
+            driverId: "{{ driverId }}"
+
+      - send:
+          payload:
+            type: "driver_online"
+            driverId: "{{ driverId }}"
+            location:
+              latitude: "{{ $randomNumber(37.7, 37.8) }}"
+              longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+            timestamp: "{{ $now() }}"
+
+      # Frequent location updates (every 3-5 seconds)
+      - loop:
+          - send:
+              payload:
+                type: "location_update"
+                driverId: "{{ driverId }}"
+                latitude: "{{ $randomNumber(37.7, 37.8) }}"
+                longitude: "{{ $randomNumber(-122.5, -122.4) }}"
+                heading: "{{ $randomNumber(0, 360) }}"
+                speed: "{{ $randomNumber(0, 60) }}"
+                timestamp: "{{ $now() }}"
+
+          - think: "{{ $randomNumber(3, 5) }}"
+        count: 30
+
+      - send:
+          payload:
+            type: "driver_offline"
+            driverId: "{{ driverId }}"
+            timestamp: "{{ $now() }}"
+
+  # High-frequency message throughput test
+  - name: "Message Throughput Test"
+    weight: 20
+    engine: ws
+    flow:
+      - function: "generateAuthToken"
+
+      - connect:
+          url: "/ws?token={{ authToken }}"
+
+      - send:
+          payload:
+            type: "subscribe"
+            channels:
+              - "high_frequency_updates"
+            userId: "{{ userId }}"
+
+      # Rapid message sending
+      - loop:
+          - send:
+              payload:
+                type: "status_update"
+                userId: "{{ userId }}"
+                timestamp: "{{ $now() }}"
+                sequence: "{{ $loopCount }}"
+
+          - think: 0.1  # Very short delay
+        count: 100
+
+      - think: 5
+
+      # Verify connection still alive
+      - send:
+          payload:
+            type: "ping"
+            timestamp: "{{ $now() }}"
+
+      - think: 30

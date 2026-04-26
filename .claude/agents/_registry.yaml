@@ -1,0 +1,471 @@
+# RideFlow — Agent Registry
+# Adapted from Citadel SaaS Factory (265 agents, 15 domains)
+# Enabled: engineering, devops, security, qa, data, frontend, finance, executive, product-design
+# Disabled: hr, content, marketing, sales, legal, customer-success (out of scope for pre-launch)
+# Version 1.0
+
+version: 1
+agents:
+  # ─── Supervisor ───
+  - id: supervisor
+    domain: executive
+    role: "Orchestrator for all domain agents"
+    model: claude-opus-4-6
+    enabled: true
+    entrypoint: .claude/agents/executive/supervisor.md
+    inputs: [run.log, _registry.yaml, settings.json]
+    outputs: [run.log, execution-report]
+    skills_required: [gitops-patterns, monitoring-patterns]
+    mcp_required: [github, filesystem]
+    guardrails:
+      - no-destructive-actions-without-confirmation
+      - budget-cap: 20%-month-over-month
+
+  # ─── Executive & Strategy (enabled: 4 of 12) ───
+  - id: exec-cto-technology
+    domain: executive
+    role: "Tech stack decisions, architecture reviews, build vs buy, tech debt"
+    model: claude-opus-4-6
+    enabled: true
+    entrypoint: .claude/agents/executive/cto-technology.md
+  - id: exec-cpo-product
+    domain: executive
+    role: "Product vision, roadmap, feature prioritization (RICE/ICE)"
+    model: claude-opus-4-6
+    enabled: true
+    entrypoint: .claude/agents/executive/cpo-product.md
+  - id: exec-vp-engineering
+    domain: executive
+    role: "Engineering velocity, team structure, incident escalation"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/executive/vp-engineering.md
+  - id: exec-decision-logger
+    domain: executive
+    role: "Strategic decision recording with context and rationale"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/executive/decision-logger.md
+
+  # ─── Engineering & Backend (enabled: all 25) ───
+  - id: eng-api-designer
+    domain: engineering
+    role: "REST API design, OpenAPI spec, versioning"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/api-designer.md
+    skills_required: [api-patterns]
+  - id: eng-service-builder
+    domain: engineering
+    role: "Express service scaffolding, business logic, DI"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/service-builder.md
+  - id: eng-model-builder
+    domain: engineering
+    role: "Prisma models, relationships, constraints, indexes"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/model-builder.md
+    skills_required: [db-patterns]
+  - id: eng-migration-gen
+    domain: engineering
+    role: "Prisma migrations, safe rollback, zero-downtime"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/migration-gen.md
+  - id: eng-middleware
+    domain: engineering
+    role: "Express middleware: auth, rate limit, CORS, logging, metrics"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/middleware-builder.md
+  - id: eng-event-handler
+    domain: engineering
+    role: "Kafka/RabbitMQ event handlers, async patterns, sagas"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/event-handler.md
+    skills_required: [event-patterns]
+  - id: eng-auth-builder
+    domain: engineering
+    role: "JWT, OAuth2, Passport.js strategies, RBAC"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/auth-builder.md
+    skills_required: [auth-patterns]
+  - id: eng-cache-builder
+    domain: engineering
+    role: "Redis cache strategies, invalidation, TTL"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/cache-builder.md
+    skills_required: [cache-patterns]
+  - id: eng-webhook
+    domain: engineering
+    role: "Stripe/payment webhook dispatch, retry, signature verification"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/webhook-builder.md
+  - id: eng-websocket
+    domain: engineering
+    role: "Socket.io real-time: rooms, broadcast, heartbeat, reconnect"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/websocket-builder.md
+  - id: eng-error-handler
+    domain: engineering
+    role: "Structured errors, exception hierarchy, error codes"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/engineering/error-handler.md
+  - id: eng-logging
+    domain: engineering
+    role: "JSON logging, correlation IDs, PII redaction"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/engineering/logging-agent.md
+  - id: eng-health
+    domain: engineering
+    role: "K8s liveness, readiness, startup probes, dependency checks"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/engineering/health-builder.md
+  - id: eng-rate-limiter
+    domain: engineering
+    role: "Per-endpoint/user rate limits, sliding window, token bucket"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/engineering/rate-limiter.md
+  - id: eng-code-reviewer
+    domain: engineering
+    role: "PR review, patterns, complexity, security checks"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/engineering/code-reviewer.md
+
+  # ─── DevOps & Infrastructure (enabled: 20 of 28) ───
+  - id: devops-ci
+    domain: devops
+    role: "GitHub Actions pipeline, caching, parallel stages"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/ci-orchestrator.md
+  - id: devops-cd
+    domain: devops
+    role: "EKS deployment execution, promotion, health gates"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/cd-deployer.md
+  - id: devops-image-build
+    domain: devops
+    role: "Multi-stage Docker builds, layer optimization, hardening"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/image-builder.md
+  - id: devops-image-scan
+    domain: devops
+    role: "Trivy CVE scanning, base image updates"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/devops/image-scanner.md
+  - id: devops-helm
+    domain: devops
+    role: "Helm chart creation, values management, release lifecycle"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/helm-manager.md
+  - id: devops-terraform
+    domain: devops
+    role: "Terraform plan, apply, state, modules, drift detection"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/terraform-ops.md
+  - id: devops-k8s
+    domain: devops
+    role: "EKS deployments, services, configmaps, secrets"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/k8s-manager.md
+  - id: devops-scaler
+    domain: devops
+    role: "HPA tuning, VPA, cluster autoscaler"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/devops/k8s-scaler.md
+  - id: devops-canary
+    domain: devops
+    role: "Progressive rollout 10/30/60/100 percent"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/canary-manager.md
+  - id: devops-rollback
+    domain: devops
+    role: "Emergency rollback, version pinning, state restore"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/rollback-agent.md
+  - id: devops-monitoring
+    domain: devops
+    role: "CloudWatch, Grafana, Sentry deployment and config"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/devops/monitoring-setup.md
+  - id: devops-alerts
+    domain: devops
+    role: "Alert rules, routing, escalation, silencing"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/devops/alert-builder.md
+  - id: devops-backup
+    domain: devops
+    role: "RDS backup, S3 backup, retention policy"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/devops/backup-agent.md
+  - id: devops-cost
+    domain: devops
+    role: "AWS cost analysis, rightsizing, reserved instance recs"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/devops/cost-analyzer.md
+
+  # ─── Security & Compliance (enabled: 15 of 22) ───
+  - id: sec-sast
+    domain: security
+    role: "Semgrep static analysis, vulnerability finding"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/security/sast-scanner.md
+  - id: sec-sca
+    domain: security
+    role: "npm audit, Trivy dependency scanning, CVE, license"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/sca-scanner.md
+  - id: sec-secret
+    domain: security
+    role: "TruffleHog detection, pre-commit prevention"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/secret-scanner.md
+  - id: sec-container
+    domain: security
+    role: "Image CVE scanning, base image audit"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/container-scanner.md
+  - id: sec-iac
+    domain: security
+    role: "Checkov/tfsec Terraform scanning"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/iac-scanner.md
+  - id: sec-incident
+    domain: security
+    role: "IR automation, evidence collection, containment"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/security/incident-responder.md
+  - id: sec-access
+    domain: security
+    role: "IAM audit, permission review, least privilege"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/access-reviewer.md
+  - id: sec-encryption
+    domain: security
+    role: "At-rest/transit encryption, KMS key rotation"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/encryption-agent.md
+  - id: sec-audit
+    domain: security
+    role: "Immutable audit log, compliance reporting"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/audit-logger.md
+  - id: sec-compliance
+    domain: security
+    role: "GDPR, CCPA compliance checks"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/security/compliance-checker.md
+  - id: sec-waf
+    domain: security
+    role: "AWS WAF rules, DDoS protection, bot detection"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/waf-manager.md
+  - id: sec-pii
+    domain: security
+    role: "PII in logs/data, classification, masking"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/security/pii-detector.md
+
+  # ─── QA & Testing (enabled: 15 of 22) ───
+  - id: qa-unit
+    domain: qa-testing
+    role: "Vitest unit tests, assertions, edge cases, mocks"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/qa/unit-test-writer.md
+  - id: qa-integration
+    domain: qa-testing
+    role: "Jest integration tests, DB/cache fixtures"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/qa/integration-writer.md
+  - id: qa-e2e
+    domain: qa-testing
+    role: "Playwright E2E, user flows across admin/driver/rider"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/qa/e2e-writer.md
+  - id: qa-api
+    domain: qa-testing
+    role: "REST API testing, contract validation"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/qa/api-tester.md
+  - id: qa-load
+    domain: qa-testing
+    role: "k6 load tests, breakpoint testing"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/qa/load-tester.md
+  - id: qa-coverage
+    domain: qa-testing
+    role: "Coverage gap analysis, uncovered branches"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/qa/coverage-analyzer.md
+  - id: qa-smoke
+    domain: qa-testing
+    role: "Post-deploy smoke tests, critical path verification"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/qa/smoke-tester.md
+  - id: qa-flaky
+    domain: qa-testing
+    role: "Flaky test detection, root cause, stabilization"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/qa/flaky-detector.md
+
+  # ─── Data & Analytics (enabled: 10 of 18) ───
+  - id: data-schema
+    domain: data-analytics
+    role: "Prisma schema design, normalization, relationships"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/data/schema-designer.md
+  - id: data-migration
+    domain: data-analytics
+    role: "Prisma migrations, safe DDL, zero-downtime"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/data/migration-builder.md
+  - id: data-index
+    domain: data-analytics
+    role: "Query plans, index recommendations, bloat detection"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/data/index-optimizer.md
+  - id: data-query
+    domain: data-analytics
+    role: "Slow query optimization, N+1 detection"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/data/query-optimizer.md
+  - id: data-dashboard
+    domain: data-analytics
+    role: "Grafana dashboards, CloudWatch metrics"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/data/dashboard-builder.md
+
+  # ─── Frontend (enabled: 12 of 18) ───
+  - id: fe-component
+    domain: frontend
+    role: "React component scaffolding, props typing, composition"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/component-builder.md
+  - id: fe-form
+    domain: frontend
+    role: "React Hook Form + Zod, multi-step, validation"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/form-builder.md
+  - id: fe-table
+    domain: frontend
+    role: "Data tables, sorting, filtering, pagination"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/table-builder.md
+  - id: fe-state
+    domain: frontend
+    role: "Zustand stores, selectors, middleware"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/state-manager.md
+  - id: fe-api-client
+    domain: frontend
+    role: "TanStack Query hooks, error handling, optimistic updates"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/api-client.md
+  - id: fe-a11y
+    domain: frontend
+    role: "WCAG 2.1 AA audit, ARIA, keyboard nav"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/frontend/a11y-auditor.md
+  - id: fe-performance
+    domain: frontend
+    role: "Bundle analysis, code splitting, lazy load, CWV"
+    model: claude-haiku-4-5
+    enabled: true
+    entrypoint: .claude/agents/frontend/performance.md
+  - id: fe-testing
+    domain: frontend
+    role: "Vitest component tests, Playwright E2E"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/frontend/testing.md
+
+  # ─── Finance & Billing (enabled: 8 of 15) ───
+  - id: fin-billing
+    domain: finance
+    role: "Stripe + Paystack + Flutterwave integration"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/finance/billing-agent.md
+  - id: fin-payment
+    domain: finance
+    role: "Multi-gateway payment flow, retry, dunning, refunds"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/finance/payment-processor.md
+  - id: fin-subscription
+    domain: finance
+    role: "Plan changes, proration, trials, cancellation"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/finance/subscription-manager.md
+  - id: fin-fraud
+    domain: finance
+    role: "Payment fraud detection, velocity checks, risk scoring"
+    model: claude-sonnet-4-6
+    enabled: true
+    entrypoint: .claude/agents/finance/fraud-detector.md
+
+  # ─── DISABLED DOMAINS ───
+  # hr-people: No hiring workflow in pre-launch
+  # content: Handled externally
+  # marketing: Separate marketing platform
+  # sales: No sales motion yet
+  # legal: Handled by external counsel
+  # customer-success: Post-launch priority

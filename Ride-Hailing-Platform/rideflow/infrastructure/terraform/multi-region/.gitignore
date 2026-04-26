@@ -1,0 +1,23 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+terraform.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Crash logs
+crash.log
+
+# Ignore any .tfvars files that are generated automatically
+*.auto.tfvars
+
+# Ignore sensitive data
+*.pem
+*.key
+
+# Logs
+*.log

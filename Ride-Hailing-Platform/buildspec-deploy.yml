@@ -1,0 +1,210 @@
+# AWS CodeBuild Buildspec - EKS Deployment
+# This buildspec handles deployment to Amazon EKS clusters
+
+version: 0.2
+
+env:
+  variables:
+    KUBECTL_VERSION: "1.28.0"
+    HELM_VERSION: "3.13.0"
+  parameter-store:
+    SLACK_WEBHOOK_URL: "/rideflow/slack/webhook-url"
+  exported-variables:
+    - DEPLOYMENT_STATUS
+    - DEPLOYMENT_TIMESTAMP
+
+phases:
+  install:
+    commands:
+      - echo "Installing kubectl..."
+      - curl -LO "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      - chmod +x kubectl
+      - mv kubectl /usr/local/bin/
+      - kubectl version --client
+      - echo "Installing Helm..."
+      - curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
+      - chmod 700 get_helm.sh
+      - ./get_helm.sh --version v${HELM_VERSION}
+      - helm version
+      - echo "Installing AWS IAM Authenticator..."
+      - curl -Lo aws-iam-authenticator https://github.com/kubernetes-sigs/aws-iam-authenticator/releases/download/v0.6.11/aws-iam-authenticator_0.6.11_linux_amd64
+      - chmod +x aws-iam-authenticator
+      - mv aws-iam-authenticator /usr/local/bin/
+      - echo "Installing envsubst..."
+      - apt-get update && apt-get install -y gettext-base jq
+
+  pre_build:
+    commands:
+      - echo "Configuring kubectl for EKS cluster..."
+      - aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION}
+      - echo "Verifying cluster connectivity..."
+      - kubectl cluster-info
+      - kubectl get nodes
+      - echo "Setting deployment variables..."
+      - DEPLOYMENT_TIMESTAMP=$(date +%Y%m%d%H%M%S)
+      - |
+        if [ -z "${IMAGE_TAG}" ]; then
+          IMAGE_TAG=$(cat imageDetail.json | jq -r '.ImageTag')
+        fi
+      - |
+        if [ -z "${REPOSITORY_URI}" ]; then
+          REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+        fi
+      - echo "Deploying ${SERVICE_NAME} with image ${REPOSITORY_URI}:${IMAGE_TAG}"
+
+  build:
+    commands:
+      - echo "Starting deployment to ${ENVIRONMENT} environment..."
+      - |
+        # Set namespace based on environment
+        case ${ENVIRONMENT} in
+          production|prod)
+            NAMESPACE="rideflow-prod"
+            REPLICA_COUNT=3
+            ;;
+          staging)
+            NAMESPACE="rideflow-staging"
+            REPLICA_COUNT=2
+            ;;
+          *)
+            NAMESPACE="rideflow-dev"
+            REPLICA_COUNT=1
+            ;;
+        esac
+      - echo "Deploying to namespace: ${NAMESPACE}"
+      - |
+        # Create namespace if it doesn't exist
+        kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+      - |
+        # Export variables for envsubst
+        export SERVICE_NAME=${SERVICE_NAME}
+        export IMAGE_TAG=${IMAGE_TAG}
+        export REPOSITORY_URI=${REPOSITORY_URI}
+        export NAMESPACE=${NAMESPACE}
+        export REPLICA_COUNT=${REPLICA_COUNT}
+        export ENVIRONMENT=${ENVIRONMENT}
+        export AWS_REGION=${AWS_REGION}
+      - |
+        # Check if using Helm charts
+        if [ -d "services/${SERVICE_NAME}/helm" ]; then
+          echo "Deploying with Helm..."
+          helm upgrade --install ${SERVICE_NAME} \
+            services/${SERVICE_NAME}/helm \
+            --namespace ${NAMESPACE} \
+            --set image.repository=${REPOSITORY_URI} \
+            --set image.tag=${IMAGE_TAG} \
+            --set replicaCount=${REPLICA_COUNT} \
+            --set environment=${ENVIRONMENT} \
+            --values services/${SERVICE_NAME}/helm/values-${ENVIRONMENT}.yaml \
+            --wait \
+            --timeout 10m
+        elif [ -d "services/${SERVICE_NAME}/k8s" ]; then
+          echo "Deploying with kubectl..."
+          for manifest in services/${SERVICE_NAME}/k8s/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        elif [ -d "k8s/${SERVICE_NAME}" ]; then
+          echo "Deploying from shared k8s directory..."
+          for manifest in k8s/${SERVICE_NAME}/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        else
+          echo "No Kubernetes manifests found for ${SERVICE_NAME}"
+          exit 1
+        fi
+      - |
+        # Wait for deployment rollout
+        echo "Waiting for deployment to complete..."
+        kubectl rollout status deployment/${SERVICE_NAME} -n ${NAMESPACE} --timeout=300s
+
+  post_build:
+    commands:
+      - echo "Deployment completed at $(date)"
+      - |
+        # Health check verification
+        echo "Running health checks..."
+        HEALTH_CHECK_RETRIES=10
+        HEALTH_CHECK_INTERVAL=10
+
+        for i in $(seq 1 $HEALTH_CHECK_RETRIES); do
+          echo "Health check attempt $i of $HEALTH_CHECK_RETRIES..."
+
+          # Get pod status
+          READY_PODS=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+          DESIRED_PODS=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "1")
+
+          if [ "${READY_PODS}" == "${DESIRED_PODS}" ] && [ "${READY_PODS}" != "0" ]; then
+            echo "Health check passed! ${READY_PODS}/${DESIRED_PODS} pods ready."
+            DEPLOYMENT_STATUS="SUCCESS"
+            break
+          else
+            echo "Pods not ready: ${READY_PODS}/${DESIRED_PODS}"
+            if [ $i -eq $HEALTH_CHECK_RETRIES ]; then
+              echo "Health check failed after ${HEALTH_CHECK_RETRIES} attempts"
+              DEPLOYMENT_STATUS="FAILED"
+
+              # Get pod logs for debugging
+              echo "Getting pod logs for debugging..."
+              kubectl logs -l app=${SERVICE_NAME} -n ${NAMESPACE} --tail=100 || true
+
+              # Get pod events
+              echo "Getting pod events..."
+              kubectl get events -n ${NAMESPACE} --sort-by='.lastTimestamp' | tail -20 || true
+
+              exit 1
+            fi
+            sleep $HEALTH_CHECK_INTERVAL
+          fi
+        done
+      - |
+        # Get service endpoint
+        echo "Service endpoints:"
+        kubectl get svc ${SERVICE_NAME} -n ${NAMESPACE} -o wide || true
+        kubectl get ingress -n ${NAMESPACE} -l app=${SERVICE_NAME} || true
+      - |
+        # Send Slack notification
+        if [ -n "${SLACK_WEBHOOK_URL}" ]; then
+          curl -X POST -H 'Content-type: application/json' \
+            --data "{
+              \"text\": \"RideFlow Deployment: ${SERVICE_NAME}\",
+              \"attachments\": [
+                {
+                  \"color\": \"$([ \"${DEPLOYMENT_STATUS}\" == \"SUCCESS\" ] && echo \"good\" || echo \"danger\")\",
+                  \"fields\": [
+                    {\"title\": \"Service\", \"value\": \"${SERVICE_NAME}\", \"short\": true},
+                    {\"title\": \"Environment\", \"value\": \"${ENVIRONMENT}\", \"short\": true},
+                    {\"title\": \"Image Tag\", \"value\": \"${IMAGE_TAG}\", \"short\": true},
+                    {\"title\": \"Status\", \"value\": \"${DEPLOYMENT_STATUS}\", \"short\": true}
+                  ]
+                }
+              ]
+            }" ${SLACK_WEBHOOK_URL} || true
+        fi
+      - |
+        # Create deployment summary
+        cat > deployment-summary.json << EOF
+        {
+          "serviceName": "${SERVICE_NAME}",
+          "environment": "${ENVIRONMENT}",
+          "namespace": "${NAMESPACE}",
+          "imageTag": "${IMAGE_TAG}",
+          "repositoryUri": "${REPOSITORY_URI}",
+          "deploymentStatus": "${DEPLOYMENT_STATUS}",
+          "timestamp": "${DEPLOYMENT_TIMESTAMP}",
+          "cluster": "${EKS_CLUSTER_NAME}"
+        }
+        EOF
+
+artifacts:
+  files:
+    - deployment-summary.json
+  discard-paths: yes
+
+cache:
+  paths:
+    - "/root/.kube/**/*"
+    - "/root/.helm/**/*"

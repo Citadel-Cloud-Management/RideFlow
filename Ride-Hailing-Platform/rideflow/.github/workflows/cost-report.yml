@@ -1,0 +1,201 @@
+# ===========================================
+# Weekly Cost Optimization Report
+# ===========================================
+
+name: Weekly Cost Report
+
+on:
+  schedule:
+    - cron: '0 9 * * MON'  # Every Monday at 9 AM UTC
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+env:
+  AWS_REGION: 'us-east-1'
+
+jobs:
+  generate-cost-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_FINOPS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Generate Cost Report
+        id: cost-report
+        run: |
+          END_DATE=$(date +%Y-%m-%d)
+          START_DATE=$(date -d '7 days ago' +%Y-%m-%d)
+          PREV_START=$(date -d '14 days ago' +%Y-%m-%d)
+
+          echo "# Weekly AWS Cost Report" > cost-report.md
+          echo "" >> cost-report.md
+          echo "**Period:** $START_DATE to $END_DATE" >> cost-report.md
+          echo "" >> cost-report.md
+
+          # Get this week's costs by service
+          echo "## Cost by Service" >> cost-report.md
+          aws ce get-cost-and-usage \
+            --time-period Start=$START_DATE,End=$END_DATE \
+            --granularity DAILY \
+            --metrics UnblendedCost \
+            --group-by Type=DIMENSION,Key=SERVICE \
+            --query 'ResultsByTime[].Groups[].{Service:Keys[0],Cost:Metrics.UnblendedCost.Amount}' \
+            --output table >> cost-report.md
+
+          # Get costs by environment
+          echo "" >> cost-report.md
+          echo "## Cost by Environment" >> cost-report.md
+          aws ce get-cost-and-usage \
+            --time-period Start=$START_DATE,End=$END_DATE \
+            --granularity DAILY \
+            --metrics UnblendedCost \
+            --group-by Type=TAG,Key=Environment \
+            --query 'ResultsByTime[].Groups[].{Environment:Keys[0],Cost:Metrics.UnblendedCost.Amount}' \
+            --output table >> cost-report.md
+
+          # Weekly comparison
+          THIS_WEEK=$(aws ce get-cost-and-usage \
+            --time-period Start=$START_DATE,End=$END_DATE \
+            --granularity MONTHLY \
+            --metrics UnblendedCost \
+            --query 'ResultsByTime[0].Total.UnblendedCost.Amount' \
+            --output text)
+
+          LAST_WEEK=$(aws ce get-cost-and-usage \
+            --time-period Start=$PREV_START,End=$START_DATE \
+            --granularity MONTHLY \
+            --metrics UnblendedCost \
+            --query 'ResultsByTime[0].Total.UnblendedCost.Amount' \
+            --output text)
+
+          echo "" >> cost-report.md
+          echo "## Weekly Comparison" >> cost-report.md
+          echo "- This Week: \$${THIS_WEEK}" >> cost-report.md
+          echo "- Last Week: \$${LAST_WEEK}" >> cost-report.md
+
+          CHANGE=$(echo "scale=2; (($THIS_WEEK - $LAST_WEEK) / $LAST_WEEK) * 100" | bc)
+          echo "- Change: ${CHANGE}%" >> cost-report.md
+
+          cat cost-report.md
+
+      - name: Check for Idle Resources
+        id: idle-resources
+        run: |
+          echo "" >> cost-report.md
+          echo "## Idle Resource Scan" >> cost-report.md
+
+          # Find unattached EBS volumes
+          echo "### Unattached EBS Volumes" >> cost-report.md
+          aws ec2 describe-volumes \
+            --filters Name=status,Values=available \
+            --query 'Volumes[*].[VolumeId,Size,CreateTime]' \
+            --output table >> cost-report.md
+
+          # Find unused Elastic IPs
+          echo "" >> cost-report.md
+          echo "### Unused Elastic IPs" >> cost-report.md
+          aws ec2 describe-addresses \
+            --query 'Addresses[?AssociationId==null].[PublicIp,AllocationId]' \
+            --output table >> cost-report.md
+
+          # Find idle load balancers (no healthy targets)
+          echo "" >> cost-report.md
+          echo "### Load Balancers Health Check" >> cost-report.md
+          aws elbv2 describe-load-balancers \
+            --query 'LoadBalancers[*].[LoadBalancerName,State.Code]' \
+            --output table >> cost-report.md
+
+      - name: Get Savings Recommendations
+        id: savings
+        run: |
+          echo "" >> cost-report.md
+          echo "## Cost Optimization Recommendations" >> cost-report.md
+
+          # Get Savings Plans recommendations
+          echo "### Savings Plans Recommendations" >> cost-report.md
+          aws ce get-savings-plans-purchase-recommendation \
+            --savings-plans-type COMPUTE_SP \
+            --term-in-years ONE_YEAR \
+            --payment-option NO_UPFRONT \
+            --lookback-period-in-days SIXTY_DAYS \
+            --query 'SavingsPlansPurchaseRecommendation.SavingsPlansPurchaseRecommendationSummary' \
+            --output yaml >> cost-report.md || echo "No recommendations available" >> cost-report.md
+
+          # Get Reserved Instance recommendations
+          echo "" >> cost-report.md
+          echo "### Reserved Instance Recommendations" >> cost-report.md
+          aws ce get-reservation-purchase-recommendation \
+            --service "Amazon Elastic Compute Cloud - Compute" \
+            --term-in-years ONE_YEAR \
+            --payment-option NO_UPFRONT \
+            --lookback-period-in-days SIXTY_DAYS \
+            --query 'Recommendations[0].RecommendationDetails[*].[InstanceDetails.EC2InstanceDetails.InstanceType,EstimatedMonthlySavingsAmount]' \
+            --output table >> cost-report.md || echo "No recommendations available" >> cost-report.md
+
+          # Get Rightsizing recommendations
+          echo "" >> cost-report.md
+          echo "### Rightsizing Recommendations" >> cost-report.md
+          aws ce get-rightsizing-recommendation \
+            --service "AmazonEC2" \
+            --query 'RightsizingRecommendations[*].[CurrentInstance.ResourceId,RightsizingType,ModifyRecommendationDetail.TargetInstances[0].ResourceDetails.EC2ResourceDetails.InstanceType]' \
+            --output table >> cost-report.md || echo "No recommendations available" >> cost-report.md
+
+      - name: Check Cost Anomalies
+        id: anomalies
+        run: |
+          echo "" >> cost-report.md
+          echo "## Cost Anomalies (Last 7 Days)" >> cost-report.md
+
+          END_DATE=$(date +%Y-%m-%d)
+          START_DATE=$(date -d '7 days ago' +%Y-%m-%d)
+
+          aws ce get-anomalies \
+            --date-interval Start=$START_DATE,End=$END_DATE \
+            --query 'Anomalies[*].[AnomalyId,AnomalyStartDate,RootCauses[0].Service,Impact.TotalImpact]' \
+            --output table >> cost-report.md || echo "No anomalies detected" >> cost-report.md
+
+      - name: Create GitHub Issue
+        uses: peter-evans/create-issue-from-file@v5
+        with:
+          title: "Weekly AWS Cost Report - ${{ github.event.repository.name }}"
+          content-filepath: cost-report.md
+          labels: |
+            cost-report
+            finops
+
+      - name: Send Slack Notification
+        if: always()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Weekly AWS Cost Report Generated",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Weekly AWS Cost Report*\n\nA new cost report has been generated. Check GitHub Issues for details."
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Upload Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-cost-report
+          path: cost-report.md
+          retention-days: 90

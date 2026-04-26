@@ -1,0 +1,1687 @@
+# =============================================================================
+# RideFlow Unified CI/CD Pipeline
+# =============================================================================
+# This unified pipeline consolidates all CI/CD workflows into a single file:
+# - CI (lint, test, build)
+# - Security scanning (SAST, dependency, container, secrets)
+# - Docker image building and ECR publishing
+# - Environment deployments (dev, staging, production)
+# - E2E testing
+# - Load testing
+# - Mobile builds (Android/iOS)
+# - Infrastructure (Terraform)
+# - Release automation
+#
+# Trigger conditions:
+# - pull_request: validation, tests, scans only
+# - push to main: full pipeline excluding production deploy
+# - workflow_dispatch: manual runs with environment selection
+# =============================================================================
+
+name: Unified Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+      - 'release/**'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - develop
+  schedule:
+    # Daily security scan at 3 AM UTC
+    - cron: '0 3 * * *'
+    # Weekly load test on Sunday at 2 AM UTC
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment for deployment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - dev
+          - staging
+          - production
+      skip_tests:
+        description: 'Skip test execution (not recommended)'
+        required: false
+        default: false
+        type: boolean
+      run_e2e:
+        description: 'Run E2E tests'
+        required: false
+        default: false
+        type: boolean
+      run_load_test:
+        description: 'Run load tests'
+        required: false
+        default: false
+        type: boolean
+      load_test_type:
+        description: 'Type of load test'
+        required: false
+        default: 'smoke'
+        type: choice
+        options:
+          - smoke
+          - load
+          - stress
+          - spike
+      build_mobile:
+        description: 'Build mobile apps'
+        required: false
+        default: false
+        type: boolean
+      mobile_platform:
+        description: 'Mobile platform to build'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+          - android
+          - ios
+          - both
+      terraform_action:
+        description: 'Terraform action (if infrastructure changes)'
+        required: false
+        default: 'plan'
+        type: choice
+        options:
+          - plan
+          - apply
+
+# =============================================================================
+# ENVIRONMENT VARIABLES
+# =============================================================================
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '8'
+  GO_VERSION: '1.21'
+  PYTHON_VERSION: '3.11'
+  TF_VERSION: '1.6.0'
+  FLUTTER_VERSION: '3.16.0'
+  K6_VERSION: '0.47.0'
+  REGISTRY_PREFIX: rideflow
+
+# =============================================================================
+# PERMISSIONS
+# =============================================================================
+permissions:
+  id-token: write
+  contents: write
+  packages: write
+  security-events: write
+  pull-requests: write
+  checks: write
+  issues: write
+  deployments: write
+
+# =============================================================================
+# CONCURRENCY
+# =============================================================================
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ===========================================================================
+  # PIPELINE SETUP - Determines what to run based on trigger and changes
+  # ===========================================================================
+  setup:
+    name: Pipeline Setup
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.config.outputs.environment }}
+      version: ${{ steps.version.outputs.version }}
+      is_release: ${{ steps.config.outputs.is_release }}
+      run_tests: ${{ steps.config.outputs.run_tests }}
+      run_security: ${{ steps.config.outputs.run_security }}
+      run_build: ${{ steps.config.outputs.run_build }}
+      run_deploy: ${{ steps.config.outputs.run_deploy }}
+      run_e2e: ${{ steps.config.outputs.run_e2e }}
+      run_load_test: ${{ steps.config.outputs.run_load_test }}
+      run_mobile: ${{ steps.config.outputs.run_mobile }}
+      run_terraform: ${{ steps.config.outputs.run_terraform }}
+      backend_changed: ${{ steps.changes.outputs.backend }}
+      frontend_changed: ${{ steps.changes.outputs.frontend }}
+      infrastructure_changed: ${{ steps.changes.outputs.infrastructure }}
+      mobile_changed: ${{ steps.changes.outputs.mobile }}
+      services_matrix: ${{ steps.matrix.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Detect file changes to enable conditional job execution
+      - name: Detect changes
+        id: changes
+        uses: dorny/paths-filter@v2
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+            frontend:
+              - 'web/**'
+              - 'apps/web-**/**'
+            infrastructure:
+              - 'infrastructure/**'
+            mobile:
+              - 'apps/mobile-app/**'
+            e2e:
+              - 'tests/e2e-ui/**'
+            load:
+              - 'tests/load/**'
+
+      # Configure pipeline based on trigger type
+      - name: Configure pipeline
+        id: config
+        run: |
+          # Determine environment
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENVIRONMENT="${{ inputs.environment }}"
+            RUN_E2E="${{ inputs.run_e2e }}"
+            RUN_LOAD_TEST="${{ inputs.run_load_test }}"
+            RUN_MOBILE="${{ inputs.build_mobile }}"
+            RUN_TESTS="${{ inputs.skip_tests != true }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            ENVIRONMENT="production"
+            RUN_E2E="true"
+            RUN_LOAD_TEST="false"
+            RUN_MOBILE="true"
+            RUN_TESTS="true"
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            ENVIRONMENT="staging"
+            RUN_E2E="true"
+            RUN_LOAD_TEST="false"
+            RUN_MOBILE="true"
+            RUN_TESTS="true"
+          elif [[ "${{ github.ref }}" == "refs/heads/develop" ]]; then
+            ENVIRONMENT="dev"
+            RUN_E2E="true"
+            RUN_LOAD_TEST="false"
+            RUN_MOBILE="false"
+            RUN_TESTS="true"
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            ENVIRONMENT="dev"
+            RUN_E2E="false"
+            RUN_LOAD_TEST="false"
+            RUN_MOBILE="false"
+            RUN_TESTS="true"
+          elif [[ "${{ github.event_name }}" == "schedule" ]]; then
+            # Scheduled runs - security scans and load tests
+            ENVIRONMENT="staging"
+            if [[ "${{ github.event.schedule }}" == "0 3 * * *" ]]; then
+              RUN_LOAD_TEST="false"
+            else
+              RUN_LOAD_TEST="true"
+            fi
+            RUN_E2E="false"
+            RUN_MOBILE="false"
+            RUN_TESTS="false"
+          else
+            ENVIRONMENT="dev"
+            RUN_E2E="false"
+            RUN_LOAD_TEST="false"
+            RUN_MOBILE="false"
+            RUN_TESTS="true"
+          fi
+
+          # Determine if this is a release
+          IS_RELEASE="false"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            IS_RELEASE="true"
+          fi
+
+          # Determine deployment eligibility
+          RUN_DEPLOY="false"
+          if [[ "${{ github.event_name }}" == "push" && ("${{ github.ref }}" == "refs/heads/main" || "${{ github.ref }}" == refs/tags/v*) ]]; then
+            RUN_DEPLOY="true"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RUN_DEPLOY="true"
+          fi
+
+          # Security scans run on most triggers
+          RUN_SECURITY="true"
+
+          # Build runs when not PR or explicitly triggered
+          RUN_BUILD="true"
+
+          # Terraform runs on infrastructure changes or workflow_dispatch
+          RUN_TERRAFORM="false"
+          if [[ "${{ steps.changes.outputs.infrastructure }}" == "true" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RUN_TERRAFORM="true"
+          fi
+
+          echo "environment=$ENVIRONMENT" >> $GITHUB_OUTPUT
+          echo "is_release=$IS_RELEASE" >> $GITHUB_OUTPUT
+          echo "run_tests=$RUN_TESTS" >> $GITHUB_OUTPUT
+          echo "run_security=$RUN_SECURITY" >> $GITHUB_OUTPUT
+          echo "run_build=$RUN_BUILD" >> $GITHUB_OUTPUT
+          echo "run_deploy=$RUN_DEPLOY" >> $GITHUB_OUTPUT
+          echo "run_e2e=$RUN_E2E" >> $GITHUB_OUTPUT
+          echo "run_load_test=$RUN_LOAD_TEST" >> $GITHUB_OUTPUT
+          echo "run_mobile=$RUN_MOBILE" >> $GITHUB_OUTPUT
+          echo "run_terraform=$RUN_TERRAFORM" >> $GITHUB_OUTPUT
+
+      # Generate version string
+      - name: Generate version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/v}
+          else
+            VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "0.0.0")-$(echo ${{ github.sha }} | cut -c1-7)
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      # Define services matrix for parallel builds
+      - name: Define services matrix
+        id: matrix
+        run: |
+          SERVICES='["api-gateway","auth-service","user-service","driver-service","ride-service","payment-service","notification-service","pricing-service","matching-service","loyalty-service","safety-service","subscription-service","negotiation-service","admin-service","ai-service"]'
+          echo "services=$SERVICES" >> $GITHUB_OUTPUT
+
+  # ===========================================================================
+  # CODE QUALITY - Linting, formatting, and type checking
+  # ===========================================================================
+  code-quality:
+    name: Code Quality
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      # ESLint checks for code quality issues
+      - name: Run ESLint
+        run: pnpm lint
+
+      # Prettier ensures consistent formatting
+      - name: Check formatting
+        run: pnpm format:check
+
+      # TypeScript type checking
+      - name: TypeScript check
+        run: pnpm typecheck
+
+  # ===========================================================================
+  # UNIT & INTEGRATION TESTS - Backend and frontend test suites
+  # ===========================================================================
+  test-backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    needs: [setup, code-quality]
+    if: needs.setup.outputs.run_tests == 'true' && needs.setup.outputs.backend_changed == 'true'
+    services:
+      # PostgreSQL with PostGIS for geospatial queries
+      postgres:
+        image: postgis/postgis:15-3.4-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: rideflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # Redis for caching and sessions
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # MongoDB for document storage
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        env:
+          MONGO_INITDB_ROOT_USERNAME: test
+          MONGO_INITDB_ROOT_PASSWORD: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Run backend tests
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/rideflow_test
+          REDIS_URL: redis://localhost:6379
+          MONGODB_URL: mongodb://test:test@localhost:27017/rideflow_test?authSource=admin
+          JWT_SECRET: test-secret
+          JWT_REFRESH_SECRET: test-refresh-secret
+        run: pnpm test:backend --coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: backend
+          fail_ci_if_error: false
+
+  test-frontend:
+    name: Frontend Tests
+    runs-on: ubuntu-latest
+    needs: [setup, code-quality]
+    if: needs.setup.outputs.run_tests == 'true' && needs.setup.outputs.frontend_changed == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Run frontend tests
+        run: pnpm test:web --coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: frontend
+
+  # ===========================================================================
+  # SECURITY SCANNING - SAST, dependency, container, and secret scanning
+  # ===========================================================================
+  security-sast:
+    name: SAST (CodeQL)
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_security == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ['javascript-typescript']
+    steps:
+      - uses: actions/checkout@v4
+
+      # Initialize CodeQL with extended security queries
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended,security-and-quality
+          config-file: .github/codeql-config.yml
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  security-dependencies:
+    name: Dependency Scan
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_security == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      # npm audit blocks on high/critical vulnerabilities
+      - name: Run npm audit
+        id: npm-audit
+        run: |
+          pnpm audit --audit-level=high || {
+            echo "::error::Security vulnerabilities found - blocking pipeline"
+            exit 1
+          }
+
+      # Trivy filesystem scan for additional vulnerability detection
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          ignore-unfixed: true
+          format: 'sarif'
+          output: 'trivy-fs-results.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          timeout: '10m'
+
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-fs-results.sarif'
+          category: 'trivy-filesystem'
+
+      # Snyk provides additional vulnerability intelligence
+      - name: Run Snyk vulnerability scan
+        uses: snyk/actions/node@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high --json-file-output=snyk-results.json
+
+  security-secrets:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_security == 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Gitleaks detects hardcoded secrets
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+      # TruffleHog for verified secret detection
+      - name: Run TruffleHog
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ""
+          extra_args: --only-verified
+
+  security-iac:
+    name: IaC Security Scan
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_security == 'true' && needs.setup.outputs.infrastructure_changed == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Checkov scans Terraform, Kubernetes, and Dockerfiles
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infrastructure/
+          framework: terraform,kubernetes,dockerfile
+          soft_fail: false
+          output_format: sarif
+          output_file_path: checkov-results.sarif
+
+      - name: Upload Checkov results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov-results.sarif
+          category: 'checkov-iac'
+
+      # tfsec provides Terraform-specific security scanning
+      - name: Run tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: infrastructure/terraform
+          soft_fail: false
+          format: sarif
+          sarif_file: tfsec-results.sarif
+
+      - name: Upload tfsec results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: infrastructure/terraform/tfsec-results.sarif
+          category: 'tfsec'
+
+  # ===========================================================================
+  # BUILD ARTIFACTS - Compile services and generate build artifacts
+  # ===========================================================================
+  build-services:
+    name: Build Services
+    runs-on: ubuntu-latest
+    needs: [setup, code-quality, test-backend, test-frontend]
+    if: |
+      always() &&
+      needs.setup.outputs.run_build == 'true' &&
+      !contains(needs.*.result, 'failure')
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.setup.outputs.services_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      # Build the individual service
+      - name: Build service
+        run: pnpm --filter ${{ matrix.service }} build
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.service }}-build
+          path: backend/services/${{ matrix.service }}/dist
+          retention-days: 1
+
+  # ===========================================================================
+  # CONTAINER IMAGES - Build and push Docker images to ECR
+  # ===========================================================================
+  build-images:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: [setup, build-services, security-dependencies, security-sast]
+    if: |
+      always() &&
+      needs.setup.outputs.run_deploy == 'true' &&
+      needs.build-services.result == 'success' &&
+      !contains(needs.security-dependencies.result, 'failure') &&
+      !contains(needs.security-sast.result, 'failure')
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.setup.outputs.services_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup AWS and ECR
+        id: aws
+        uses: ./.github/actions/setup-aws-ecr
+        with:
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      # Build and push Docker image with proper tagging
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: infrastructure/docker/Dockerfile.service
+          push: true
+          tags: |
+            ${{ steps.aws.outputs.registry }}/${{ env.REGISTRY_PREFIX }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}
+            ${{ steps.aws.outputs.registry }}/${{ env.REGISTRY_PREFIX }}/${{ matrix.service }}:${{ github.sha }}
+            ${{ steps.aws.outputs.registry }}/${{ env.REGISTRY_PREFIX }}/${{ matrix.service }}:latest
+          build-args: |
+            SERVICE_NAME=${{ matrix.service }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.setup.outputs.version }}
+
+  container-scan:
+    name: Scan Container Images
+    runs-on: ubuntu-latest
+    needs: [setup, build-images]
+    if: needs.build-images.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, auth-service, user-service, ride-service, payment-service]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup AWS and ECR
+        id: aws
+        uses: ./.github/actions/setup-aws-ecr
+        with:
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      # Trivy container vulnerability scan
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: '${{ steps.aws.outputs.registry }}/${{ env.REGISTRY_PREFIX }}/${{ matrix.service }}:${{ needs.setup.outputs.version }}'
+          format: 'sarif'
+          output: 'trivy-container-${{ matrix.service }}.sarif'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          timeout: '10m'
+
+      - name: Upload Trivy container results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-container-${{ matrix.service }}.sarif'
+          category: 'trivy-container-${{ matrix.service }}'
+
+  # ===========================================================================
+  # SBOM GENERATION - Software Bill of Materials for compliance
+  # ===========================================================================
+  generate-sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    needs: [setup, build-services, security-dependencies]
+    if: |
+      needs.setup.outputs.run_deploy == 'true' &&
+      needs.build-services.result == 'success'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      # Generate SBOM in multiple formats for compliance
+      - name: Generate SBOM
+        run: |
+          syft . \
+            -o spdx-json=sbom-project-spdx.json \
+            -o cyclonedx-json=sbom-project-cyclonedx.json
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-project
+          path: |
+            sbom-project-spdx.json
+            sbom-project-cyclonedx.json
+          retention-days: 90
+
+  # ===========================================================================
+  # DEPLOY DEV - Development environment deployment
+  # ===========================================================================
+  deploy-dev:
+    name: Deploy to Dev
+    runs-on: ubuntu-latest
+    needs: [setup, build-images, container-scan]
+    if: |
+      needs.setup.outputs.run_deploy == 'true' &&
+      needs.setup.outputs.environment == 'dev' &&
+      needs.build-images.result == 'success'
+    environment:
+      name: dev
+      url: https://api.dev.rideflow.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region ${{ vars.AWS_REGION || 'us-east-1' }} \
+            --name rideflow-dev-eks
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      # Deploy using Kustomize overlays
+      - name: Deploy to dev
+        run: |
+          cd infrastructure/kubernetes/overlays/dev
+          kustomize edit set image \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/api-gateway:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/auth-service:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/ride-service:${{ needs.setup.outputs.version }}
+          kustomize build . | kubectl apply -f -
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/api-gateway -n rideflow-dev --timeout=300s
+          kubectl rollout status deployment/auth-service -n rideflow-dev --timeout=300s
+          kubectl rollout status deployment/ride-service -n rideflow-dev --timeout=300s
+
+  # ===========================================================================
+  # DEPLOY STAGING - Staging environment deployment
+  # ===========================================================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [setup, build-images, container-scan]
+    if: |
+      needs.setup.outputs.run_deploy == 'true' &&
+      needs.setup.outputs.environment == 'staging' &&
+      needs.build-images.result == 'success'
+    environment:
+      name: staging
+      url: https://app.staging.rideflow.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region ${{ vars.AWS_REGION || 'us-east-1' }} \
+            --name rideflow-staging-eks
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Deploy to staging
+        run: |
+          cd infrastructure/kubernetes/overlays/staging
+          kustomize edit set image \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/api-gateway:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/auth-service:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/ride-service:${{ needs.setup.outputs.version }}
+          kustomize build . | kubectl apply -f -
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/api-gateway -n rideflow-staging --timeout=300s
+          kubectl rollout status deployment/auth-service -n rideflow-staging --timeout=300s
+          kubectl rollout status deployment/ride-service -n rideflow-staging --timeout=300s
+
+      # Smoke tests verify basic functionality
+      - name: Run smoke tests
+        run: |
+          STAGING_URL="https://api.staging.rideflow.io"
+          curl -f "$STAGING_URL/health" || exit 1
+
+  # ===========================================================================
+  # DEPLOY PRODUCTION - Production environment deployment with canary
+  # ===========================================================================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [setup, build-images, container-scan, deploy-staging]
+    if: |
+      needs.setup.outputs.run_deploy == 'true' &&
+      needs.setup.outputs.environment == 'production' &&
+      needs.build-images.result == 'success' &&
+      needs.deploy-staging.result == 'success'
+    environment:
+      name: production
+      url: https://app.rideflow.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region ${{ vars.AWS_REGION || 'us-east-1' }} \
+            --name rideflow-prod-eks
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      # Production deployment uses canary strategy for safety
+      - name: Deploy to production (Canary)
+        run: |
+          cd infrastructure/kubernetes/overlays/production
+          kustomize edit set image \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/api-gateway:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/auth-service:${{ needs.setup.outputs.version }} \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com/${{ env.REGISTRY_PREFIX }}/ride-service:${{ needs.setup.outputs.version }}
+
+          # Deploy with Argo Rollouts canary strategy
+          kubectl apply -f - <<EOF
+          apiVersion: argoproj.io/v1alpha1
+          kind: Rollout
+          metadata:
+            name: api-gateway
+            namespace: rideflow
+          spec:
+            strategy:
+              canary:
+                steps:
+                  - setWeight: 25
+                  - pause: {duration: 5m}
+                  - setWeight: 50
+                  - pause: {duration: 5m}
+                  - setWeight: 75
+                  - pause: {duration: 5m}
+          EOF
+
+          kustomize build . | kubectl apply -f -
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/api-gateway -n rideflow --timeout=600s
+          kubectl rollout status deployment/auth-service -n rideflow --timeout=600s
+          kubectl rollout status deployment/ride-service -n rideflow --timeout=600s
+
+      # Production smoke tests run multiple times for reliability
+      - name: Run production smoke tests
+        run: |
+          PROD_URL="https://api.rideflow.io"
+          for i in {1..5}; do
+            curl -f "$PROD_URL/health" || exit 1
+            sleep 10
+          done
+
+      - name: Notify on success
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Production deployment successful!",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Production Deployment*\n\nVersion: `${{ needs.setup.outputs.version }}`\nStatus: Success"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Notify on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Production deployment failed!",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Production Deployment Failed*\n\nVersion: `${{ needs.setup.outputs.version }}`\n\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View logs>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ===========================================================================
+  # E2E TESTS - End-to-end testing with Playwright
+  # ===========================================================================
+  e2e-tests:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: [setup, deploy-dev, deploy-staging]
+    if: |
+      always() &&
+      needs.setup.outputs.run_e2e == 'true' &&
+      (needs.deploy-dev.result == 'success' || needs.deploy-staging.result == 'success')
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [admin-chromium, rider-chromium, driver-chromium]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      # Set target URLs based on deployment environment
+      - name: Set environment URLs
+        id: urls
+        run: |
+          if [[ "${{ needs.setup.outputs.environment }}" == "staging" ]]; then
+            echo "api_url=https://api.staging.rideflow.io" >> $GITHUB_OUTPUT
+            echo "app_url=https://app.staging.rideflow.io" >> $GITHUB_OUTPUT
+          else
+            echo "api_url=https://api.dev.rideflow.io" >> $GITHUB_OUTPUT
+            echo "app_url=https://app.dev.rideflow.io" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run Playwright tests
+        env:
+          API_URL: ${{ steps.urls.outputs.api_url }}
+          APP_URL: ${{ steps.urls.outputs.app_url }}
+          CI: true
+        run: |
+          npx playwright test --project=${{ matrix.project }} \
+            --reporter=html,json,github \
+            --output=test-results/${{ matrix.project }}
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-results-${{ matrix.project }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  # ===========================================================================
+  # LOAD TESTS - Performance testing with k6
+  # ===========================================================================
+  load-tests:
+    name: Load Tests
+    runs-on: ubuntu-latest
+    needs: [setup, deploy-staging]
+    if: |
+      needs.setup.outputs.run_load_test == 'true' &&
+      needs.deploy-staging.result == 'success'
+    timeout-minutes: 60
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: ${{ env.K6_VERSION }}
+
+      - name: Create results directory
+        run: mkdir -p tests/load/results
+
+      # Determine test type from inputs or schedule
+      - name: Set test type
+        id: test-type
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "type=${{ inputs.load_test_type }}" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.event.schedule }}" == "0 2 * * 0" ]]; then
+            echo "type=load" >> $GITHUB_OUTPUT
+          else
+            echo "type=smoke" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run load test
+        run: |
+          k6 run \
+            --out json=tests/load/results/${{ steps.test-type.outputs.type }}-results.json \
+            --summary-export=tests/load/results/${{ steps.test-type.outputs.type }}-summary.json \
+            -e TEST_ENV=staging \
+            -e BASE_URL=https://api.staging.rideflow.io \
+            -e TEST_RIDER_EMAIL=${{ secrets.LOAD_TEST_RIDER_EMAIL }} \
+            -e TEST_RIDER_PASSWORD=${{ secrets.LOAD_TEST_RIDER_PASSWORD }} \
+            -e TEST_DRIVER_EMAIL=${{ secrets.LOAD_TEST_DRIVER_EMAIL }} \
+            -e TEST_DRIVER_PASSWORD=${{ secrets.LOAD_TEST_DRIVER_PASSWORD }} \
+            tests/load/scripts/${{ steps.test-type.outputs.type }}.js
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-results-${{ steps.test-type.outputs.type }}-${{ github.run_id }}
+          path: tests/load/results/
+          retention-days: 30
+
+  # ===========================================================================
+  # MOBILE BUILDS - Android and iOS app builds
+  # ===========================================================================
+  mobile-analyze:
+    name: Mobile Code Analysis
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_mobile == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Analyze code
+        working-directory: apps/mobile-app/flutter
+        run: flutter analyze --fatal-infos
+
+      - name: Check formatting
+        working-directory: apps/mobile-app/flutter
+        run: dart format --set-exit-if-changed .
+
+  mobile-test:
+    name: Mobile Tests
+    runs-on: ubuntu-latest
+    needs: [setup, mobile-analyze]
+    if: needs.setup.outputs.run_mobile == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Run unit tests
+        working-directory: apps/mobile-app/flutter
+        run: flutter test --coverage --reporter github
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: apps/mobile-app/flutter/coverage/lcov.info
+          flags: mobile
+
+  build-android:
+    name: Build Android
+    runs-on: ubuntu-latest
+    needs: [setup, mobile-test]
+    if: |
+      needs.setup.outputs.run_mobile == 'true' &&
+      (github.event_name != 'workflow_dispatch' || inputs.mobile_platform == 'android' || inputs.mobile_platform == 'both')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      # Decode signing credentials for release builds
+      - name: Decode keystore
+        if: needs.setup.outputs.environment != 'dev'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > apps/mobile-app/flutter/android/app/upload-keystore.jks
+          cat << EOF > apps/mobile-app/flutter/android/key.properties
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Build APK
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build apk --release \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ github.run_number }} \
+            --dart-define=ENV=${{ needs.setup.outputs.environment }} \
+            --obfuscate \
+            --split-debug-info=build/debug-info
+
+      - name: Build App Bundle
+        if: needs.setup.outputs.environment != 'dev'
+        working-directory: apps/mobile-app/flutter
+        run: |
+          flutter build appbundle --release \
+            --build-name=${{ needs.setup.outputs.version }} \
+            --build-number=${{ github.run_number }} \
+            --dart-define=ENV=${{ needs.setup.outputs.environment }} \
+            --obfuscate \
+            --split-debug-info=build/debug-info
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ needs.setup.outputs.environment }}-${{ needs.setup.outputs.version }}
+          path: apps/mobile-app/flutter/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14
+
+      - name: Upload AAB artifact
+        if: needs.setup.outputs.environment != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-aab-${{ needs.setup.outputs.environment }}-${{ needs.setup.outputs.version }}
+          path: apps/mobile-app/flutter/build/app/outputs/bundle/release/*.aab
+          retention-days: 14
+
+  build-ios:
+    name: Build iOS
+    runs-on: macos-latest
+    needs: [setup, mobile-test]
+    if: |
+      needs.setup.outputs.run_mobile == 'true' &&
+      (github.event_name != 'workflow_dispatch' || inputs.mobile_platform == 'ios' || inputs.mobile_platform == 'both')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+          working-directory: apps/mobile-app/flutter/ios
+
+      - name: Install CocoaPods
+        run: |
+          cd apps/mobile-app/flutter/ios
+          pod install --repo-update
+
+      - name: Get dependencies
+        working-directory: apps/mobile-app/flutter
+        run: flutter pub get
+
+      - name: Run code generation
+        working-directory: apps/mobile-app/flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      # Install signing certificates for release builds
+      - name: Install Apple Certificate
+        if: needs.setup.outputs.environment != 'dev'
+        env:
+          P12_CERTIFICATE_BASE64: ${{ secrets.IOS_P12_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/certificate.p12
+          PP_PATH=$RUNNER_TEMP/profile.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+
+          echo -n "$P12_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+          echo -n "$PROVISIONING_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security list-keychain -d user -s $KEYCHAIN_PATH
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
+
+      - name: Build iOS
+        working-directory: apps/mobile-app/flutter
+        run: |
+          if [[ "${{ needs.setup.outputs.environment }}" == "dev" ]]; then
+            flutter build ios --debug --no-codesign \
+              --build-name=${{ needs.setup.outputs.version }} \
+              --build-number=${{ github.run_number }} \
+              --dart-define=ENV=${{ needs.setup.outputs.environment }}
+          else
+            flutter build ipa --release \
+              --build-name=${{ needs.setup.outputs.version }} \
+              --build-number=${{ github.run_number }} \
+              --dart-define=ENV=${{ needs.setup.outputs.environment }} \
+              --obfuscate \
+              --split-debug-info=build/debug-info \
+              --export-options-plist=ios/ExportOptions.plist
+          fi
+
+      - name: Upload IPA artifact
+        if: needs.setup.outputs.environment != 'dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-${{ needs.setup.outputs.environment }}-${{ needs.setup.outputs.version }}
+          path: apps/mobile-app/flutter/build/ios/ipa/*.ipa
+          retention-days: 14
+
+      - name: Clean up keychain
+        if: always() && needs.setup.outputs.environment != 'dev'
+        run: security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+
+  # ===========================================================================
+  # INFRASTRUCTURE - Terraform validation and deployment
+  # ===========================================================================
+  terraform-validate:
+    name: Terraform Validate
+    runs-on: ubuntu-latest
+    needs: setup
+    if: needs.setup.outputs.run_terraform == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      # Format check ensures consistent Terraform style
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive -diff
+        working-directory: infrastructure/terraform
+
+      - name: Terraform Init (validation only)
+        run: terraform init -backend=false
+        working-directory: infrastructure/terraform
+
+      - name: Terraform Validate
+        run: terraform validate -no-color
+        working-directory: infrastructure/terraform
+
+      # tflint catches common Terraform issues
+      - name: Setup tflint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: latest
+
+      - name: Run tflint
+        run: |
+          tflint --init
+          tflint -f compact --recursive
+        working-directory: infrastructure/terraform
+
+  terraform-plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    needs: [setup, terraform-validate]
+    if: needs.terraform-validate.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging, prod]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="bucket=rideflow-terraform-state-${{ secrets.AWS_ACCOUNT_ID }}" \
+            -backend-config="key=${{ matrix.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'us-east-1' }}" \
+            -backend-config="dynamodb_table=rideflow-terraform-locks" \
+            -backend-config="encrypt=true"
+        working-directory: infrastructure/terraform
+
+      - name: Terraform Plan
+        id: plan
+        run: |
+          terraform plan \
+            -var-file="environments/${{ matrix.environment }}.tfvars" \
+            -out=tfplan-${{ matrix.environment }} \
+            -detailed-exitcode \
+            -no-color \
+            2>&1 | tee plan-output.txt
+
+          EXITCODE=${PIPESTATUS[0]}
+          if [ $EXITCODE -eq 1 ]; then
+            echo "::error::Terraform plan failed for ${{ matrix.environment }}"
+            exit 1
+          fi
+        working-directory: infrastructure/terraform
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: |
+            infrastructure/terraform/tfplan-${{ matrix.environment }}
+            infrastructure/terraform/plan-output.txt
+          retention-days: 5
+
+      # Comment plan output on PRs for review
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const planOutput = fs.readFileSync('infrastructure/terraform/plan-output.txt', 'utf8');
+            const maxLength = 60000;
+            const truncatedPlan = planOutput.length > maxLength
+              ? planOutput.substring(0, maxLength) + '\n\n... (truncated)'
+              : planOutput;
+
+            const body = `## Terraform Plan - ${{ matrix.environment }}
+
+            <details>
+            <summary>Click to expand plan output</summary>
+
+            \`\`\`hcl
+            ${truncatedPlan}
+            \`\`\`
+
+            </details>
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+  terraform-apply:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+    needs: [setup, terraform-plan]
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.terraform_action == 'apply')
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        environment: ${{ github.event_name == 'workflow_dispatch' && fromJson(format('["{0}"]', inputs.environment)) || fromJson('["dev","staging"]') }}
+    environment:
+      name: ${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Download plan artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: infrastructure/terraform
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="bucket=rideflow-terraform-state-${{ secrets.AWS_ACCOUNT_ID }}" \
+            -backend-config="key=${{ matrix.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'us-east-1' }}" \
+            -backend-config="dynamodb_table=rideflow-terraform-locks" \
+            -backend-config="encrypt=true"
+        working-directory: infrastructure/terraform
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve tfplan-${{ matrix.environment }}
+        working-directory: infrastructure/terraform
+
+  # ===========================================================================
+  # RELEASE - Create GitHub release for tagged versions
+  # ===========================================================================
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [setup, deploy-production]
+    if: |
+      needs.setup.outputs.is_release == 'true' &&
+      needs.deploy-production.result == 'success'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Generate changelog from commits since last release
+      - name: Generate changelog
+        id: changelog
+        uses: mikepenz/release-changelog-builder-action@v4
+        with:
+          configuration: ".github/changelog-config.json"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          body: ${{ steps.changelog.outputs.changelog }}
+          draft: false
+          prerelease: ${{ contains(github.ref, 'rc') || contains(github.ref, 'beta') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Notify release
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "New RideFlow Release: v${{ needs.setup.outputs.version }}",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "New RideFlow Release"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Version:*\nv${{ needs.setup.outputs.version }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "<${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.setup.outputs.version }}|View Release Notes>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+        continue-on-error: true
+
+  # ===========================================================================
+  # PIPELINE GATE - Final status check for branch protection
+  # ===========================================================================
+  pipeline-gate:
+    name: Pipeline Gate
+    runs-on: ubuntu-latest
+    needs:
+      - setup
+      - code-quality
+      - test-backend
+      - test-frontend
+      - security-sast
+      - security-dependencies
+      - security-secrets
+      - build-services
+    if: always()
+    steps:
+      - name: Check all required jobs
+        run: |
+          echo "Checking pipeline status..."
+
+          # Code quality must pass
+          if [[ "${{ needs.code-quality.result }}" == "failure" ]]; then
+            echo "::error::Code quality job failed"
+            exit 1
+          fi
+
+          # Security scans must pass
+          if [[ "${{ needs.security-sast.result }}" == "failure" ]]; then
+            echo "::error::SAST security scan failed"
+            exit 1
+          fi
+
+          if [[ "${{ needs.security-dependencies.result }}" == "failure" ]]; then
+            echo "::error::Dependency security scan failed"
+            exit 1
+          fi
+
+          if [[ "${{ needs.security-secrets.result }}" == "failure" ]]; then
+            echo "::error::Secret detection failed"
+            exit 1
+          fi
+
+          # Build must pass if it ran
+          if [[ "${{ needs.build-services.result }}" == "failure" ]]; then
+            echo "::error::Build job failed"
+            exit 1
+          fi
+
+          # Tests are allowed to be skipped but not fail
+          if [[ "${{ needs.test-backend.result }}" == "failure" ]]; then
+            echo "::error::Backend tests failed"
+            exit 1
+          fi
+
+          if [[ "${{ needs.test-frontend.result }}" == "failure" ]]; then
+            echo "::error::Frontend tests failed"
+            exit 1
+          fi
+
+          echo "All required pipeline checks passed!"
+
+  # ===========================================================================
+  # SECURITY REPORT - Generate consolidated security report
+  # ===========================================================================
+  security-report:
+    name: Security Report
+    runs-on: ubuntu-latest
+    needs:
+      - security-sast
+      - security-dependencies
+      - security-secrets
+      - security-iac
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate consolidated report
+        run: |
+          echo "# RideFlow Security Scan Report" > security-report.md
+          echo "" >> security-report.md
+          echo "**Generated:** $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> security-report.md
+          echo "**Commit:** ${{ github.sha }}" >> security-report.md
+          echo "**Branch:** ${{ github.ref_name }}" >> security-report.md
+          echo "" >> security-report.md
+
+          echo "## Scan Results Summary" >> security-report.md
+          echo "" >> security-report.md
+          echo "| Scan Type | Status |" >> security-report.md
+          echo "|-----------|--------|" >> security-report.md
+          echo "| CodeQL SAST | ${{ needs.security-sast.result }} |" >> security-report.md
+          echo "| Dependency Scan | ${{ needs.security-dependencies.result }} |" >> security-report.md
+          echo "| Secret Detection | ${{ needs.security-secrets.result }} |" >> security-report.md
+          echo "| IaC Scan | ${{ needs.security-iac.result }} |" >> security-report.md
+
+      - name: Upload security report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: security-report.md
+          retention-days: 90
+
+      # Comment on PR with security summary
+      - name: Comment on PR with summary
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const results = {
+              sast: '${{ needs.security-sast.result }}',
+              dependency: '${{ needs.security-dependencies.result }}',
+              secrets: '${{ needs.security-secrets.result }}',
+              iac: '${{ needs.security-iac.result }}'
+            };
+
+            const getEmoji = (status) => {
+              switch(status) {
+                case 'success': return ':white_check_mark:';
+                case 'failure': return ':x:';
+                case 'skipped': return ':fast_forward:';
+                default: return ':warning:';
+              }
+            };
+
+            const body = `## Security Scan Results
+
+            | Scan | Status |
+            |------|--------|
+            | CodeQL SAST | ${getEmoji(results.sast)} ${results.sast} |
+            | Dependency Scan | ${getEmoji(results.dependency)} ${results.dependency} |
+            | Secret Detection | ${getEmoji(results.secrets)} ${results.secrets} |
+            | IaC Scan | ${getEmoji(results.iac)} ${results.iac} |
+
+            View detailed findings in the [Security tab](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/security/code-scanning).
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+      # Notify on critical security findings
+      - name: Notify on critical findings
+        if: |
+          needs.security-dependencies.result == 'failure' ||
+          needs.security-secrets.result == 'failure'
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "Critical security issues detected!",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*RideFlow Security Alert*\n\nCritical security findings detected.\n\n<${{ github.server_url }}/${{ github.repository }}/security/code-scanning|View Findings>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
+        continue-on-error: true

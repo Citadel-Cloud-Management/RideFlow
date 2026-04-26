@@ -1,0 +1,186 @@
+# AWS CodeBuild Buildspec - Deploy to Production
+# This buildspec is used for deploying to the Production environment
+# Note: Production deployment requires manual approval in CodePipeline
+
+version: 0.2
+
+env:
+  variables:
+    ENVIRONMENT: "production"
+    KUBECTL_VERSION: "1.28.0"
+    NAMESPACE: "rideflow-prod"
+    REPLICA_COUNT: "3"
+  parameter-store:
+    SLACK_WEBHOOK_URL: "/rideflow/slack/webhook-url"
+    PAGERDUTY_KEY: "/rideflow/pagerduty/integration-key"
+  exported-variables:
+    - DEPLOYMENT_STATUS
+    - PRODUCTION_URL
+    - ROLLBACK_REVISION
+
+phases:
+  install:
+    commands:
+      - echo "Installing kubectl..."
+      - curl -LO "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      - chmod +x kubectl && mv kubectl /usr/local/bin/
+      - echo "Installing Helm..."
+      - curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      - echo "Installing envsubst and jq..."
+      - apt-get update && apt-get install -y gettext-base jq
+
+  pre_build:
+    commands:
+      - echo "=== Pre-Deploy Phase (Production) ==="
+      - echo "Configuring kubectl for EKS production cluster..."
+      - aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION}
+      - kubectl cluster-info
+      - echo "Reading image details..."
+      - |
+        if [ -f "imageDetail.json" ]; then
+          IMAGE_TAG=$(cat imageDetail.json | jq -r '.ImageTag')
+          REPOSITORY_URI=$(cat imageDetail.json | jq -r '.ImageURI' | sed 's/:.*$//')
+        else
+          IMAGE_TAG=${IMAGE_TAG:-latest}
+          REPOSITORY_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/rideflow/${SERVICE_NAME}
+        fi
+      - echo "Creating namespace if not exists..."
+      - kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+      - echo "Recording current revision for rollback..."
+      - |
+        ROLLBACK_REVISION=$(kubectl rollout history deployment/${SERVICE_NAME} -n ${NAMESPACE} 2>/dev/null | tail -2 | head -1 | awk '{print $1}') || ROLLBACK_REVISION="0"
+        echo "Current revision: ${ROLLBACK_REVISION}"
+
+  build:
+    commands:
+      - echo "=== Deploy Phase (Production) ==="
+      - echo "Deploying ${SERVICE_NAME} to production..."
+      - |
+        export SERVICE_NAME=${SERVICE_NAME}
+        export IMAGE_TAG=${IMAGE_TAG}
+        export REPOSITORY_URI=${REPOSITORY_URI}
+        export NAMESPACE=${NAMESPACE}
+        export REPLICA_COUNT=${REPLICA_COUNT}
+        export ENVIRONMENT=${ENVIRONMENT}
+      - |
+        if [ -d "services/${SERVICE_NAME}/helm" ]; then
+          echo "Deploying with Helm..."
+          helm upgrade --install ${SERVICE_NAME} \
+            services/${SERVICE_NAME}/helm \
+            --namespace ${NAMESPACE} \
+            --set image.repository=${REPOSITORY_URI} \
+            --set image.tag=${IMAGE_TAG} \
+            --set replicaCount=${REPLICA_COUNT} \
+            --set environment=${ENVIRONMENT} \
+            --set resources.requests.memory=256Mi \
+            --set resources.requests.cpu=250m \
+            --set resources.limits.memory=512Mi \
+            --set resources.limits.cpu=500m \
+            --values services/${SERVICE_NAME}/helm/values-production.yaml \
+            --wait --timeout 15m \
+            --atomic
+        elif [ -d "services/${SERVICE_NAME}/k8s" ]; then
+          echo "Deploying with kubectl..."
+          for manifest in services/${SERVICE_NAME}/k8s/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        elif [ -d "k8s/${SERVICE_NAME}" ]; then
+          echo "Deploying from shared k8s directory..."
+          for manifest in k8s/${SERVICE_NAME}/*.yaml; do
+            if [ -f "$manifest" ]; then
+              envsubst < "$manifest" | kubectl apply -n ${NAMESPACE} -f -
+            fi
+          done
+        fi
+      - echo "Waiting for rollout..."
+      - kubectl rollout status deployment/${SERVICE_NAME} -n ${NAMESPACE} --timeout=600s
+
+  post_build:
+    commands:
+      - echo "=== Post-Deploy Phase (Production) ==="
+      - |
+        # Extended health check for production
+        RETRIES=20
+        INTERVAL=15
+        for i in $(seq 1 $RETRIES); do
+          echo "Health check attempt $i of $RETRIES..."
+          READY=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+          DESIRED=$(kubectl get deployment ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "1")
+
+          if [ "${READY}" = "${DESIRED}" ] && [ "${READY}" != "0" ]; then
+            # Additional endpoint health check
+            POD_NAME=$(kubectl get pods -n ${NAMESPACE} -l app=${SERVICE_NAME} -o jsonpath='{.items[0].metadata.name}')
+            HEALTH_STATUS=$(kubectl exec -n ${NAMESPACE} ${POD_NAME} -- curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/health 2>/dev/null || echo "000")
+
+            if [ "${HEALTH_STATUS}" = "200" ]; then
+              echo "Health check passed! ${READY}/${DESIRED} pods ready, health endpoint responding."
+              DEPLOYMENT_STATUS="SUCCESS"
+              break
+            fi
+          fi
+
+          if [ $i -eq $RETRIES ]; then
+            echo "Health check failed after ${RETRIES} attempts"
+            DEPLOYMENT_STATUS="FAILED"
+
+            # Automatic rollback
+            echo "Initiating automatic rollback..."
+            if [ "${ROLLBACK_REVISION}" != "0" ]; then
+              kubectl rollout undo deployment/${SERVICE_NAME} -n ${NAMESPACE} --to-revision=${ROLLBACK_REVISION}
+              kubectl rollout status deployment/${SERVICE_NAME} -n ${NAMESPACE} --timeout=300s
+            fi
+
+            # Get diagnostic info
+            kubectl logs -l app=${SERVICE_NAME} -n ${NAMESPACE} --tail=100 || true
+            kubectl describe deployment/${SERVICE_NAME} -n ${NAMESPACE} || true
+
+            exit 1
+          fi
+          sleep $INTERVAL
+        done
+      - |
+        # Get production URL
+        PRODUCTION_URL=$(kubectl get ingress -n ${NAMESPACE} -l app=${SERVICE_NAME} -o jsonpath='{.items[0].status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "")
+        if [ -z "${PRODUCTION_URL}" ]; then
+          PRODUCTION_URL=$(kubectl get svc ${SERVICE_NAME} -n ${NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || echo "internal")
+        fi
+      - echo "Production URL: ${PRODUCTION_URL}"
+      - |
+        # Slack notification
+        if [ -n "${SLACK_WEBHOOK_URL}" ]; then
+          curl -X POST -H 'Content-type: application/json' \
+            --data "{
+              \"text\": \"Production Deployment: ${SERVICE_NAME}\",
+              \"attachments\": [{
+                \"color\": \"$([ \"${DEPLOYMENT_STATUS}\" = \"SUCCESS\" ] && echo \"good\" || echo \"danger\")\",
+                \"fields\": [
+                  {\"title\": \"Service\", \"value\": \"${SERVICE_NAME}\", \"short\": true},
+                  {\"title\": \"Environment\", \"value\": \"Production\", \"short\": true},
+                  {\"title\": \"Image\", \"value\": \"${IMAGE_TAG}\", \"short\": true},
+                  {\"title\": \"Status\", \"value\": \"${DEPLOYMENT_STATUS}\", \"short\": true},
+                  {\"title\": \"URL\", \"value\": \"${PRODUCTION_URL}\", \"short\": false}
+                ]
+              }]
+            }" ${SLACK_WEBHOOK_URL} || true
+        fi
+      - |
+        cat > production-deployment-summary.json << EOF
+        {
+          "serviceName": "${SERVICE_NAME}",
+          "environment": "production",
+          "namespace": "${NAMESPACE}",
+          "imageTag": "${IMAGE_TAG}",
+          "status": "${DEPLOYMENT_STATUS}",
+          "url": "${PRODUCTION_URL}",
+          "rollbackRevision": "${ROLLBACK_REVISION}",
+          "replicaCount": ${REPLICA_COUNT},
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+
+artifacts:
+  files:
+    - production-deployment-summary.json
+  discard-paths: yes

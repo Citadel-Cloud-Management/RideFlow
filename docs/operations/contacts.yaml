@@ -1,0 +1,243 @@
+# ===========================================
+# RideFlow Emergency Contacts Configuration
+# ===========================================
+# IMPORTANT: This file must be filled with actual contact information
+# before production deployment. All placeholders must be replaced.
+#
+# After updating, run: scripts/validate-contacts.sh to verify completeness
+# ===========================================
+
+version: "1.0"
+last_updated: "2025-01-04"
+review_cycle: "quarterly"
+
+# ===========================================
+# INCIDENT RESPONSE TEAM
+# ===========================================
+incident_response:
+  # Primary incident commander rotation
+  incident_commanders:
+    - name: "TODO: Fill in name"
+      email: "TODO: @rideflow.io"
+      phone: "TODO: +1-XXX-XXX-XXXX"
+      slack: "@TODO"
+      pagerduty_id: "TODO"
+      timezone: "UTC"
+
+    - name: "TODO: Fill in backup name"
+      email: "TODO: @rideflow.io"
+      phone: "TODO: +1-XXX-XXX-XXXX"
+      slack: "@TODO"
+      pagerduty_id: "TODO"
+      timezone: "UTC"
+
+  # Communications lead for customer-facing incidents
+  communications_lead:
+    name: "TODO: Fill in name"
+    email: "TODO: @rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    slack: "@TODO"
+
+# ===========================================
+# ON-CALL TEAMS
+# ===========================================
+on_call_teams:
+  platform:
+    name: "Platform Engineering"
+    email: "platform@rideflow.io"
+    slack_channel: "#platform-alerts"
+    pagerduty_schedule: "RideFlow Production - Primary"
+    escalation_policy: "RideFlow Production Escalation"
+    members:
+      - name: "TODO: Fill in name"
+        email: "TODO: @rideflow.io"
+        phone: "TODO: +1-XXX-XXX-XXXX"
+        role: "Primary"
+
+      - name: "TODO: Fill in name"
+        email: "TODO: @rideflow.io"
+        phone: "TODO: +1-XXX-XXX-XXXX"
+        role: "Secondary"
+
+  database:
+    name: "Database Team"
+    email: "dba@rideflow.io"
+    slack_channel: "#platform-alerts"
+    pagerduty_schedule: "RideFlow Database On-Call"
+    members:
+      - name: "TODO: Fill in DBA name"
+        email: "TODO: @rideflow.io"
+        phone: "TODO: +1-XXX-XXX-XXXX"
+        role: "Primary"
+
+  security:
+    name: "Security Team"
+    email: "security@rideflow.io"
+    slack_channel: "#security-alerts"
+    pagerduty_schedule: "RideFlow Security On-Call"
+    members:
+      - name: "TODO: Fill in Security Lead name"
+        email: "TODO: @rideflow.io"
+        phone: "TODO: +1-XXX-XXX-XXXX"
+        role: "Security Lead"
+
+# ===========================================
+# EXECUTIVE ESCALATION
+# ===========================================
+executives:
+  engineering_manager:
+    name: "TODO: Fill in name"
+    email: "TODO: @rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    slack: "@TODO"
+    escalation_trigger: "P1/P2 not resolved in 30 minutes"
+
+  vp_engineering:
+    name: "TODO: Fill in name"
+    email: "vp-engineering@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    slack: "@TODO"
+    escalation_trigger: "P1/P2 lasting > 1 hour"
+
+  cto:
+    name: "TODO: Fill in name"
+    email: "cto@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    slack: "@TODO"
+    escalation_trigger: "P1 lasting > 2 hours, security breach, media attention"
+
+  ceo:
+    name: "TODO: Fill in name"
+    email: "ceo@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    slack: "@TODO"
+    escalation_trigger: "Critical business impact, regulatory issues"
+
+# ===========================================
+# LEGAL & COMPLIANCE (Security Incidents)
+# ===========================================
+legal_compliance:
+  legal_counsel:
+    name: "TODO: Fill in name"
+    email: "legal@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    contact_for:
+      - "Data breach notification"
+      - "GDPR compliance issues"
+      - "Regulatory inquiries"
+      - "Legal hold requirements"
+
+  data_protection_officer:
+    name: "TODO: Fill in DPO name"
+    email: "dpo@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    contact_for:
+      - "GDPR data subject requests"
+      - "Privacy impact assessments"
+      - "Data breach assessment"
+
+  compliance_officer:
+    name: "TODO: Fill in name"
+    email: "compliance@rideflow.io"
+    phone: "TODO: +1-XXX-XXX-XXXX"
+    contact_for:
+      - "PCI-DSS incidents"
+      - "Regulatory reporting"
+      - "Audit inquiries"
+
+# ===========================================
+# EXTERNAL CONTACTS
+# ===========================================
+external:
+  aws_support:
+    type: "AWS Enterprise Support"
+    account_id: "992382449461"
+    support_url: "https://console.aws.amazon.com/support/home"
+    phone: "+1-800-335-2987"
+    note: "Enterprise support for P1 infrastructure issues"
+
+  payment_processors:
+    stripe:
+      support_email: "support@stripe.com"
+      dashboard: "https://dashboard.stripe.com"
+      status_page: "https://status.stripe.com"
+
+    paypal:
+      support_email: "merchantsupport@paypal.com"
+      dashboard: "https://www.paypal.com/merchantapps/home"
+
+    flutterwave:
+      support_email: "hi@flutterwavego.com"
+      dashboard: "https://dashboard.flutterwave.com"
+
+  maps_provider:
+    google_maps:
+      support: "https://cloud.google.com/support"
+      status_page: "https://status.cloud.google.com"
+
+# ===========================================
+# PAGERDUTY CONFIGURATION
+# ===========================================
+pagerduty:
+  subdomain: "rideflow"
+  api_url: "https://api.pagerduty.com"
+
+  service_keys:
+    production: "TODO: Fill in PagerDuty service key"
+    staging: "TODO: Fill in PagerDuty service key"
+    security: "TODO: Fill in PagerDuty service key"
+    database: "TODO: Fill in PagerDuty service key"
+
+  schedules:
+    primary: "P_XXXXXXX"  # TODO: Fill in schedule ID
+    secondary: "P_XXXXXXX"  # TODO: Fill in schedule ID
+    database: "P_XXXXXXX"  # TODO: Fill in schedule ID
+    security: "P_XXXXXXX"  # TODO: Fill in schedule ID
+
+  escalation_policies:
+    production: "P_XXXXXXX"  # TODO: Fill in policy ID
+    security: "P_XXXXXXX"  # TODO: Fill in policy ID
+
+# ===========================================
+# NOTIFICATION CHANNELS
+# ===========================================
+notifications:
+  slack:
+    workspace: "rideflow"
+    channels:
+      incidents: "#incident-response"
+      platform_alerts: "#platform-alerts"
+      security_alerts: "#security-alerts"
+      oncall: "#oncall"
+      status_updates: "#status-updates"
+
+  status_page:
+    provider: "Statuspage.io"
+    url: "https://status.rideflow.io"
+    admin_url: "https://manage.statuspage.io"
+    api_key: "TODO: Store in AWS Secrets Manager"
+
+  email_lists:
+    incidents: "incidents@rideflow.io"
+    security: "security@rideflow.io"
+    executives: "exec-alerts@rideflow.io"
+
+# ===========================================
+# REGULATORY CONTACTS
+# ===========================================
+regulatory:
+  gdpr:
+    supervisory_authority: "TODO: Fill in relevant DPA"
+    contact_email: "TODO: Fill in"
+    notification_deadline_hours: 72
+
+  pci_dss:
+    acquiring_bank: "TODO: Fill in bank name"
+    contact_email: "TODO: Fill in"
+    notification_deadline_hours: 24
+
+# ===========================================
+# VALIDATION
+# ===========================================
+# Run this command to validate all contacts are filled:
+# grep -r "TODO" docs/operations/contacts.yaml && echo "FAIL: Unfilled contacts" || echo "PASS"
