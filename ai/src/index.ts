@@ -77,6 +77,19 @@ export { aiGatewayRouter } from '../api/ai-gateway.js';
 export { adminAIRouter } from '../api/admin-ai.js';
 
 // ---------------------------------------------------------------------------
+// Model Catalog, Router & Engine Management
+// ---------------------------------------------------------------------------
+
+export { ModelRegistry } from '../models/model-registry.js';
+export type { ModelEntry, ModelFilter, ModelTier, ModelCapability, ModelPricing, LatencyClass, CostEstimate } from '../models/model-registry.js';
+
+export { EnhancedModelRouter } from '../models/router.js';
+export type { TierConfig, TaskRoute, TenantPlan, TenantPlanTier, RoutingRequest, RoutingDecision, CircuitBreakerState, UsageRecord } from '../models/router.js';
+
+export { EngineManager } from '../engines/engine-manager.js';
+export type { EngineType, EngineConfig, ProviderCredential, EngineHealthStatus } from '../engines/engine-manager.js';
+
+// ---------------------------------------------------------------------------
 // Infrastructure (re-export key singletons)
 // ---------------------------------------------------------------------------
 

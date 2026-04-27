@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint 'src/**/*.ts' 'core/**/*.ts' 'agents/**/*.ts' 'coordination/**/*.ts' 'infrastructure/**/*.ts' 'api/**/*.ts'",
+    "lint": "eslint 'src/**/*.ts' 'core/**/*.ts' 'agents/**/*.ts' 'coordination/**/*.ts' 'infrastructure/**/*.ts' 'api/**/*.ts' 'models/**/*.ts' 'engines/**/*.ts'",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
@@ -36,6 +36,7 @@
     "prom-client": "^15.1.0",
     "redis": "^4.7.0",
     "uuid": "^11.0.0",
+    "yaml": "^2.6.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {

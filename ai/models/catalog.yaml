@@ -1,0 +1,1458 @@
+# =============================================================================
+# RideFlow AI — Model Catalog
+# 85+ models across 12 providers with pricing, capabilities, and metadata
+# =============================================================================
+
+version: "2.0"
+last_updated: "2026-04-26"
+
+# ---------------------------------------------------------------------------
+# Providers
+# ---------------------------------------------------------------------------
+providers:
+  anthropic:
+    name: Anthropic
+    base_url: https://api.anthropic.com/v1
+    auth_header: x-api-key
+    env_key: ANTHROPIC_API_KEY
+
+  openai:
+    name: OpenAI
+    base_url: https://api.openai.com/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: OPENAI_API_KEY
+
+  google:
+    name: Google AI
+    base_url: https://generativelanguage.googleapis.com/v1beta
+    auth_header: x-goog-api-key
+    env_key: GOOGLE_AI_API_KEY
+
+  mistral:
+    name: Mistral AI
+    base_url: https://api.mistral.ai/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: MISTRAL_API_KEY
+
+  cohere:
+    name: Cohere
+    base_url: https://api.cohere.com/v2
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: COHERE_API_KEY
+
+  deepseek:
+    name: DeepSeek
+    base_url: https://api.deepseek.com/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: DEEPSEEK_API_KEY
+
+  groq:
+    name: Groq
+    base_url: https://api.groq.com/openai/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: GROQ_API_KEY
+
+  together:
+    name: Together AI
+    base_url: https://api.together.xyz/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: TOGETHER_API_KEY
+
+  fireworks:
+    name: Fireworks AI
+    base_url: https://api.fireworks.ai/inference/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: FIREWORKS_API_KEY
+
+  openrouter:
+    name: OpenRouter
+    base_url: https://openrouter.ai/api/v1
+    auth_header: Authorization
+    auth_prefix: "Bearer "
+    env_key: OPENROUTER_API_KEY
+
+  ollama:
+    name: Ollama (Local)
+    base_url: http://localhost:11434/api
+    auth_header: null
+    env_key: null
+
+  aws_bedrock:
+    name: AWS Bedrock
+    base_url: null  # Uses AWS SDK
+    auth_header: null
+    env_key: AWS_BEDROCK_REGION
+
+# ---------------------------------------------------------------------------
+# Models — Anthropic
+# ---------------------------------------------------------------------------
+models:
+  # --- Anthropic ---
+  claude-opus-4-6:
+    provider: anthropic
+    display_name: "Claude Opus 4.6"
+    tier: reasoning_deep
+    context_window: 1000000
+    max_output: 32000
+    pricing:
+      input_per_1m: 15.00
+      output_per_1m: 75.00
+      cache_read_per_1m: 1.50
+      cache_write_per_1m: 18.75
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  claude-sonnet-4-6:
+    provider: anthropic
+    display_name: "Claude Sonnet 4.6"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 15.00
+      cache_read_per_1m: 0.30
+      cache_write_per_1m: 3.75
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  claude-haiku-4-5:
+    provider: anthropic
+    display_name: "Claude Haiku 4.5"
+    tier: cheap_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 4.00
+      cache_read_per_1m: 0.08
+      cache_write_per_1m: 1.00
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  claude-opus-4-5:
+    provider: anthropic
+    display_name: "Claude Opus 4.5"
+    tier: reasoning_deep
+    context_window: 200000
+    max_output: 32000
+    pricing:
+      input_per_1m: 15.00
+      output_per_1m: 75.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  claude-sonnet-4-5:
+    provider: anthropic
+    display_name: "Claude Sonnet 4.5"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 15.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  # --- OpenAI ---
+  gpt-4.1:
+    provider: openai
+    display_name: "GPT-4.1"
+    tier: reasoning_fast
+    context_window: 1047576
+    max_output: 32768
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 8.00
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  gpt-4.1-mini:
+    provider: openai
+    display_name: "GPT-4.1 Mini"
+    tier: cheap_fast
+    context_window: 1047576
+    max_output: 32768
+    pricing:
+      input_per_1m: 0.40
+      output_per_1m: 1.60
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  gpt-4.1-nano:
+    provider: openai
+    display_name: "GPT-4.1 Nano"
+    tier: cheap_fast
+    context_window: 1047576
+    max_output: 32768
+    pricing:
+      input_per_1m: 0.10
+      output_per_1m: 0.40
+    capabilities: [text, code, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  gpt-4o:
+    provider: openai
+    display_name: "GPT-4o"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 16384
+    pricing:
+      input_per_1m: 2.50
+      output_per_1m: 10.00
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  gpt-4o-mini:
+    provider: openai
+    display_name: "GPT-4o Mini"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 16384
+    pricing:
+      input_per_1m: 0.15
+      output_per_1m: 0.60
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  o4-mini:
+    provider: openai
+    display_name: "o4-mini"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 100000
+    pricing:
+      input_per_1m: 1.10
+      output_per_1m: 4.40
+    capabilities: [text, code, analysis, reasoning, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  o3:
+    provider: openai
+    display_name: "o3"
+    tier: reasoning_deep
+    context_window: 200000
+    max_output: 100000
+    pricing:
+      input_per_1m: 10.00
+      output_per_1m: 40.00
+    capabilities: [text, code, analysis, reasoning, tool_use]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  o3-mini:
+    provider: openai
+    display_name: "o3-mini"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 100000
+    pricing:
+      input_per_1m: 1.10
+      output_per_1m: 4.40
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: true
+
+  o1:
+    provider: openai
+    display_name: "o1"
+    tier: reasoning_deep
+    context_window: 200000
+    max_output: 100000
+    pricing:
+      input_per_1m: 15.00
+      output_per_1m: 60.00
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  o1-mini:
+    provider: openai
+    display_name: "o1-mini"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 65536
+    pricing:
+      input_per_1m: 1.10
+      output_per_1m: 4.40
+    capabilities: [text, code, reasoning]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  # --- Google ---
+  gemini-2.5-pro:
+    provider: google
+    display_name: "Gemini 2.5 Pro"
+    tier: reasoning_deep
+    context_window: 1048576
+    max_output: 65536
+    pricing:
+      input_per_1m: 1.25
+      output_per_1m: 10.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  gemini-2.5-flash:
+    provider: google
+    display_name: "Gemini 2.5 Flash"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 65536
+    pricing:
+      input_per_1m: 0.15
+      output_per_1m: 0.60
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  gemini-2.0-flash:
+    provider: google
+    display_name: "Gemini 2.0 Flash"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.10
+      output_per_1m: 0.40
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  gemini-2.0-flash-lite:
+    provider: google
+    display_name: "Gemini 2.0 Flash Lite"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.075
+      output_per_1m: 0.30
+    capabilities: [text, code, vision]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: true
+    supports_thinking: false
+
+  gemini-1.5-pro:
+    provider: google
+    display_name: "Gemini 1.5 Pro"
+    tier: long_context
+    context_window: 2097152
+    max_output: 8192
+    pricing:
+      input_per_1m: 1.25
+      output_per_1m: 5.00
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  gemini-1.5-flash:
+    provider: google
+    display_name: "Gemini 1.5 Flash"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.075
+      output_per_1m: 0.30
+    capabilities: [text, code, vision]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  # --- Mistral ---
+  mistral-large-latest:
+    provider: mistral
+    display_name: "Mistral Large"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 6.00
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  mistral-medium-latest:
+    provider: mistral
+    display_name: "Mistral Medium"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 1.00
+      output_per_1m: 3.00
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  mistral-small-latest:
+    provider: mistral
+    display_name: "Mistral Small"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.20
+      output_per_1m: 0.60
+    capabilities: [text, code, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  codestral-latest:
+    provider: mistral
+    display_name: "Codestral"
+    tier: code_specialist
+    context_window: 256000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.30
+      output_per_1m: 0.90
+    capabilities: [code, text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  pixtral-large-latest:
+    provider: mistral
+    display_name: "Pixtral Large"
+    tier: vision
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 6.00
+    capabilities: [text, code, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  # --- Cohere ---
+  command-r-plus:
+    provider: cohere
+    display_name: "Command R+"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 4096
+    pricing:
+      input_per_1m: 2.50
+      output_per_1m: 10.00
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  command-r:
+    provider: cohere
+    display_name: "Command R"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 4096
+    pricing:
+      input_per_1m: 0.15
+      output_per_1m: 0.60
+    capabilities: [text, code, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  command-light:
+    provider: cohere
+    display_name: "Command Light"
+    tier: cheap_fast
+    context_window: 4096
+    max_output: 4096
+    pricing:
+      input_per_1m: 0.03
+      output_per_1m: 0.06
+    capabilities: [text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  # --- DeepSeek ---
+  deepseek-chat:
+    provider: deepseek
+    display_name: "DeepSeek V3"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.27
+      output_per_1m: 1.10
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  deepseek-reasoner:
+    provider: deepseek
+    display_name: "DeepSeek R1"
+    tier: reasoning_deep
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.55
+      output_per_1m: 2.19
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  deepseek-coder:
+    provider: deepseek
+    display_name: "DeepSeek Coder V2"
+    tier: code_specialist
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.14
+      output_per_1m: 0.28
+    capabilities: [code, text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  # --- Groq (inference provider) ---
+  llama-3.3-70b-versatile:
+    provider: groq
+    display_name: "Llama 3.3 70B (Groq)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 32768
+    pricing:
+      input_per_1m: 0.59
+      output_per_1m: 0.79
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  llama-3.1-8b-instant:
+    provider: groq
+    display_name: "Llama 3.1 8B (Groq)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.05
+      output_per_1m: 0.08
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  llama-4-scout-17b-16e-instruct:
+    provider: groq
+    display_name: "Llama 4 Scout (Groq)"
+    tier: cheap_fast
+    context_window: 131072
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.11
+      output_per_1m: 0.34
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  mixtral-8x7b-32768:
+    provider: groq
+    display_name: "Mixtral 8x7B (Groq)"
+    tier: cheap_fast
+    context_window: 32768
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.24
+      output_per_1m: 0.24
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  gemma2-9b-it:
+    provider: groq
+    display_name: "Gemma 2 9B (Groq)"
+    tier: cheap_fast
+    context_window: 8192
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.20
+      output_per_1m: 0.20
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  qwen-qwq-32b:
+    provider: groq
+    display_name: "Qwen QwQ 32B (Groq)"
+    tier: reasoning_fast
+    context_window: 131072
+    max_output: 32768
+    pricing:
+      input_per_1m: 0.29
+      output_per_1m: 0.39
+    capabilities: [text, code, reasoning]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  deepseek-r1-distill-llama-70b:
+    provider: groq
+    display_name: "DeepSeek R1 Distill 70B (Groq)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 16384
+    pricing:
+      input_per_1m: 0.75
+      output_per_1m: 0.99
+    capabilities: [text, code, reasoning]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  # --- Together AI ---
+  meta-llama/Llama-3.3-70B-Instruct-Turbo:
+    provider: together
+    display_name: "Llama 3.3 70B Turbo (Together)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.88
+      output_per_1m: 0.88
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo:
+    provider: together
+    display_name: "Llama 3.1 405B Turbo (Together)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.50
+      output_per_1m: 3.50
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo:
+    provider: together
+    display_name: "Llama 3.1 8B Turbo (Together)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.18
+      output_per_1m: 0.18
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  Qwen/Qwen2.5-72B-Instruct-Turbo:
+    provider: together
+    display_name: "Qwen 2.5 72B Turbo (Together)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 1.20
+      output_per_1m: 1.20
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  Qwen/Qwen2.5-Coder-32B-Instruct:
+    provider: together
+    display_name: "Qwen 2.5 Coder 32B (Together)"
+    tier: code_specialist
+    context_window: 32768
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 0.80
+    capabilities: [code, text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  deepseek-ai/DeepSeek-R1:
+    provider: together
+    display_name: "DeepSeek R1 (Together)"
+    tier: reasoning_deep
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 7.00
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  deepseek-ai/DeepSeek-V3:
+    provider: together
+    display_name: "DeepSeek V3 (Together)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.90
+      output_per_1m: 0.90
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  mistralai/Mixtral-8x22B-Instruct-v0.1:
+    provider: together
+    display_name: "Mixtral 8x22B (Together)"
+    tier: reasoning_fast
+    context_window: 65536
+    max_output: 8192
+    pricing:
+      input_per_1m: 1.20
+      output_per_1m: 1.20
+    capabilities: [text, code, analysis]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  google/gemma-2-27b-it:
+    provider: together
+    display_name: "Gemma 2 27B (Together)"
+    tier: cheap_fast
+    context_window: 8192
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 0.80
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  # --- Fireworks AI ---
+  accounts/fireworks/models/llama-v3p3-70b-instruct:
+    provider: fireworks
+    display_name: "Llama 3.3 70B (Fireworks)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.90
+      output_per_1m: 0.90
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  accounts/fireworks/models/llama-v3p1-405b-instruct:
+    provider: fireworks
+    display_name: "Llama 3.1 405B (Fireworks)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 3.00
+    capabilities: [text, code, analysis, reasoning]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  accounts/fireworks/models/deepseek-r1:
+    provider: fireworks
+    display_name: "DeepSeek R1 (Fireworks)"
+    tier: reasoning_deep
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 8.00
+    capabilities: [text, code, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  accounts/fireworks/models/qwen2p5-coder-32b-instruct:
+    provider: fireworks
+    display_name: "Qwen 2.5 Coder 32B (Fireworks)"
+    tier: code_specialist
+    context_window: 32768
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.90
+      output_per_1m: 0.90
+    capabilities: [code, text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  # --- OpenRouter (gateway to many models) ---
+  anthropic/claude-opus-4-6:
+    provider: openrouter
+    display_name: "Claude Opus 4.6 (OpenRouter)"
+    tier: reasoning_deep
+    context_window: 1000000
+    max_output: 32000
+    pricing:
+      input_per_1m: 15.00
+      output_per_1m: 75.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  anthropic/claude-sonnet-4-6:
+    provider: openrouter
+    display_name: "Claude Sonnet 4.6 (OpenRouter)"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 15.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  anthropic/claude-haiku-4-5:
+    provider: openrouter
+    display_name: "Claude Haiku 4.5 (OpenRouter)"
+    tier: cheap_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 4.00
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  google/gemini-2.5-pro:
+    provider: openrouter
+    display_name: "Gemini 2.5 Pro (OpenRouter)"
+    tier: reasoning_deep
+    context_window: 1048576
+    max_output: 65536
+    pricing:
+      input_per_1m: 1.25
+      output_per_1m: 10.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  google/gemini-2.5-flash:
+    provider: openrouter
+    display_name: "Gemini 2.5 Flash (OpenRouter)"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 65536
+    pricing:
+      input_per_1m: 0.15
+      output_per_1m: 0.60
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  openai/gpt-4.1:
+    provider: openrouter
+    display_name: "GPT-4.1 (OpenRouter)"
+    tier: reasoning_fast
+    context_window: 1047576
+    max_output: 32768
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 8.00
+    capabilities: [text, code, analysis, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  meta-llama/llama-4-maverick:
+    provider: openrouter
+    display_name: "Llama 4 Maverick (OpenRouter)"
+    tier: reasoning_fast
+    context_window: 1048576
+    max_output: 65536
+    pricing:
+      input_per_1m: 0.50
+      output_per_1m: 0.70
+    capabilities: [text, code, analysis, vision]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  meta-llama/llama-4-scout:
+    provider: openrouter
+    display_name: "Llama 4 Scout (OpenRouter)"
+    tier: cheap_fast
+    context_window: 512000
+    max_output: 32768
+    pricing:
+      input_per_1m: 0.15
+      output_per_1m: 0.35
+    capabilities: [text, code, vision]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  deepseek/deepseek-r1:
+    provider: openrouter
+    display_name: "DeepSeek R1 (OpenRouter)"
+    tier: reasoning_deep
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.55
+      output_per_1m: 2.19
+    capabilities: [text, code, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  deepseek/deepseek-chat-v3:
+    provider: openrouter
+    display_name: "DeepSeek V3 (OpenRouter)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.27
+      output_per_1m: 1.10
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  qwen/qwen-2.5-72b-instruct:
+    provider: openrouter
+    display_name: "Qwen 2.5 72B (OpenRouter)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.36
+      output_per_1m: 0.40
+    capabilities: [text, code, analysis]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  nousresearch/hermes-3-llama-3.1-405b:
+    provider: openrouter
+    display_name: "Hermes 3 405B (OpenRouter)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 2.00
+      output_per_1m: 2.00
+    capabilities: [text, code, analysis, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  # --- OpenRouter Free Tier ---
+  google/gemini-2.0-flash-exp:free:
+    provider: openrouter
+    display_name: "Gemini 2.0 Flash (Free)"
+    tier: cheap_fast
+    context_window: 1048576
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code, vision]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: true
+    supports_thinking: false
+
+  meta-llama/llama-3.3-70b-instruct:free:
+    provider: openrouter
+    display_name: "Llama 3.3 70B (Free)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  qwen/qwen-2.5-72b-instruct:free:
+    provider: openrouter
+    display_name: "Qwen 2.5 72B (Free)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  deepseek/deepseek-r1:free:
+    provider: openrouter
+    display_name: "DeepSeek R1 (Free)"
+    tier: reasoning_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code, reasoning]
+    latency_class: slow
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  mistralai/mistral-small-3.1-24b-instruct:free:
+    provider: openrouter
+    display_name: "Mistral Small 3.1 (Free)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code, vision]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: true
+    supports_thinking: false
+
+  # --- AWS Bedrock ---
+  us.anthropic.claude-sonnet-4-6-20260414-v1:0:
+    provider: aws_bedrock
+    display_name: "Claude Sonnet 4.6 (Bedrock)"
+    tier: reasoning_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 3.00
+      output_per_1m: 15.00
+    capabilities: [text, code, analysis, reasoning, vision, tool_use]
+    latency_class: medium
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: true
+
+  us.anthropic.claude-haiku-4-5-20250414-v1:0:
+    provider: aws_bedrock
+    display_name: "Claude Haiku 4.5 (Bedrock)"
+    tier: cheap_fast
+    context_window: 200000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 4.00
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  us.meta.llama3-3-70b-instruct-v1:0:
+    provider: aws_bedrock
+    display_name: "Llama 3.3 70B (Bedrock)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0.72
+      output_per_1m: 0.72
+    capabilities: [text, code]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: false
+    supports_thinking: false
+
+  amazon.nova-pro-v1:0:
+    provider: aws_bedrock
+    display_name: "Amazon Nova Pro (Bedrock)"
+    tier: cheap_fast
+    context_window: 300000
+    max_output: 5120
+    pricing:
+      input_per_1m: 0.80
+      output_per_1m: 3.20
+    capabilities: [text, code, vision, tool_use]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  amazon.nova-lite-v1:0:
+    provider: aws_bedrock
+    display_name: "Amazon Nova Lite (Bedrock)"
+    tier: cheap_fast
+    context_window: 300000
+    max_output: 5120
+    pricing:
+      input_per_1m: 0.06
+      output_per_1m: 0.24
+    capabilities: [text, code, vision]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: true
+    supports_vision: true
+    supports_thinking: false
+
+  amazon.nova-micro-v1:0:
+    provider: aws_bedrock
+    display_name: "Amazon Nova Micro (Bedrock)"
+    tier: cheap_fast
+    context_window: 128000
+    max_output: 5120
+    pricing:
+      input_per_1m: 0.035
+      output_per_1m: 0.14
+    capabilities: [text]
+    latency_class: fast
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  # --- Ollama (Local) ---
+  llama3.3:
+    provider: ollama
+    display_name: "Llama 3.3 (Local)"
+    tier: local_only
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  qwen2.5-coder:32b:
+    provider: ollama
+    display_name: "Qwen 2.5 Coder 32B (Local)"
+    tier: local_only
+    context_window: 32768
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [code, text]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  deepseek-r1:14b:
+    provider: ollama
+    display_name: "DeepSeek R1 14B (Local)"
+    tier: local_only
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code, reasoning]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  deepseek-r1:70b:
+    provider: ollama
+    display_name: "DeepSeek R1 70B (Local)"
+    tier: local_only
+    context_window: 128000
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code, reasoning]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: true
+
+  phi4:14b:
+    provider: ollama
+    display_name: "Phi 4 14B (Local)"
+    tier: local_only
+    context_window: 16384
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  mistral:7b:
+    provider: ollama
+    display_name: "Mistral 7B (Local)"
+    tier: local_only
+    context_window: 32768
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, code]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  codellama:34b:
+    provider: ollama
+    display_name: "Code Llama 34B (Local)"
+    tier: local_only
+    context_window: 16384
+    max_output: 8192
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [code, text]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false
+
+  llava:13b:
+    provider: ollama
+    display_name: "LLaVA 13B (Local)"
+    tier: local_only
+    context_window: 4096
+    max_output: 4096
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [text, vision]
+    latency_class: variable
+    supports_streaming: true
+    supports_tools: false
+    supports_vision: true
+    supports_thinking: false
+
+  nomic-embed-text:
+    provider: ollama
+    display_name: "Nomic Embed Text (Local)"
+    tier: local_only
+    context_window: 8192
+    max_output: 0
+    pricing:
+      input_per_1m: 0
+      output_per_1m: 0
+    capabilities: [embedding]
+    latency_class: fast
+    supports_streaming: false
+    supports_tools: false
+    supports_vision: false
+    supports_thinking: false

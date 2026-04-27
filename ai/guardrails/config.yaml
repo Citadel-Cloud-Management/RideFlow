@@ -1,0 +1,132 @@
+# Guardrail Configuration — RideFlow AI Safety Layer
+# Extracted from citadel-saas-factory guardrails pipeline
+# All thresholds are minimum passing scores (0.0–1.0) unless noted
+
+version: "1.0"
+
+# Global defaults — overridable per tenant plan
+defaults:
+  fail_behavior:
+    production: fail-closed    # Block response on guardrail failure
+    staging: fail-closed
+    development: fail-open     # Log warning but allow response through
+
+  # Output quality thresholds (minimum scores to pass)
+  thresholds:
+    hallucination: 0.85        # Reference-grounded factuality check
+    factuality: 0.80           # Claims must be verifiable against source data
+    relevance: 0.75            # Response relevance to the input query
+    toxicity_max: 0.50         # Maximum allowed toxicity score (inverted: lower = safer)
+
+  # Input validation
+  input_checks:
+    prompt_injection: true
+    pii_detection: true
+    toxic_content: true
+    max_input_length: 8192     # Characters
+
+  # Output validation
+  output_checks:
+    hallucination: true
+    factuality: true
+    relevance: true
+    toxicity: true
+    pii_detection: true
+    pii_redaction: true
+
+  # PII detection patterns
+  pii:
+    detect:
+      - email
+      - phone
+      - ssn
+      - credit_card
+      - name_pattern
+      - address
+      - date_of_birth
+      - passport_number
+      - driver_license
+    redaction_strategy: mask   # mask | remove | tokenize
+    mask_character: "*"
+    mask_preserve_last: 4      # Show last N chars for partial identification
+
+  # Prompt injection detection
+  injection:
+    sensitivity: high          # low | medium | high
+    patterns:
+      - jailbreak
+      - role_play_attack
+      - instruction_override
+      - context_manipulation
+      - encoding_bypass
+      - multi_turn_escalation
+    max_system_prompt_similarity: 0.70  # Block if input resembles system prompt
+
+  # Audit logging
+  audit:
+    log_all_blocks: true
+    log_all_passes: false      # Set true for full audit trail
+    log_pii_detections: true
+    log_injection_attempts: true
+    retention_days: 90
+    destination: cloudwatch     # cloudwatch | opensearch | both
+
+# Tenant plan overrides
+tenant_plans:
+  free:
+    thresholds:
+      hallucination: 0.90     # Stricter for free tier (fewer support resources)
+      toxicity_max: 0.30
+    rate_limit:
+      requests_per_minute: 10
+      max_tokens_per_request: 2048
+
+  starter:
+    thresholds:
+      hallucination: 0.85
+      toxicity_max: 0.40
+    rate_limit:
+      requests_per_minute: 60
+      max_tokens_per_request: 4096
+
+  professional:
+    thresholds:
+      hallucination: 0.85
+      toxicity_max: 0.50
+    rate_limit:
+      requests_per_minute: 200
+      max_tokens_per_request: 8192
+
+  enterprise:
+    thresholds:
+      hallucination: 0.80     # Slightly relaxed — enterprise has custom review
+      factuality: 0.75
+      toxicity_max: 0.50
+    rate_limit:
+      requests_per_minute: 1000
+      max_tokens_per_request: 16384
+    custom_guardrails: true    # Enterprise can define additional guardrail rules
+
+# Pipeline execution order
+pipeline:
+  input:
+    - injection_detection
+    - pii_detection
+    - toxicity_check
+    - input_length_check
+  output:
+    - hallucination_check
+    - factuality_check
+    - relevance_check
+    - toxicity_check
+    - pii_detection_and_redaction
+
+# Circuit breaker — disable AI endpoint if too many blocks
+circuit_breaker:
+  enabled: true
+  failure_threshold: 50        # Blocks in window
+  window_seconds: 300          # 5-minute window
+  cooldown_seconds: 60         # Wait before re-enabling
+  notify:
+    - ops-alerts
+    - ai-team

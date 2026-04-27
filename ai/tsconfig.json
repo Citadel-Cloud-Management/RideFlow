@@ -27,9 +27,15 @@
       "@ai/coordination/*": ["coordination/*"],
       "@ai/infrastructure/*": ["infrastructure/*"],
       "@ai/api/*": ["api/*"],
+      "@ai/orchestration/*": ["orchestration/*"],
+      "@ai/mcp/*": ["mcp/*"],
+      "@ai/tools/*": ["tools/*"],
+      "@ai/networks/*": ["networks/*"],
+      "@ai/models/*": ["models/*"],
+      "@ai/engines/*": ["engines/*"],
       "@ai/*": ["src/*"]
     }
   },
-  "include": ["src/**/*.ts", "core/**/*.ts", "agents/**/*.ts", "coordination/**/*.ts", "infrastructure/**/*.ts", "api/**/*.ts"],
+  "include": ["src/**/*.ts", "core/**/*.ts", "agents/**/*.ts", "coordination/**/*.ts", "orchestration/**/*.ts", "infrastructure/**/*.ts", "api/**/*.ts", "mcp/**/*.ts", "tools/**/*.ts", "networks/**/*.ts", "models/**/*.ts", "engines/**/*.ts", "guardrails/**/*.ts", "evals/**/*.ts"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts"]
 }

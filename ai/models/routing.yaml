@@ -1,0 +1,219 @@
+# =============================================================================
+# RideFlow AI — Model Routing Configuration
+# Tier-based routing with fallback chains, budget controls, and tenant plan mapping
+# =============================================================================
+
+version: "2.0"
+last_updated: "2026-04-26"
+
+# ---------------------------------------------------------------------------
+# Routing Tiers — define which models serve each tier and fallback order
+# ---------------------------------------------------------------------------
+tiers:
+  reasoning_deep:
+    description: "Maximum reasoning capability for complex analysis, architecture, and research"
+    primary: claude-opus-4-6
+    fallback_chain:
+      - gemini-2.5-pro
+      - o3
+      - deepseek-reasoner
+      - "deepseek-ai/DeepSeek-R1"
+      - "deepseek/deepseek-r1:free"
+    max_latency_ms: 120000
+    max_cost_per_request_usd: 5.00
+
+  reasoning_fast:
+    description: "Strong reasoning with good latency for coding, analysis, and orchestration"
+    primary: claude-sonnet-4-6
+    fallback_chain:
+      - gpt-4.1
+      - o4-mini
+      - mistral-large-latest
+      - gemini-2.5-flash
+      - qwen-qwq-32b
+      - deepseek-r1-distill-llama-70b
+    max_latency_ms: 30000
+    max_cost_per_request_usd: 1.00
+
+  cheap_fast:
+    description: "Low-cost, low-latency for simple tasks, classification, extraction"
+    primary: claude-haiku-4-5
+    fallback_chain:
+      - gpt-4.1-mini
+      - gemini-2.5-flash
+      - deepseek-chat
+      - mistral-small-latest
+      - llama-3.3-70b-versatile
+      - command-r
+      - "meta-llama/llama-3.3-70b-instruct:free"
+    max_latency_ms: 10000
+    max_cost_per_request_usd: 0.10
+
+  long_context:
+    description: "Models with >500K context for large document processing"
+    primary: gemini-1.5-pro
+    fallback_chain:
+      - gemini-2.5-pro
+      - claude-opus-4-6
+      - gpt-4.1
+      - "meta-llama/llama-4-maverick"
+    max_latency_ms: 60000
+    max_cost_per_request_usd: 3.00
+
+  code_specialist:
+    description: "Optimized for code generation, completion, and review"
+    primary: codestral-latest
+    fallback_chain:
+      - "Qwen/Qwen2.5-Coder-32B-Instruct"
+      - deepseek-coder
+      - claude-sonnet-4-6
+      - gpt-4.1
+      - "accounts/fireworks/models/qwen2p5-coder-32b-instruct"
+    max_latency_ms: 15000
+    max_cost_per_request_usd: 0.50
+
+  vision:
+    description: "Multimodal models for image understanding and visual analysis"
+    primary: claude-sonnet-4-6
+    fallback_chain:
+      - gpt-4o
+      - gemini-2.5-pro
+      - pixtral-large-latest
+      - "llava:13b"
+    max_latency_ms: 30000
+    max_cost_per_request_usd: 1.00
+
+  local_only:
+    description: "Air-gapped / offline deployment using Ollama"
+    primary: "llama3.3"
+    fallback_chain:
+      - "qwen2.5-coder:32b"
+      - "deepseek-r1:14b"
+      - "phi4:14b"
+      - "mistral:7b"
+    max_latency_ms: 60000
+    max_cost_per_request_usd: 0
+
+# ---------------------------------------------------------------------------
+# Task-to-Tier Routing Rules
+# ---------------------------------------------------------------------------
+task_routing:
+  # Ride-hailing domain tasks
+  ride_matching:
+    tier: cheap_fast
+    reason: "Low latency required for real-time matching"
+  surge_pricing:
+    tier: reasoning_fast
+    reason: "Moderate complexity, pricing calculations"
+  fraud_detection:
+    tier: reasoning_fast
+    reason: "Pattern analysis requires strong reasoning"
+  demand_forecasting:
+    tier: reasoning_deep
+    reason: "Complex multi-variable prediction"
+  route_optimization:
+    tier: reasoning_fast
+    reason: "Algorithmic optimization with time constraints"
+  customer_support:
+    tier: cheap_fast
+    reason: "High volume, standard responses"
+  document_analysis:
+    tier: long_context
+    reason: "Large documents (contracts, compliance)"
+  code_review:
+    tier: code_specialist
+    reason: "Specialized code understanding"
+  code_generation:
+    tier: code_specialist
+    reason: "Specialized code output"
+  image_verification:
+    tier: vision
+    reason: "Driver license, vehicle photo verification"
+  sentiment_analysis:
+    tier: cheap_fast
+    reason: "Simple classification task"
+  report_generation:
+    tier: reasoning_fast
+    reason: "Structured output with analysis"
+  data_extraction:
+    tier: cheap_fast
+    reason: "Structured extraction from text"
+  translation:
+    tier: cheap_fast
+    reason: "Standard NLP task"
+  summarization:
+    tier: cheap_fast
+    reason: "Standard NLP task"
+  safety_monitoring:
+    tier: reasoning_fast
+    reason: "Critical safety analysis"
+
+# ---------------------------------------------------------------------------
+# Tenant Plan Tiers — control which models are available per plan
+# ---------------------------------------------------------------------------
+tenant_plans:
+  free:
+    allowed_tiers: [cheap_fast, local_only]
+    max_requests_per_day: 100
+    max_tokens_per_day: 500000
+    priority: low
+    force_free_models: true
+    allowed_models:
+      - "google/gemini-2.0-flash-exp:free"
+      - "meta-llama/llama-3.3-70b-instruct:free"
+      - "qwen/qwen-2.5-72b-instruct:free"
+      - "deepseek/deepseek-r1:free"
+      - "mistralai/mistral-small-3.1-24b-instruct:free"
+
+  starter:
+    allowed_tiers: [cheap_fast, reasoning_fast, code_specialist]
+    max_requests_per_day: 1000
+    max_tokens_per_day: 5000000
+    max_cost_per_day_usd: 10.00
+    priority: normal
+    preferred_providers: [groq, deepseek, mistral]
+
+  professional:
+    allowed_tiers: [cheap_fast, reasoning_fast, reasoning_deep, code_specialist, vision, long_context]
+    max_requests_per_day: 10000
+    max_tokens_per_day: 50000000
+    max_cost_per_day_usd: 100.00
+    priority: high
+    preferred_providers: [anthropic, openai, google]
+
+  enterprise:
+    allowed_tiers: [cheap_fast, reasoning_fast, reasoning_deep, code_specialist, vision, long_context, local_only]
+    max_requests_per_day: -1  # unlimited
+    max_tokens_per_day: -1
+    max_cost_per_day_usd: -1
+    priority: critical
+    preferred_providers: [anthropic, openai, google, aws_bedrock]
+    allow_dedicated_models: true
+
+# ---------------------------------------------------------------------------
+# Circuit Breaker Settings — per provider
+# ---------------------------------------------------------------------------
+circuit_breaker:
+  failure_threshold: 5        # consecutive failures to open circuit
+  reset_timeout_ms: 30000     # time before half-open attempt
+  half_open_max_calls: 2      # calls allowed in half-open state
+  monitoring_window_ms: 60000 # window for counting failures
+
+# ---------------------------------------------------------------------------
+# Cost Controls
+# ---------------------------------------------------------------------------
+cost_controls:
+  global_daily_budget_usd: 500.00
+  alert_threshold_pct: 80
+  hard_stop_pct: 100
+  per_request_max_usd: 10.00
+  track_by: [tenant_id, model_id, task_type]
+
+# ---------------------------------------------------------------------------
+# Latency SLOs
+# ---------------------------------------------------------------------------
+latency_slos:
+  p50_target_ms: 2000
+  p95_target_ms: 10000
+  p99_target_ms: 30000
+  timeout_ms: 120000

@@ -1,0 +1,206 @@
+# =============================================================================
+# RideFlow AI — Embedding Models & Rerankers
+# =============================================================================
+
+version: "2.0"
+last_updated: "2026-04-26"
+
+# ---------------------------------------------------------------------------
+# Embedding Models
+# ---------------------------------------------------------------------------
+embeddings:
+  text-embedding-3-large:
+    provider: openai
+    display_name: "OpenAI text-embedding-3-large"
+    dimensions: 3072
+    max_input_tokens: 8191
+    pricing_per_1m_tokens: 0.13
+    use_cases: [semantic_search, rag, clustering]
+    recommended_for: [high_accuracy]
+
+  text-embedding-3-small:
+    provider: openai
+    display_name: "OpenAI text-embedding-3-small"
+    dimensions: 1536
+    max_input_tokens: 8191
+    pricing_per_1m_tokens: 0.02
+    use_cases: [semantic_search, rag, classification]
+    recommended_for: [cost_effective, general]
+
+  text-embedding-ada-002:
+    provider: openai
+    display_name: "OpenAI Ada 002 (Legacy)"
+    dimensions: 1536
+    max_input_tokens: 8191
+    pricing_per_1m_tokens: 0.10
+    use_cases: [semantic_search, rag]
+    recommended_for: [legacy_compatibility]
+    deprecated: true
+
+  embed-english-v3.0:
+    provider: cohere
+    display_name: "Cohere Embed English v3"
+    dimensions: 1024
+    max_input_tokens: 512
+    pricing_per_1m_tokens: 0.10
+    use_cases: [semantic_search, rag, classification]
+    recommended_for: [english_only, search]
+
+  embed-multilingual-v3.0:
+    provider: cohere
+    display_name: "Cohere Embed Multilingual v3"
+    dimensions: 1024
+    max_input_tokens: 512
+    pricing_per_1m_tokens: 0.10
+    use_cases: [semantic_search, rag, multilingual]
+    recommended_for: [multilingual, global_deployment]
+
+  embed-english-light-v3.0:
+    provider: cohere
+    display_name: "Cohere Embed English Light v3"
+    dimensions: 384
+    max_input_tokens: 512
+    pricing_per_1m_tokens: 0.01
+    use_cases: [classification, clustering]
+    recommended_for: [ultra_low_cost]
+
+  mistral-embed:
+    provider: mistral
+    display_name: "Mistral Embed"
+    dimensions: 1024
+    max_input_tokens: 8192
+    pricing_per_1m_tokens: 0.10
+    use_cases: [semantic_search, rag]
+    recommended_for: [mistral_ecosystem]
+
+  voyage-3-large:
+    provider: openrouter
+    display_name: "Voyage 3 Large (via OpenRouter)"
+    dimensions: 2048
+    max_input_tokens: 32000
+    pricing_per_1m_tokens: 0.18
+    use_cases: [semantic_search, rag, code_search]
+    recommended_for: [long_documents, code]
+
+  voyage-code-3:
+    provider: openrouter
+    display_name: "Voyage Code 3 (via OpenRouter)"
+    dimensions: 2048
+    max_input_tokens: 32000
+    pricing_per_1m_tokens: 0.18
+    use_cases: [code_search, code_rag]
+    recommended_for: [code_retrieval]
+
+  nomic-embed-text:
+    provider: ollama
+    display_name: "Nomic Embed Text (Local)"
+    dimensions: 768
+    max_input_tokens: 8192
+    pricing_per_1m_tokens: 0
+    use_cases: [semantic_search, rag, classification]
+    recommended_for: [local, air_gapped]
+
+  amazon.titan-embed-text-v2:0:
+    provider: aws_bedrock
+    display_name: "Amazon Titan Embed v2 (Bedrock)"
+    dimensions: 1024
+    max_input_tokens: 8192
+    pricing_per_1m_tokens: 0.02
+    use_cases: [semantic_search, rag]
+    recommended_for: [aws_ecosystem]
+
+# ---------------------------------------------------------------------------
+# Rerankers
+# ---------------------------------------------------------------------------
+rerankers:
+  rerank-v3.5:
+    provider: cohere
+    display_name: "Cohere Rerank v3.5"
+    max_input_tokens: 4096
+    max_documents: 1000
+    pricing_per_1k_searches: 2.00
+    use_cases: [search_reranking, rag_reranking]
+    recommended_for: [high_accuracy_rag]
+
+  rerank-english-v3.0:
+    provider: cohere
+    display_name: "Cohere Rerank English v3"
+    max_input_tokens: 4096
+    max_documents: 1000
+    pricing_per_1k_searches: 2.00
+    use_cases: [search_reranking]
+    recommended_for: [english_search]
+
+  rerank-multilingual-v3.0:
+    provider: cohere
+    display_name: "Cohere Rerank Multilingual v3"
+    max_input_tokens: 4096
+    max_documents: 1000
+    pricing_per_1k_searches: 2.00
+    use_cases: [multilingual_search_reranking]
+    recommended_for: [global_deployment]
+
+  jina-reranker-v2-base-multilingual:
+    provider: openrouter
+    display_name: "Jina Reranker v2 Multilingual"
+    max_input_tokens: 8192
+    max_documents: 256
+    pricing_per_1k_searches: 1.00
+    use_cases: [search_reranking, rag_reranking]
+    recommended_for: [cost_effective_reranking]
+
+# ---------------------------------------------------------------------------
+# Default Selection
+# ---------------------------------------------------------------------------
+defaults:
+  embedding_model: text-embedding-3-small
+  embedding_model_high_accuracy: text-embedding-3-large
+  embedding_model_local: nomic-embed-text
+  embedding_model_code: voyage-code-3
+  embedding_model_multilingual: embed-multilingual-v3.0
+  reranker: rerank-v3.5
+  reranker_multilingual: rerank-multilingual-v3.0
+
+# ---------------------------------------------------------------------------
+# Vision Models (specialized)
+# ---------------------------------------------------------------------------
+vision_models:
+  claude-sonnet-4-6:
+    provider: anthropic
+    max_images: 20
+    max_image_size_mb: 20
+    supported_formats: [jpeg, png, gif, webp]
+    use_cases: [document_analysis, photo_verification, chart_reading]
+
+  gpt-4o:
+    provider: openai
+    max_images: 20
+    max_image_size_mb: 20
+    supported_formats: [jpeg, png, gif, webp]
+    use_cases: [document_analysis, photo_verification]
+
+  gemini-2.5-pro:
+    provider: google
+    max_images: 3600
+    max_image_size_mb: 20
+    supported_formats: [jpeg, png, gif, webp, bmp, tiff]
+    use_cases: [document_analysis, video_analysis, photo_verification]
+
+  pixtral-large-latest:
+    provider: mistral
+    max_images: 10
+    max_image_size_mb: 20
+    supported_formats: [jpeg, png, gif, webp]
+    use_cases: [document_analysis, photo_verification]
+
+  "llava:13b":
+    provider: ollama
+    max_images: 1
+    max_image_size_mb: 10
+    supported_formats: [jpeg, png]
+    use_cases: [basic_image_description]
+
+defaults_vision:
+  primary: claude-sonnet-4-6
+  fallback: gpt-4o
+  local: "llava:13b"
