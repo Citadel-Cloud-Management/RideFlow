@@ -50,7 +50,8 @@ const configureSsoSchema = z.object({
 const SSO_STATE_TTL_SECONDS = 600;
 
 function buildCallbackUrl(slug: string): string {
-  return `${config.email.frontendUrl ?? 'http://localhost:3000'}/api/v1/auth/sso/${slug}/callback`;
+  const baseUrl = process.env.AUTH_SERVICE_URL ?? `http://localhost:${config.port}`;
+  return `${baseUrl}/api/v1/sso/${slug}/callback`;
 }
 
 function buildIssuerUrl(provider: SsoProvider, domain: string, custom?: string): string {
@@ -244,17 +245,23 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { tenantSlug } = req.params;
-      const { code, state, error: oauthError } = req.query;
+      const { code, state, error: oauthError, error_description: oauthErrorDesc } = req.query;
 
       if (oauthError) {
-        throw new AuthenticationError(`SSO provider returned error: ${oauthError}`);
+        const safeError = typeof oauthError === 'string' ? oauthError.slice(0, 100) : 'unknown';
+        logger.warn('SSO provider returned error', { error: safeError, errorDescription: oauthErrorDesc });
+        throw new AuthenticationError('SSO authentication failed');
       }
 
-      if (!code || !state) {
-        throw new AuthenticationError('Missing authorization code or state parameter');
+      // Validate code and state are non-empty strings
+      if (typeof code !== 'string' || code.length === 0) {
+        throw new AuthenticationError('Missing or invalid authorization code');
+      }
+      if (typeof state !== 'string' || state.length === 0) {
+        throw new AuthenticationError('Missing or invalid state parameter');
       }
 
-      // Validate state
+      // Validate state from Redis (CSRF protection)
       const stateKey = `sso:state:${state}`;
       const stateData = await getRedis().get(stateKey);
 
@@ -262,9 +269,22 @@ router.get(
         throw new AuthenticationError('Invalid or expired SSO state');
       }
 
+      // Delete state immediately to prevent replay attacks
       await getRedis().del(stateKey);
 
-      const { tenantId, provider } = JSON.parse(stateData) as { tenantId: string; tenantSlug: string; provider: SsoProvider };
+      let parsedState: { tenantId: string; tenantSlug: string; provider: SsoProvider };
+      try {
+        parsedState = JSON.parse(stateData);
+      } catch {
+        throw new AuthenticationError('Corrupted SSO state data');
+      }
+
+      // Verify the tenant slug in the URL matches the one stored in state
+      if (parsedState.tenantSlug !== tenantSlug) {
+        throw new AuthenticationError('SSO state mismatch');
+      }
+
+      const { tenantId, provider } = parsedState;
 
       // Fetch SSO config for token exchange
       const ssoResult = await postgresClient.query(
@@ -288,7 +308,7 @@ router.get(
           grant_type: 'authorization_code',
           client_id: ssoConfig.client_id,
           client_secret: ssoConfig.client_secret,
-          code: code as string,
+          code,
           redirect_uri: callbackUrl,
         }),
       });
@@ -299,7 +319,12 @@ router.get(
         throw new AuthenticationError('Failed to exchange authorization code');
       }
 
-      const tokenData = await tokenResponse.json() as { id_token?: string; access_token: string };
+      const tokenData = await tokenResponse.json() as { id_token?: string; access_token?: string };
+
+      if (!tokenData.access_token) {
+        logger.error('SSO token response missing access_token', { provider });
+        throw new AuthenticationError('SSO provider did not return an access token');
+      }
 
       // Fetch user info from the provider
       const userinfoUrl = resolveUrl(provider, ssoConfig.issuer_url, 'userinfo');

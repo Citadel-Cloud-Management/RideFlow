@@ -1,5 +1,5 @@
 import pino from 'pino';
-import type { CompletionResult, Message, ModelRouter } from '../core/llm-client';
+import type { CompletionResult, Message, ModelRouter } from '../core/llm-client.js';
 
 const logger = pino({ name: 'task-planner' });
 

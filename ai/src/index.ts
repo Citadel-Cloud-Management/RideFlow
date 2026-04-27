@@ -126,7 +126,7 @@ export interface AISubsystem {
  * pipeline, the memory manager, and the agent router. Returns everything
  * needed to mount the Express routers and run agent requests.
  */
-export function initializeAI(envOverrides?: Partial<Record<string, string>>): AISubsystem {
+export async function initializeAI(envOverrides?: Partial<Record<string, string>>): Promise<AISubsystem> {
   const env = { ...process.env, ...envOverrides };
   const config = envSchema.parse(env);
 
@@ -157,12 +157,16 @@ export function initializeAI(envOverrides?: Partial<Record<string, string>>): AI
   const ragPipeline = new RAGPipeline(documentStore, embeddingClient);
 
   // --- Memory ---
-  const memoryManager = new MemoryManager({
-    redisUrl: config.REDIS_URL,
-    conversationTtlHours: 24,
-    longTermTtlDays: 90,
-    maxConversationLength: 50,
-  }, documentStore, embeddingClient);
+  const memoryManager = await MemoryManager.create(
+    {
+      redisUrl: config.REDIS_URL,
+      conversationTtlHours: 24,
+      longTermTtlDays: 90,
+      maxConversationLength: 50,
+    },
+    documentStore,
+    embeddingClient,
+  );
 
   // --- Agent router ---
   const agentRouter = new AgentRouter(modelRouter);

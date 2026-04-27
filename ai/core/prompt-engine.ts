@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { Message } from './llm-client';
+import type { Message } from './llm-client.js';
 
 const logger = pino({ name: 'prompt-engine' });
 

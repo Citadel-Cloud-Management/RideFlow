@@ -134,8 +134,10 @@ export class AnthropicClient implements LLMClient {
           stop_sequences: options.stopSequences as string[] | undefined,
         });
 
-        const textBlocks = response.content.filter((b) => b.type === 'text');
-        const content = textBlocks.map((b) => b.text).join('');
+        const content = response.content
+          .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('');
 
         logger.info({
           model: response.model,

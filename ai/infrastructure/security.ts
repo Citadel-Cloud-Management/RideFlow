@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import pino from 'pino';
 
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info' }).child({ service: 'rideflow-ai-security' });

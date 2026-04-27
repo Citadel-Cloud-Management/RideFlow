@@ -4,6 +4,7 @@ import cors from 'cors';
 import compression from 'compression';
 import { config } from './config';
 import { tenantRoutes } from './api/routes';
+import { AppError } from './services/tenant-service';
 import pino from 'pino';
 
 const logger = pino({
@@ -41,19 +42,23 @@ app.use((_req, res) => {
 });
 
 // Error handler
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const statusCode = err.statusCode || 500;
-  const code = err.code || 'INTERNAL_ERROR';
-  const message = statusCode === 500 ? 'An unexpected error occurred' : err.message;
-
-  if (statusCode >= 500) {
-    logger.error({ err }, 'Unhandled error');
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err instanceof AppError) {
+    logger.error({ err, code: err.code }, err.message);
+    res.status(err.statusCode).json({
+      success: false,
+      data: null,
+      error: { code: err.code, message: err.message, details: err.details },
+    });
+    return;
   }
 
-  res.status(statusCode).json({
+  // Unexpected errors — log full stack, return generic message
+  logger.error({ err }, 'Unhandled error');
+  res.status(500).json({
     success: false,
     data: null,
-    error: { code, message, details: err.details },
+    error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
   });
 });
 

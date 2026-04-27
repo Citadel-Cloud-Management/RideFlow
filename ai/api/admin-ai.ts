@@ -1,10 +1,9 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import pino from 'pino';
-import { aiMetrics } from '../infrastructure/observability';
-import { auditLogger } from '../infrastructure/security';
-import { complianceEngine, PolicyRuleSchema } from '../infrastructure/compliance';
-import { aiHealthCheck } from '../infrastructure/error-handling';
+import { aiMetrics } from '../infrastructure/observability.js';
+import { auditLogger } from '../infrastructure/security.js';
+import { complianceEngine, PolicyRuleSchema } from '../infrastructure/compliance.js';
 
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info' }).child({ service: 'rideflow-ai-admin' });
 

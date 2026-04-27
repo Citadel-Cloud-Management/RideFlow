@@ -115,8 +115,8 @@ export class AuditService {
       });
 
       return {
-        entries: response.data.data,
-        total: response.data.meta?.total ?? 0,
+        entries: response.data?.data ?? [],
+        total: response.data?.meta?.total ?? 0,
         page,
         limit,
       };

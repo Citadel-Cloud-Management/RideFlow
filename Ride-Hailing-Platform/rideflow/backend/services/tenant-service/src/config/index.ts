@@ -1,9 +1,15 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-function requireEnv(name: string, minLength = 0): string {
+function requireEnv(name: string, fallback?: string, minLength = 0): string {
   const value = process.env[name];
   if (!value?.trim()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(`Environment variable ${name} is required`);
+    }
+    if (fallback !== undefined) {
+      return fallback;
+    }
     throw new Error(`Environment variable ${name} is required`);
   }
   if (process.env.NODE_ENV === 'production' && value.length < minLength) {
@@ -19,7 +25,7 @@ export const config = {
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:3000'],
 
   database: {
-    url: requireEnv('DATABASE_URL'),
+    url: requireEnv('DATABASE_URL', 'postgresql://postgres:postgres@localhost:5432/rideflow_tenant_dev'),
   },
 
   redis: {
@@ -27,7 +33,7 @@ export const config = {
   },
 
   jwt: {
-    secret: requireEnv('JWT_SECRET', 32),
+    secret: requireEnv('JWT_SECRET', 'dev-jwt-secret-change-me-in-production', 32),
   },
 
   tenant: {

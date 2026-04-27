@@ -62,6 +62,8 @@ export function createRoutes(
 ): Router {
   const router = Router();
 
+  // Auth is handled by superAdminGuard middleware in index.ts (req.user is set there)
+
   const metricsService = new MetricsService(redis, logger);
   const featureFlagService = new FeatureFlagService(redis, logger);
   const auditService = new AuditService(redis, logger);
@@ -143,7 +145,7 @@ export function createRoutes(
 
       await featureFlagService.setFlag({ flag, enabled });
       await auditService.logAction({
-        actor: (req as any).user?.id ?? 'unknown',
+        actor: req.user?.id ?? 'unknown',
         action: 'feature_flag.update',
         resource: `flag:${flag}`,
         details: { flag, enabled },
@@ -163,7 +165,7 @@ export function createRoutes(
 
       await featureFlagService.setFlagForTenant({ tenantId, flag, enabled });
       await auditService.logAction({
-        actor: (req as any).user?.id ?? 'unknown',
+        actor: req.user?.id ?? 'unknown',
         action: 'feature_flag.tenant_update',
         resource: `flag:${flag}:tenant:${tenantId}`,
         details: { tenantId, flag, enabled },
@@ -208,7 +210,14 @@ export function createRoutes(
     try {
       const { tenantId } = req.params;
       const { reason } = req.body as z.infer<typeof impersonateSchema>;
-      const actorId = (req as any).user?.id ?? 'unknown';
+      const actorId = req.user?.id;
+      if (!actorId) {
+        res.status(401).json({
+          success: false, data: null,
+          error: { code: 'UNAUTHORIZED', message: 'Authenticated user required for impersonation' },
+        });
+        return;
+      }
 
       // Generate short-lived impersonation token
       const impersonationToken = jwt.sign(

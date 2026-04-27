@@ -1,13 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import pino from 'pino';
-import { aiAccessControl, rateLimiter, inputSanitizer, auditLogger, tenantIsolation } from '../infrastructure/security';
-import { aiTracer, aiMetrics, AILogger } from '../infrastructure/observability';
-import { concurrencyLimiter } from '../infrastructure/scaling';
-import { policyEnforcer } from '../infrastructure/compliance';
-import { aiErrorHandler, retryStrategy, aiHealthCheck } from '../infrastructure/error-handling';
-import { aiEventBus, createAIEvent, AI_EVENT_TYPES } from '../infrastructure/event-bus';
-import type { AIPermission, TenantContext, PlanTier } from '../infrastructure/security';
+import { aiAccessControl, rateLimiter, inputSanitizer, auditLogger } from '../infrastructure/security.js';
+import { aiMetrics } from '../infrastructure/observability.js';
+import { policyEnforcer } from '../infrastructure/compliance.js';
+import { aiHealthCheck } from '../infrastructure/error-handling.js';
+import { aiEventBus, createAIEvent, AI_EVENT_TYPES } from '../infrastructure/event-bus.js';
+import type { AIPermission, TenantContext, PlanTier } from '../infrastructure/security.js';
 
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info' }).child({ service: 'rideflow-ai-gateway' });
 

@@ -1,6 +1,5 @@
-import { trace, Span, SpanStatusCode, context as otelContext } from '@opentelemetry/api';
+import { trace, Span, SpanStatusCode } from '@opentelemetry/api';
 import pino from 'pino';
-import { z } from 'zod';
 
 // --- Cost Model ---
 

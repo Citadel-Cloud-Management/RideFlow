@@ -27,19 +27,19 @@ interface TenantInfo {
   readonly slug?: string;
 }
 
+/**
+ * Extended tenant context used within the API gateway.
+ * Compatible with the shared TenantContext type (via tenantPlan field).
+ * The shared middleware declares `req.tenantContext` on Express.Request;
+ * we reuse that declaration to avoid conflicting global augmentations.
+ */
 interface TenantContextData {
   readonly tenantId: string;
   readonly plan: TenantPlan;
   readonly status: string;
   readonly source: 'jwt' | 'header' | 'subdomain' | 'api_key';
-}
-
-declare global {
-  namespace Express {
-    interface Request {
-      tenantContext?: TenantContextData;
-    }
-  }
+  readonly tenantSlug?: string;
+  readonly tenantPlan?: string;
 }
 
 // --- Constants ---
@@ -61,6 +61,11 @@ function getRedis(): Redis | null {
         lazyConnect: true,
       });
       redisClient.on('error', (err) => logger.error('Tenant cache Redis error', { error: err }));
+      // lazyConnect requires explicit connect() call to establish the connection
+      redisClient.connect().catch((err) => {
+        logger.error('Failed to connect tenant cache Redis', { error: err });
+        redisClient = null;
+      });
     } catch {
       redisClient = null;
     }
@@ -208,7 +213,8 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
       plan: tenant.plan,
       status: tenant.status,
       source: req.tenantContext.source,
-    };
+      tenantPlan: tenant.plan,
+    } as TenantContextData;
     setTenantHeaders(req, tenant);
     return checkPlanGating(req, res, next, tenant);
   }
@@ -250,7 +256,8 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
     plan: tenant.plan,
     status: tenant.status,
     source: extracted.source,
-  };
+    tenantPlan: tenant.plan,
+  } as TenantContextData;
 
   setTenantHeaders(req, tenant);
   checkPlanGating(req, res, next, tenant);

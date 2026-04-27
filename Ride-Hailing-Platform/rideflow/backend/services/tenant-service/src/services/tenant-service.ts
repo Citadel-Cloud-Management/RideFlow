@@ -1,9 +1,9 @@
 import { PrismaClient, Tenant, TenantStatus, TenantPlan } from '@prisma/client';
-import { randomUUID, createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { config } from '../config';
 import { CreateTenantDto, UpdateTenantDto, CreateApiKeyDto, ApiKeyResult, UsageMetrics } from '../types';
 
-class AppError extends Error {
+export class AppError extends Error {
   constructor(
     public readonly code: string,
     message: string,
@@ -15,19 +15,19 @@ class AppError extends Error {
   }
 }
 
-class NotFoundError extends AppError {
+export class NotFoundError extends AppError {
   constructor(resource: string, id: string) {
     super(`${resource.toUpperCase()}_NOT_FOUND`, `${resource} with id ${id} not found`, 404);
   }
 }
 
-class ConflictError extends AppError {
+export class ConflictError extends AppError {
   constructor(message: string) {
     super('CONFLICT', message, 409);
   }
 }
 
-class ForbiddenError extends AppError {
+export class ForbiddenError extends AppError {
   constructor(message: string) {
     super('FORBIDDEN', message, 403);
   }
@@ -51,7 +51,7 @@ export class TenantService {
     const trialEndsAt = new Date();
     trialEndsAt.setDate(trialEndsAt.getDate() + config.tenant.trialDurationDays);
 
-    const plan = (dto.plan || config.tenant.defaultPlan) as TenantPlan;
+    const plan = (dto.plan ?? config.tenant.defaultPlan) as TenantPlan;
     const limits = this.getPlanLimits(plan);
 
     const tenant = await this.prisma.$transaction(async (tx) => {
@@ -63,7 +63,7 @@ export class TenantService {
           plan,
           maxDrivers: limits.maxDrivers,
           maxRidesPerMonth: limits.maxRidesPerMonth,
-          settings: (dto.settings as object) || {},
+          settings: dto.settings ?? {},
           featureFlags: this.getDefaultFeatureFlags(plan),
           trialEndsAt,
         },
@@ -120,7 +120,7 @@ export class TenantService {
         where: { id: tenantId },
         select: { settings: true },
       });
-      updateData.settings = { ...(current?.settings as object || {}), ...dto.settings };
+      updateData.settings = { ...((current?.settings as object) ?? {}), ...dto.settings };
     }
 
     if (dto.featureFlags) {
@@ -128,7 +128,7 @@ export class TenantService {
         where: { id: tenantId },
         select: { featureFlags: true },
       });
-      updateData.featureFlags = { ...(current?.featureFlags as object || {}), ...dto.featureFlags };
+      updateData.featureFlags = { ...((current?.featureFlags as object) ?? {}), ...dto.featureFlags };
     }
 
     return this.prisma.tenant.update({
@@ -166,12 +166,18 @@ export class TenantService {
       data: {
         status: TenantStatus.SUSPENDED,
         suspendedAt: new Date(),
-        metadata: { ...(tenant.metadata as object || {}), suspensionReason: reason },
+        metadata: { ...((tenant.metadata as object) ?? {}), suspensionReason: reason },
       },
     });
   }
 
   async cancelTenant(tenantId: string): Promise<Tenant> {
+    const tenant = await this.getTenantById(tenantId);
+
+    if (tenant.status === TenantStatus.CANCELLED) {
+      throw new ConflictError('Tenant is already cancelled');
+    }
+
     return this.prisma.tenant.update({
       where: { id: tenantId },
       data: {
@@ -309,19 +315,19 @@ export class TenantService {
       _sum: { quantity: true },
     });
 
-    const usageMap = new Map(usageAgg.map((u) => [u.metric, u._sum.quantity || 0]));
+    const usageMap = new Map(usageAgg.map((u) => [u.metric, u._sum.quantity ?? 0]));
 
     const driversCount = await this.prisma.tenantMember.count({
       where: { tenantId, role: 'USER' },
     });
 
     return {
-      ridesThisMonth: usageMap.get('rides') || 0,
+      ridesThisMonth: usageMap.get('rides') ?? 0,
       ridesLimit: tenant.maxRidesPerMonth,
       driversCount,
       driversLimit: tenant.maxDrivers,
-      apiCallsThisMonth: usageMap.get('api_calls') || 0,
-      storageUsedMb: usageMap.get('storage_mb') || 0,
+      apiCallsThisMonth: usageMap.get('api_calls') ?? 0,
+      storageUsedMb: usageMap.get('storage_mb') ?? 0,
     };
   }
 

@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
-import type { ModelRouter } from '../core/llm-client';
-import type { ToolExecutor, ToolCallResult } from './tool-executor';
-import type { MemoryManager, ConversationEntry } from './memory-manager';
-import type { TaskPlanner, TaskPlan, SubTask, CancellationToken } from './task-planner';
+import type { ModelRouter } from '../core/llm-client.js';
+import type { ToolExecutor, ToolCallResult } from './tool-executor.js';
+import type { MemoryManager, ConversationEntry } from './memory-manager.js';
+import type { TaskPlanner, TaskPlan, SubTask, CancellationToken } from './task-planner.js';
 
 const logger = pino({ name: 'agent-runtime' });
 

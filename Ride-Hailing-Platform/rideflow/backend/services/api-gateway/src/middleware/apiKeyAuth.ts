@@ -22,19 +22,18 @@ interface ApiKeyRecord {
   readonly status: 'active' | 'revoked';
 }
 
-interface ApiKeyContext {
+/**
+ * Gateway-specific API key context with additional fields beyond the shared type.
+ * The shared middleware declares `req.apiKeyContext` on Express.Request;
+ * we reuse that declaration and extend via type assertion to avoid
+ * conflicting global augmentations.
+ */
+interface GatewayApiKeyContext {
   readonly tenantId: string;
   readonly scopes: readonly string[];
+  readonly rateLimit: number;
   readonly rateLimitPerMinute: number;
   readonly keyHash: string;
-}
-
-declare global {
-  namespace Express {
-    interface Request {
-      apiKeyContext?: ApiKeyContext;
-    }
-  }
 }
 
 // --- Constants ---
@@ -57,6 +56,11 @@ function getRedis(): Redis | null {
         lazyConnect: true,
       });
       redisClient.on('error', (err) => logger.error('API key auth Redis error', { error: err }));
+      // lazyConnect requires explicit connect() call to establish the connection
+      redisClient.connect().catch((err) => {
+        logger.error('Failed to connect API key auth Redis', { error: err });
+        redisClient = null;
+      });
     } catch {
       redisClient = null;
     }
@@ -159,8 +163,16 @@ async function checkKeyRateLimit(keyHash: string, limitPerMinute: number): Promi
   const rateKey = `${KEY_RATE_PREFIX}${keyHash}`;
 
   try {
-    const current = await redis.incr(rateKey);
-    if (current === 1) {
+    const pipeline = redis.pipeline();
+    pipeline.incr(rateKey);
+    pipeline.ttl(rateKey);
+    const results = await pipeline.exec();
+
+    const current = (results?.[0]?.[1] as number) ?? 0;
+    const ttl = (results?.[1]?.[1] as number) ?? -1;
+
+    // Set expiry on first request in window or if key has no TTL
+    if (current === 1 || ttl === -1) {
       await redis.expire(rateKey, RATE_WINDOW_SECONDS);
     }
     return current <= limitPerMinute;
@@ -229,15 +241,17 @@ async function handleApiKeyAuth(
   req.apiKeyContext = {
     tenantId: record.tenantId,
     scopes: record.scopes,
+    rateLimit: record.rateLimitPerMinute,
     rateLimitPerMinute: record.rateLimitPerMinute,
     keyHash,
-  };
+  } as GatewayApiKeyContext;
 
-  req.tenantContext = {
+  (req as any).tenantContext = {
     tenantId: record.tenantId,
     plan: 'STARTER', // Will be enriched by tenantContext middleware
     status: 'active',
     source: 'api_key' as const,
+    tenantPlan: 'STARTER',
   };
 
   // Forward tenant header for downstream services

@@ -1,5 +1,5 @@
 import pino from 'pino';
-import type { ModelRouter, Message } from '../core/llm-client';
+import type { ModelRouter, Message } from '../core/llm-client.js';
 
 const logger = pino({ name: 'agent-router' });
 

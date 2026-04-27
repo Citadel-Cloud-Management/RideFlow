@@ -73,7 +73,7 @@ export class MetricsService {
       const response = await axios.get(`${config.services.billing}/api/v1/analytics/mrr`, {
         timeout: 5000,
       });
-      const { currentMrr, previousMrr } = response.data.data;
+      const { currentMrr = 0, previousMrr = 0 } = response.data?.data ?? {};
       const mrrGrowth = previousMrr > 0
         ? ((currentMrr - previousMrr) / previousMrr) * 100
         : 0;
@@ -93,7 +93,7 @@ export class MetricsService {
         params: { period },
         timeout: 5000,
       });
-      const { churnedTenants, totalTenants, revenueRetained, revenuePrevious } = response.data.data;
+      const { churnedTenants = 0, totalTenants = 0, revenueRetained = 0, revenuePrevious = 0 } = response.data?.data ?? {};
       const retainedTenants = totalTenants - churnedTenants;
       const churnRate = totalTenants > 0
         ? (churnedTenants / totalTenants) * 100
@@ -118,10 +118,10 @@ export class MetricsService {
         axios.get(`${config.services.tenant}/api/v1/tenants/usage-summary`, { timeout: 5000 }),
       ]);
 
-      const tenants: ReadonlyArray<{ id: string; name: string; lastActiveAt: string }> = tenantsRes.data.data;
+      const tenants: ReadonlyArray<{ id: string; name: string; lastActiveAt: string }> = tenantsRes.data?.data ?? [];
+      const usageData: ReadonlyArray<{ tenantId: string; score: number }> = usageRes.data?.data ?? [];
       const usageMap = new Map<string, number>(
-        (usageRes.data.data as ReadonlyArray<{ tenantId: string; score: number }>)
-          .map((u) => [u.tenantId, u.score])
+        usageData.map((u) => [u.tenantId, u.score])
       );
 
       return tenants.map((tenant) => {
@@ -145,9 +145,9 @@ export class MetricsService {
         axios.get(`${config.services.ride}/api/v1/rides/stats`, { timeout: 5000 }).catch(() => ({ data: { data: { totalRides: 0 } } })),
       ]);
 
-      const { totalTenants, activeTenants, trialTenants } = tenantsRes.data.data;
-      const { totalRevenue } = billingRes.data.data;
-      const { totalRides } = ridesRes.data.data;
+      const { totalTenants = 0, activeTenants = 0, trialTenants = 0 } = tenantsRes.data?.data ?? {};
+      const { totalRevenue = 0 } = billingRes.data?.data ?? {};
+      const { totalRides = 0 } = ridesRes.data?.data ?? {};
 
       return {
         totalTenants,
@@ -167,7 +167,11 @@ export class MetricsService {
       const response = await axios.get(`${config.services.billing}/api/v1/analytics/revenue-by-plan`, {
         timeout: 5000,
       });
-      return response.data.data;
+      return response.data?.data ?? {
+        starter: { count: 0, mrr: 0 },
+        growth: { count: 0, mrr: 0 },
+        enterprise: { count: 0, mrr: 0 },
+      };
     });
   }
 
@@ -179,9 +183,9 @@ export class MetricsService {
         axios.get(`${config.services.billing}/api/v1/analytics/conversions`, { timeout: 5000 }),
       ]);
 
-      const { signups, emailVerified } = authRes.data.data;
-      const { tenantCreated, trialStarted } = tenantRes.data.data;
-      const { converted } = billingRes.data.data;
+      const { signups = 0, emailVerified = 0 } = authRes.data?.data ?? {};
+      const { tenantCreated = 0, trialStarted = 0 } = tenantRes.data?.data ?? {};
+      const { converted = 0 } = billingRes.data?.data ?? {};
 
       return {
         signups,
@@ -209,7 +213,13 @@ export class MetricsService {
       this.logger.warn({ key, error }, 'Redis read failed, fetching fresh data');
     }
 
-    const data = await fetcher();
+    let data: T;
+    try {
+      data = await fetcher();
+    } catch (error) {
+      this.logger.error({ key, error: error instanceof Error ? error.message : String(error) }, 'Fetcher failed');
+      throw error;
+    }
 
     try {
       await this.redis.setex(key, config.cache.metricsTtlSeconds, JSON.stringify(data));

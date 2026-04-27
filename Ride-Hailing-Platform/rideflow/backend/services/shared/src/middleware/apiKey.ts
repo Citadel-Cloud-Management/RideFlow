@@ -34,7 +34,7 @@ const API_KEY_PREFIX = 'rf_';
  * Pass a validator function that looks up the key hash in the database.
  */
 export function apiKeyAuthMiddleware(validateKey: ApiKeyValidator) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     const rawKey = extractApiKey(req);
 
     if (!rawKey) {
@@ -52,30 +52,37 @@ export function apiKeyAuthMiddleware(validateKey: ApiKeyValidator) {
       return;
     }
 
-    try {
-      const keyHash = createHash('sha256').update(rawKey).digest('hex');
-      const context = await validateKey(keyHash);
-
-      if (!context) {
-        res.status(401).json({
-          success: false,
-          data: null,
-          error: { code: 'INVALID_API_KEY', message: 'Invalid or expired API key' },
-        });
-        return;
-      }
-
-      req.apiKeyContext = context;
-      req.tenantContext = {
-        tenantId: context.tenantId,
-        source: 'api_key',
-      };
-
-      next();
-    } catch (error) {
-      next(error);
-    }
+    // Wrap async logic to catch promise rejections (Express 4 compatibility)
+    handleApiKeyValidation(req, res, next, rawKey, validateKey).catch(next);
   };
+}
+
+async function handleApiKeyValidation(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  rawKey: string,
+  validateKey: ApiKeyValidator,
+): Promise<void> {
+  const keyHash = createHash('sha256').update(rawKey).digest('hex');
+  const context = await validateKey(keyHash);
+
+  if (!context) {
+    res.status(401).json({
+      success: false,
+      data: null,
+      error: { code: 'INVALID_API_KEY', message: 'Invalid or expired API key' },
+    });
+    return;
+  }
+
+  req.apiKeyContext = context;
+  req.tenantContext = {
+    tenantId: context.tenantId,
+    source: 'api_key',
+  };
+
+  next();
 }
 
 function extractApiKey(req: Request): string | null {
@@ -92,9 +99,8 @@ function extractApiKey(req: Request): string | null {
     }
   }
 
-  // Check query parameter (least preferred, for webhook URLs)
-  const queryKey = req.query.api_key as string;
-  if (queryKey) return queryKey;
+  // API keys in query parameters are forbidden (PCI-DSS Req 4.1 — keys in URLs
+  // are logged by proxies, CDNs, and access logs). Use X-API-Key header instead.
 
   return null;
 }

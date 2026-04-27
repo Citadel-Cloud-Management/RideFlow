@@ -44,10 +44,12 @@ app.use((_req, res) => {
 });
 
 // Error handler
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const statusCode = err.statusCode || 500;
-  const code = err.code || 'INTERNAL_ERROR';
-  const message = statusCode === 500 ? 'An unexpected error occurred' : err.message;
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const isAppError = err instanceof Error && 'statusCode' in err;
+  const statusCode = isAppError ? (err as { statusCode: number }).statusCode : 500;
+  const code = isAppError && 'code' in err ? (err as { code: string }).code : 'INTERNAL_ERROR';
+  const message = statusCode === 500 ? 'An unexpected error occurred' : (err instanceof Error ? err.message : 'Unknown error');
+  const details = isAppError && 'details' in err ? (err as { details: unknown }).details : undefined;
 
   if (statusCode >= 500) {
     logger.error({ err }, 'Unhandled error');
@@ -56,7 +58,7 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(statusCode).json({
     success: false,
     data: null,
-    error: { code, message, details: err.details },
+    error: { code, message, details },
   });
 });
 

@@ -36,6 +36,11 @@ function getRedis(): Redis | null {
       redisClient.on('error', (err) =>
         logger.error('Tenant rate limit Redis error', { error: err })
       );
+      // lazyConnect requires explicit connect() call to establish the connection
+      redisClient.connect().catch((err) => {
+        logger.error('Failed to connect tenant rate limit Redis', { error: err });
+        redisClient = null;
+      });
     } catch {
       redisClient = null;
     }
@@ -111,7 +116,7 @@ export function tenantRateLimitMiddleware(req: Request, res: Response, next: Nex
     return;
   }
 
-  const plan = tenantContext.plan as TenantPlan;
+  const plan = ((tenantContext as any).plan ?? tenantContext.tenantPlan ?? 'STARTER') as TenantPlan;
   const limit = PLAN_RATE_LIMITS[plan] ?? PLAN_RATE_LIMITS.STARTER;
 
   applyTenantRateLimit(req, res, next, tenantContext.tenantId, limit).catch((error) => {

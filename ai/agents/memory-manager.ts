@@ -1,7 +1,7 @@
-import { createClient, type RedisClientType } from 'redis';
+import Redis from 'ioredis';
 import pino from 'pino';
-import type { DocumentStore, SearchFilter, SearchResult } from '../core/rag-pipeline';
-import type { LLMClient } from '../core/llm-client';
+import type { DocumentStore, SearchFilter, SearchResult } from '../core/rag-pipeline.js';
+import type { LLMClient } from '../core/llm-client.js';
 
 const logger = pino({ name: 'memory-manager' });
 
@@ -40,12 +40,12 @@ const DEFAULT_CONFIG: MemoryManagerConfig = {
 // ---------------------------------------------------------------------------
 
 export class ShortTermMemory {
-  private readonly redis: RedisClientType;
+  private readonly redis: Redis;
   private readonly ttlSeconds: number;
   private readonly maxLength: number;
 
   constructor(redisUrl: string, ttlHours: number, maxLength: number) {
-    this.redis = createClient({ url: redisUrl }) as RedisClientType;
+    this.redis = new Redis(redisUrl, { lazyConnect: true });
     this.ttlSeconds = ttlHours * 3600;
     this.maxLength = maxLength;
   }
@@ -64,14 +64,14 @@ export class ShortTermMemory {
   }
 
   async getHistory(sessionId: string, tenantId: string): Promise<ReadonlyArray<ConversationEntry>> {
-    const raw = await this.redis.lRange(this.key(sessionId, tenantId), 0, -1);
+    const raw = await this.redis.lrange(this.key(sessionId, tenantId), 0, -1);
     return raw.map((item) => JSON.parse(item) as ConversationEntry);
   }
 
   async addEntry(sessionId: string, tenantId: string, entry: ConversationEntry): Promise<void> {
     const k = this.key(sessionId, tenantId);
-    await this.redis.rPush(k, JSON.stringify(entry));
-    await this.redis.lTrim(k, -this.maxLength, -1);
+    await this.redis.rpush(k, JSON.stringify(entry));
+    await this.redis.ltrim(k, -this.maxLength, -1);
     await this.redis.expire(k, this.ttlSeconds);
   }
 
@@ -86,11 +86,11 @@ export class ShortTermMemory {
 // ---------------------------------------------------------------------------
 
 export class LongTermMemory {
-  private readonly store: DocumentStore;
+  private readonly documentStore: DocumentStore;
   private readonly embeddingClient: LLMClient;
 
   constructor(store: DocumentStore, embeddingClient: LLMClient) {
-    this.store = store;
+    this.documentStore = store;
     this.embeddingClient = embeddingClient;
   }
 
@@ -101,7 +101,7 @@ export class LongTermMemory {
     metadata: Readonly<Record<string, string>>,
   ): Promise<void> {
     const embedding = await this.embeddingClient.embed(content);
-    await this.store.index([{
+    await this.documentStore.index([{
       id: `ltm_${documentId}_${Date.now()}`,
       documentId,
       tenantId,
@@ -117,11 +117,11 @@ export class LongTermMemory {
   async search(query: string, tenantId: string, topK = 5): Promise<ReadonlyArray<SearchResult>> {
     const embedding = await this.embeddingClient.embed(query);
     const filter: SearchFilter = { tenantId, documentType: 'long_term_memory' };
-    return this.store.vectorSearch(embedding.vector, filter, topK);
+    return this.documentStore.vectorSearch(embedding.vector, filter, topK);
   }
 
   async deleteByDocument(documentId: string, tenantId: string): Promise<void> {
-    await this.store.delete(documentId, tenantId);
+    await this.documentStore.delete(documentId, tenantId);
   }
 }
 

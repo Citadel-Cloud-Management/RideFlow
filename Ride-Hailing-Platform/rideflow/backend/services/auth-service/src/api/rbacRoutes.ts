@@ -171,18 +171,32 @@ router.get(
   authenticate,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { userId } = req.params;
-      const tenantId = req.query.tenantId as string | undefined;
-
-      if (!tenantId) {
+      const paramsResult = userPermissionsParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
         return res.status(400).json({
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'tenantId query parameter is required',
+            message: 'Valid user ID required',
+            details: paramsResult.error.flatten(),
           },
         });
       }
+
+      const queryResult = userPermissionsQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'tenantId query parameter is required and must be a valid UUID',
+            details: queryResult.error.flatten(),
+          },
+        });
+      }
+
+      const { userId } = paramsResult.data;
+      const { tenantId } = queryResult.data;
 
       const requesterId = req.user!.userId;
 

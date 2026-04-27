@@ -19,7 +19,7 @@ export const config = {
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:3000'],
 
   database: {
-    url: requireEnv('DATABASE_URL'),
+    url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/rideflow_billing_dev',
   },
 
   redis: {
@@ -27,12 +27,16 @@ export const config = {
   },
 
   jwt: {
-    secret: requireEnv('JWT_SECRET', 32),
+    secret: process.env.NODE_ENV === 'production'
+      ? requireEnv('JWT_SECRET', 32)
+      : (process.env.JWT_SECRET || 'dev-jwt-secret-minimum-32-chars!!'),
   },
 
   stripe: {
     secretKey: requireEnv('STRIPE_SECRET_KEY'),
-    webhookSecret: requireEnv('STRIPE_WEBHOOK_SECRET'),
+    webhookSecret: process.env.NODE_ENV === 'production'
+      ? requireEnv('STRIPE_WEBHOOK_SECRET')
+      : (process.env.STRIPE_WEBHOOK_SECRET || 'whsec_test_secret'),
     publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',
     prices: {
       starter: {

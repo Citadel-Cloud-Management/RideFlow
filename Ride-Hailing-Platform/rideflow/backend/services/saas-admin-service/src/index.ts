@@ -96,9 +96,9 @@ app.use((_req, res) => {
 // --- Error handler ---
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const statusCode = err.statusCode ?? 500;
+  const statusCode = err.statusCode ?? (err.response?.status ?? 500);
   const code = err.code ?? 'INTERNAL_ERROR';
-  const message = statusCode >= 500 ? 'An unexpected error occurred' : err.message;
+  const message = statusCode >= 500 ? 'An unexpected error occurred' : (err.message ?? 'Request failed');
 
   if (statusCode >= 500) {
     logger.error({ err }, 'Unhandled error');

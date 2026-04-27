@@ -1,5 +1,4 @@
 import pino from 'pino';
-import { z } from 'zod';
 
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info' }).child({ service: 'rideflow-ai-scaling' });
 
@@ -129,7 +128,7 @@ export class ConcurrencyLimiter {
     return result;
   }
 
-  release(tenantId: string, agentId: string, planTier: string): void {
+  release(tenantId: string, agentId: string, _planTier: string): void {
     this.workloadManager.deregister(tenantId, agentId);
   }
 }
@@ -177,7 +176,7 @@ export interface ScalingSignal {
 }
 
 export function emitScalingSignals(
-  workloadManager: AIWorkloadManager,
+  _workloadManager: AIWorkloadManager,
   queueManager: QueueManager,
   backpressure: BackpressureHandler,
   currentLoad: number,

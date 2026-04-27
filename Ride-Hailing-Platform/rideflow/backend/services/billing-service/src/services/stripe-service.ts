@@ -6,7 +6,7 @@ import pino from 'pino';
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 
 const stripe = new Stripe(config.stripe.secretKey, {
-  apiVersion: '2024-04-10',
+  apiVersion: '2023-10-16',
   typescript: true,
 });
 
@@ -72,15 +72,15 @@ export class StripeService {
       },
     });
 
-    const invoice = subscription.latest_invoice as Stripe.Invoice;
-    const paymentIntent = invoice?.payment_intent as Stripe.PaymentIntent;
+    const invoice = subscription.latest_invoice as Stripe.Invoice | null;
+    const paymentIntent = invoice?.payment_intent as Stripe.PaymentIntent | null | undefined;
 
     logger.info({ tenantId: dto.tenantId, plan: dto.plan }, 'Subscription created');
 
     return {
       customerId: customer.id,
       subscriptionId: subscription.id,
-      clientSecret: paymentIntent?.client_secret || null,
+      clientSecret: paymentIntent?.client_secret ?? null,
     };
   }
 
@@ -97,9 +97,14 @@ export class StripeService {
 
     const stripeSub = await stripe.subscriptions.retrieve(sub.stripeSubscriptionId);
 
+    const currentItem = stripeSub.items.data[0];
+    if (!currentItem) {
+      throw new Error(`Subscription ${sub.stripeSubscriptionId} has no items`);
+    }
+
     await stripe.subscriptions.update(sub.stripeSubscriptionId, {
       items: [{
-        id: stripeSub.items.data[0].id,
+        id: currentItem.id,
         price: newPriceId,
       }],
       proration_behavior: 'create_prorations',
@@ -314,11 +319,25 @@ export class StripeService {
     logger.info({ subscriptionId: sub.id }, 'Subscription deleted via webhook');
   }
 
+  private resolveTenantIdFromInvoice(invoice: Stripe.Invoice): string {
+    const tenantId =
+      invoice.metadata?.tenantId ||
+      invoice.subscription_details?.metadata?.tenantId ||
+      '';
+    if (!tenantId) {
+      logger.warn({ invoiceId: invoice.id }, 'Could not resolve tenantId from invoice');
+    }
+    return tenantId;
+  }
+
   private async handleInvoicePaid(invoice: Stripe.Invoice): Promise<void> {
+    const tenantId = this.resolveTenantIdFromInvoice(invoice);
+    if (!tenantId) return;
+
     await this.prisma.invoice.upsert({
       where: { stripeInvoiceId: invoice.id },
       create: {
-        tenantId: invoice.metadata?.tenantId || invoice.subscription_details?.metadata?.tenantId || '',
+        tenantId,
         stripeInvoiceId: invoice.id,
         amountDue: invoice.amount_due,
         amountPaid: invoice.amount_paid,
@@ -341,7 +360,8 @@ export class StripeService {
   }
 
   private async handleInvoicePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
-    const tenantId = invoice.metadata?.tenantId || '';
+    const tenantId = this.resolveTenantIdFromInvoice(invoice);
+    if (!tenantId) return;
 
     await this.prisma.invoice.upsert({
       where: { stripeInvoiceId: invoice.id },
@@ -362,7 +382,8 @@ export class StripeService {
   }
 
   private async handleInvoiceCreated(invoice: Stripe.Invoice): Promise<void> {
-    const tenantId = invoice.metadata?.tenantId || '';
+    const tenantId = this.resolveTenantIdFromInvoice(invoice);
+    if (!tenantId) return;
 
     await this.prisma.invoice.upsert({
       where: { stripeInvoiceId: invoice.id },

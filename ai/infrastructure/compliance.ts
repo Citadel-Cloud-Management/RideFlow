@@ -202,7 +202,8 @@ export interface BiasCheckResult {
 }
 
 export class BiasDetector {
-  private readonly sensitiveCategories: ReadonlyArray<string> = [
+  /** Demographic categories monitored for bias. Used by external callers for validation. */
+  readonly sensitiveCategories: ReadonlyArray<string> = [
     'race', 'ethnicity', 'gender', 'age', 'disability', 'religion', 'sexual_orientation',
   ];
 

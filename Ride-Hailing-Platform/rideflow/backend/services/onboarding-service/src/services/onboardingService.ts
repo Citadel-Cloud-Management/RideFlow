@@ -25,7 +25,15 @@ import {
 import { welcomeEmail, trialStartedEmail } from '../templates/emails';
 
 const logger = pino({ name: 'onboarding-service' });
-const redis = new Redis(config.redis.url);
+const redis = new Redis(config.redis.url, {
+  maxRetriesPerRequest: 3,
+  retryStrategy: (times: number) => Math.min(times * 200, 5000),
+  lazyConnect: false,
+});
+
+redis.on('error', (err) => {
+  logger.error({ err: err.message }, 'Redis connection error');
+});
 
 const REDIS_KEY_PREFIX = 'onboarding:';
 const STATE_TTL = config.onboarding.stateTtlSeconds;
@@ -84,13 +92,20 @@ function toProgress(state: OnboardingState): OnboardingProgress {
 // --- Public API ---
 
 export async function startSignup(dto: SignupDto): Promise<{ userId: string }> {
-  logger.info({ email: dto.email }, 'Starting signup');
+  logger.info({ emailDomain: dto.email.split('@')[1] ?? 'unknown' }, 'Starting signup');
 
-  const response = await axios.post(`${config.services.authService}/api/v1/auth/register`, {
-    email: dto.email,
-    password: dto.password,
-    name: dto.name,
-  });
+  let response;
+  try {
+    response = await axios.post(`${config.services.authService}/api/v1/auth/register`, {
+      email: dto.email,
+      password: dto.password,
+      name: dto.name,
+    }, { timeout: 10000 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err: message }, 'Failed to register user via auth-service');
+    throw new Error(`Auth service registration failed: ${message}`);
+  }
 
   const userId: string = response.data?.data?.user?.id ?? response.data?.data?.userId ?? uuidv4();
 
@@ -107,8 +122,9 @@ export async function startSignup(dto: SignupDto): Promise<{ userId: string }> {
     subject: template.subject,
     html: template.html,
     text: template.text,
-  }).catch((err) => {
-    logger.warn({ err: err.message }, 'Failed to send welcome email — non-blocking');
+  }, { timeout: 10000 }).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.warn({ err: message }, 'Failed to send welcome email — non-blocking');
   });
 
   logger.info({ userId }, 'Signup initiated');
@@ -121,10 +137,16 @@ export async function verifyEmail(
 ): Promise<OnboardingProgress> {
   logger.info({ userId }, 'Verifying email');
 
-  await axios.post(`${config.services.authService}/api/v1/auth/verify-email`, {
-    userId,
-    token,
-  });
+  try {
+    await axios.post(`${config.services.authService}/api/v1/auth/verify-email`, {
+      userId,
+      token,
+    }, { timeout: 10000 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err: message, userId }, 'Failed to verify email via auth-service');
+    throw new Error(`Email verification failed: ${message}`);
+  }
 
   return completeStep(userId, 'EMAIL_VERIFY');
 }
@@ -134,14 +156,24 @@ export async function createTenantForUser(
 ): Promise<{ tenantId: string }> {
   logger.info({ userId: dto.userId, slug: dto.slug }, 'Creating tenant');
 
-  const response = await axios.post(`${config.services.tenantService}/api/v1/tenants`, {
-    ownerId: dto.userId,
-    name: dto.tenantName,
-    slug: dto.slug,
-    plan: dto.plan,
-  });
+  let response;
+  try {
+    response = await axios.post(`${config.services.tenantService}/api/v1/tenants`, {
+      ownerId: dto.userId,
+      name: dto.tenantName,
+      slug: dto.slug,
+      plan: dto.plan,
+    }, { timeout: 10000 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err: message, userId: dto.userId }, 'Failed to create tenant via tenant-service');
+    throw new Error(`Tenant creation failed: ${message}`);
+  }
 
   const tenantId: string = response.data?.data?.id ?? response.data?.data?.tenantId;
+  if (!tenantId) {
+    throw new Error('Tenant service returned an invalid response: missing tenantId');
+  }
 
   // Update state with tenantId
   const state = await loadState(dto.userId);
@@ -166,10 +198,16 @@ export async function startTrial(
 ): Promise<OnboardingProgress> {
   logger.info({ tenantId }, 'Starting trial subscription');
 
-  await axios.post(`${config.services.billingService}/api/v1/billing/trials`, {
-    tenantId,
-    trialDays: config.onboarding.trialDays,
-  });
+  try {
+    await axios.post(`${config.services.billingService}/api/v1/billing/trials`, {
+      tenantId,
+      trialDays: config.onboarding.trialDays,
+    }, { timeout: 10000 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err: message, tenantId }, 'Failed to start trial via billing-service');
+    throw new Error(`Trial creation failed: ${message}`);
+  }
 
   // Send trial-started notification (best-effort)
   const state = await loadState(userId);
@@ -183,8 +221,9 @@ export async function startTrial(
       subject: template.subject,
       html: template.html,
       text: template.text,
-    }).catch((err) => {
-      logger.warn({ err: err.message }, 'Failed to send trial-started email — non-blocking');
+    }, { timeout: 10000 }).catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      logger.warn({ err: message }, 'Failed to send trial-started email — non-blocking');
     });
   }
 
@@ -239,16 +278,23 @@ export async function setupWizard(dto: SetupWizardDto): Promise<void> {
   logger.info({ tenantId: dto.tenantId }, 'Running setup wizard');
 
   // Push configuration to tenant-service
-  await axios.patch(
-    `${config.services.tenantService}/api/v1/tenants/${dto.tenantId}/settings`,
-    {
-      brandName: dto.brandName,
-      brandColor: dto.brandColor,
-      logoUrl: dto.logoUrl,
-      paymentGateway: dto.paymentGateway,
-      firstDriverEmail: dto.firstDriverEmail,
-    },
-  );
+  try {
+    await axios.patch(
+      `${config.services.tenantService}/api/v1/tenants/${encodeURIComponent(dto.tenantId)}/settings`,
+      {
+        brandName: dto.brandName,
+        brandColor: dto.brandColor,
+        logoUrl: dto.logoUrl,
+        paymentGateway: dto.paymentGateway,
+        firstDriverEmail: dto.firstDriverEmail,
+      },
+      { timeout: 10000 },
+    );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err: message, tenantId: dto.tenantId }, 'Failed to update tenant settings');
+    throw new Error(`Setup wizard failed: ${message}`);
+  }
 
   logger.info({ tenantId: dto.tenantId }, 'Setup wizard completed');
 }

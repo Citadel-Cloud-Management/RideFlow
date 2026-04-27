@@ -131,22 +131,19 @@ class RbacService {
       throw new NotFoundError(`Active tenant ${tenantId} not found`);
     }
 
-    // Check for duplicate assignment
-    const existing = await postgresClient.query(
-      'SELECT id FROM user_roles WHERE user_id = $1 AND tenant_id = $2 AND role = $3',
-      [userId, tenantId, role]
-    );
-    if (existing.rows.length > 0) {
-      throw new ConflictError(`User already has role ${role} in this tenant`);
-    }
-
+    // Atomic upsert to prevent race conditions between concurrent assign/revoke
     const id = uuidv4();
     const result = await postgresClient.query(
       `INSERT INTO user_roles (id, user_id, tenant_id, role, assigned_by)
        VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (user_id, tenant_id, role) DO NOTHING
        RETURNING id, user_id, tenant_id, role, assigned_by, created_at`,
       [id, userId, tenantId, role, assignedBy]
     );
+
+    if (result.rows.length === 0) {
+      throw new ConflictError(`User already has role ${role} in this tenant`);
+    }
 
     const row = result.rows[0];
     const assignment: UserRoleAssignment = {

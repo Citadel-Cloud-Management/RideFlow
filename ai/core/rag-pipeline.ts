@@ -1,6 +1,6 @@
 import { Client as OpenSearchClient } from '@opensearch-project/opensearch';
 import pino from 'pino';
-import type { EmbeddingResult, LLMClient } from './llm-client';
+import type { EmbeddingResult, LLMClient } from './llm-client.js';
 
 const logger = pino({ name: 'rag-pipeline' });
 
@@ -136,9 +136,12 @@ export class OpenSearchDocumentStore implements DocumentStore {
       body: {
         size: topK,
         query: {
-          bool: {
-            must,
-            filter: [{ knn: { vector: { vector: [...vector], k: topK } } }],
+          knn: {
+            vector: {
+              vector: [...vector],
+              k: topK,
+              filter: { bool: { must } },
+            },
           },
         },
       },
@@ -200,11 +203,16 @@ function chunkText(text: string, chunkSizeTokens: number, overlapTokens: number)
   const chunks: string[] = [];
   let start = 0;
 
+  const step = chunkChars - overlapChars;
+  if (step <= 0) {
+    // Overlap must be smaller than chunk size to make forward progress
+    return text.length > 0 ? [text] : [];
+  }
+
   while (start < text.length) {
     const end = Math.min(start + chunkChars, text.length);
     chunks.push(text.slice(start, end));
-    start = end - overlapChars;
-    if (start >= text.length) break;
+    start += step;
   }
 
   return chunks;

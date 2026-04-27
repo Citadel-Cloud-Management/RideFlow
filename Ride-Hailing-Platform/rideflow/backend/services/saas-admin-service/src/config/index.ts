@@ -1,4 +1,7 @@
+import dotenv from 'dotenv';
 import { z } from 'zod';
+
+dotenv.config();
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'staging', 'production']).default('development'),
@@ -8,7 +11,7 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(1),
   IMPERSONATION_SECRET: z.string().min(1).optional(),
 
-  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
   TENANT_SERVICE_URL: z.string().url().default('http://localhost:3020'),
   BILLING_SERVICE_URL: z.string().url().default('http://localhost:3021'),

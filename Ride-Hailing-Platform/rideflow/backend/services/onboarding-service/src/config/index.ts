@@ -21,10 +21,14 @@ function optionalEnv(name: string, fallback: string): string {
   return process.env[name] ?? fallback;
 }
 
-// Validate critical secrets at startup
-const JWT_SECRET = requireEnv('JWT_SECRET');
+// Validate critical secrets at startup (allow dev fallback)
+const JWT_SECRET = optionalEnv('JWT_SECRET', '') || (
+  optionalEnv('NODE_ENV', 'development') === 'development'
+    ? 'dev-only-secret-do-not-use-in-production'
+    : (() => { throw new Error('JWT_SECRET is required in non-development environments'); })()
+);
 
-export const config = Object.freeze({
+export const config = {
   // Server
   port: parseInt(optionalEnv('ONBOARDING_SERVICE_PORT', '3022'), 10),
   nodeEnv: optionalEnv('NODE_ENV', 'development'),
@@ -62,6 +66,6 @@ export const config = Object.freeze({
     windowMs: parseInt(optionalEnv('RATE_LIMIT_WINDOW_MS', '60000'), 10),
     maxRequests: parseInt(optionalEnv('RATE_LIMIT_MAX_REQUESTS', '30'), 10),
   },
-});
+} as const;
 
 export default config;

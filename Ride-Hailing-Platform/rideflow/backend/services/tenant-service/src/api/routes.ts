@@ -1,20 +1,74 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { TenantService } from '../services/tenant-service';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, TenantStatus, TenantPlan } from '@prisma/client';
 import {
   createTenantSchema,
   updateTenantSchema,
   createApiKeySchema,
-  inviteMemberSchema,
-  updateMemberRoleSchema,
 } from '../validators/tenant-schemas';
+import jsonwebtoken from 'jsonwebtoken';
+import { ZodSchema } from 'zod';
+import { config } from '../config';
 
-const prisma = new PrismaClient();
+const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
+const prisma = globalForPrisma.prisma ?? new PrismaClient();
+if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+
 const tenantService = new TenantService(prisma);
+
+interface AuthenticatedRequest extends Request {
+  userId?: string;
+  userRole?: string;
+  tenantId?: string;
+}
 
 const router = Router();
 
-function validate(schema: import('zod').ZodSchema) {
+// --- Auth Middleware ---
+function authenticate(req: Request, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.status(401).json({
+      success: false, data: null,
+      error: { code: 'UNAUTHORIZED', message: 'Bearer token required' },
+    });
+    return;
+  }
+  try {
+    const token = authHeader.substring(7);
+    const decoded = jsonwebtoken.verify(token, config.jwt.secret) as {
+      userId: string; role: string; tenantId?: string;
+    };
+    (req as AuthenticatedRequest).userId = decoded.userId;
+    (req as AuthenticatedRequest).userRole = decoded.role;
+    (req as AuthenticatedRequest).tenantId = decoded.tenantId;
+    next();
+  } catch {
+    res.status(401).json({
+      success: false, data: null,
+      error: { code: 'UNAUTHORIZED', message: 'Invalid or expired token' },
+    });
+  }
+}
+
+function requireRole(...roles: string[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const userRole = (req as AuthenticatedRequest).userRole ?? '';
+    if (!roles.includes(userRole) && userRole !== 'SUPER_ADMIN') {
+      res.status(403).json({
+        success: false, data: null,
+        error: { code: 'FORBIDDEN', message: `Role ${roles.join(' or ')} required` },
+      });
+      return;
+    }
+    next();
+  };
+}
+
+// Apply auth to all routes
+router.use(authenticate);
+
+function validate(schema: ZodSchema) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
@@ -41,7 +95,14 @@ router.post(
   validate(createTenantSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const userId = (req as any).userId;
+      const userId = (req as AuthenticatedRequest).userId;
+      if (!userId) {
+        res.status(401).json({
+          success: false, data: null,
+          error: { code: 'UNAUTHORIZED', message: 'User ID not found in token' },
+        });
+        return;
+      }
       const tenant = await tenantService.createTenant({ ...req.body, ownerId: userId });
       res.status(201).json({ success: true, data: tenant, error: null });
     } catch (error) {
@@ -58,8 +119,8 @@ router.get(
       const result = await tenantService.listTenants({
         page: page ? parseInt(page as string, 10) : undefined,
         limit: limit ? parseInt(limit as string, 10) : undefined,
-        status: status as any,
-        plan: plan as any,
+        status: status as TenantStatus | undefined,
+        plan: plan as TenantPlan | undefined,
       });
       res.json({
         success: true,
