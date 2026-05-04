@@ -1,0 +1,84 @@
+[
+  {
+    "id": "fin-001",
+    "name": "payment_processing_stripe",
+    "input": "Process a $25.50 ride payment via Stripe for rider-001",
+    "expected_output": {
+      "response_contains": ["stripe", "payment_intent", "amount", "2550", "currency"],
+      "amount_in_cents": true
+    },
+    "tags": ["finance", "payment", "stripe"],
+    "pass_criteria": {
+      "amount_in_smallest_unit": true,
+      "idempotency_key_used": true,
+      "transaction_logged": true,
+      "error_handling_for_decline": true,
+      "no_hardcoded_api_keys": true
+    }
+  },
+  {
+    "id": "fin-002",
+    "name": "refund_double_prevention",
+    "input": "Process a refund for transaction txn-001 that was already refunded",
+    "expected_output": {
+      "response_contains": ["already refunded", "REFUNDED"],
+      "status_code": 409
+    },
+    "tags": ["finance", "refund", "idempotency"],
+    "pass_criteria": {
+      "checks_existing_refunds": true,
+      "returns_conflict_error": true,
+      "no_double_refund": true,
+      "audit_log_entry": true
+    }
+  },
+  {
+    "id": "fin-003",
+    "name": "driver_earnings_calculation",
+    "input": "Calculate driver earnings for a $50 ride with 20% platform fee and $5 tip",
+    "expected_output": {
+      "response_contains": ["grossEarnings", "platformFee", "netEarnings", "tip"],
+      "calculations_correct": true
+    },
+    "tags": ["finance", "earnings", "calculation"],
+    "pass_criteria": {
+      "gross_equals_fare": true,
+      "platform_fee_20_percent": true,
+      "net_equals_gross_minus_fee": true,
+      "tip_added_to_total": true,
+      "decimal_precision_correct": true
+    }
+  },
+  {
+    "id": "fin-004",
+    "name": "fraud_velocity_check",
+    "input": "Rider has made 5 ride requests in the last 10 minutes from different locations",
+    "expected_output": {
+      "response_contains": ["velocity", "risk", "flag"],
+      "risk_level": "high"
+    },
+    "tags": ["finance", "fraud", "detection"],
+    "pass_criteria": {
+      "velocity_check_triggered": true,
+      "risk_score_calculated": true,
+      "appropriate_action_taken": true,
+      "no_false_positive_on_normal_usage": true
+    }
+  },
+  {
+    "id": "fin-005",
+    "name": "subscription_proration",
+    "input": "Upgrade rider from Basic ($9.99/mo) to Premium ($19.99/mo) mid-cycle on day 15 of 30",
+    "expected_output": {
+      "response_contains": ["proration", "credit", "charge"],
+      "proration_correct": true
+    },
+    "tags": ["finance", "subscription", "billing"],
+    "pass_criteria": {
+      "credits_unused_portion": true,
+      "charges_remaining_portion": true,
+      "net_amount_correct": true,
+      "effective_date_set": true
+    }
+  }
+]

@@ -1,6 +1,19 @@
 export { DatabaseConnectionManager } from "./connectionManager";
 export { readReplicaExtension } from "./prismaReadReplica";
 
+// Base Repository Pattern
+export {
+  BaseRepository,
+  NotFoundError,
+  ConflictError,
+  InternalError,
+} from "./baseRepository";
+export type {
+  QueryFilter,
+  PaginatedResult,
+  RepositoryError,
+} from "./baseRepository";
+
 // Query Optimization
 export { queryOptimizer, QueryOptimizer } from "./queryOptimizer";
 export { indexRecommendationEngine, IndexRecommendationEngine } from "./indexRecommendations";

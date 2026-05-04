@@ -1,0 +1,82 @@
+[
+  {
+    "id": "data-001",
+    "name": "prisma_schema_ride_model",
+    "input": "Create a Prisma schema for the Ride model with proper indexes, timestamps, and soft delete",
+    "expected_output": {
+      "response_contains": ["model Ride", "@@map", "@@index", "createdAt", "deletedAt", "@default(uuid())"]
+    },
+    "tags": ["data", "prisma", "schema"],
+    "pass_criteria": {
+      "uuid_primary_key": true,
+      "timestamps_present": true,
+      "soft_delete_field": true,
+      "foreign_key_indexes": true,
+      "snake_case_table_name": true,
+      "camelCase_field_names": true
+    }
+  },
+  {
+    "id": "data-002",
+    "name": "optimized_ride_query",
+    "input": "Fetch active rides for a rider with driver info, using select to avoid SELECT *",
+    "expected_output": {
+      "response_contains": ["select:", "id: true", "status: true", "driver:", "findMany"],
+      "no_select_star": true
+    },
+    "tags": ["data", "query-optimization", "prisma"],
+    "pass_criteria": {
+      "uses_select_not_include": true,
+      "no_select_star": true,
+      "pagination_present": true,
+      "where_clause_indexed": true
+    }
+  },
+  {
+    "id": "data-003",
+    "name": "database_migration_safety",
+    "input": "Add a NOT NULL column 'phone_verified' to the users table with 50M rows",
+    "expected_output": {
+      "response_contains": ["DEFAULT", "backfill", "ALTER TABLE"],
+      "safe_migration": true
+    },
+    "tags": ["data", "migration", "safety"],
+    "pass_criteria": {
+      "default_value_provided": true,
+      "backfill_strategy_documented": true,
+      "no_table_lock_on_large_table": true,
+      "rollback_plan_included": true
+    }
+  },
+  {
+    "id": "data-004",
+    "name": "n_plus_one_prevention",
+    "input": "Fetch 20 rides with their associated payments without N+1 queries",
+    "expected_output": {
+      "response_contains": ["select:", "payment:", "findMany"],
+      "single_query": true
+    },
+    "tags": ["data", "performance", "n-plus-one"],
+    "pass_criteria": {
+      "no_loop_queries": true,
+      "uses_join_or_include": true,
+      "bounded_result_set": true
+    }
+  },
+  {
+    "id": "data-005",
+    "name": "redis_cache_strategy",
+    "input": "Implement read-through cache for ride details with 5 minute TTL and invalidation on update",
+    "expected_output": {
+      "response_contains": ["redis.get", "redis.setex", "300", "invalidate"]
+    },
+    "tags": ["data", "cache", "redis"],
+    "pass_criteria": {
+      "cache_key_convention": true,
+      "ttl_set": true,
+      "invalidation_on_write": true,
+      "cache_miss_fallback": true,
+      "json_serialization": true
+    }
+  }
+]

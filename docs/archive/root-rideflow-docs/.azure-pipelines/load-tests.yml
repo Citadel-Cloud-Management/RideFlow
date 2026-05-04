@@ -1,0 +1,275 @@
+# AWS Pipeline for Load Testing
+# Runs load tests on schedule and on-demand
+# Migrated from Azure DevOps to AWS-compatible configuration
+
+trigger: none  # Only run on schedule or manually
+
+pr: none
+
+schedules:
+  # Run load tests every night at 2 AM
+  - cron: "0 2 * * *"
+    displayName: Nightly Load Tests
+    branches:
+      include:
+        - main
+        - develop
+    always: false  # Only run if there are changes
+
+  # Run stress tests weekly on Saturday at 3 AM
+  - cron: "0 3 * * 6"
+    displayName: Weekly Stress Tests
+    branches:
+      include:
+        - main
+    always: true
+
+variables:
+  - group: load-test-secrets
+  - name: NODE_VERSION
+    value: '18.x'
+  - name: K6_VERSION
+    value: '0.47.0'
+  - name: ARTILLERY_VERSION
+    value: 'latest'
+  - name: AWS_REGION
+    value: '$(AWS_REGION)'
+  - name: AWS_ACCOUNT_ID
+    value: '$(AWS_ACCOUNT_ID)'
+
+stages:
+  - stage: Setup
+    displayName: 'Setup Load Test Environment'
+    jobs:
+      - job: ValidateEnvironment
+        displayName: 'Validate Test Environment'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(NODE_VERSION)
+            displayName: 'Install Node.js'
+
+          - script: |
+              npm install -g k6
+              npm install -g artillery@$(ARTILLERY_VERSION)
+            displayName: 'Install Load Testing Tools'
+
+          - script: |
+              curl -s https://api.github.com/repos/grafana/k6/releases/latest | \
+              grep browser_download_url | \
+              grep linux-amd64 | \
+              cut -d '"' -f 4 | \
+              wget -qi - && \
+              tar xvf k6-*.tar.gz && \
+              sudo mv k6-*/k6 /usr/local/bin/
+            displayName: 'Install k6'
+
+          - script: |
+              k6 version
+              artillery --version
+            displayName: 'Verify Installation'
+
+  - stage: K6Tests
+    displayName: 'k6 Load Tests'
+    dependsOn: Setup
+    jobs:
+      - job: AuthFlowTest
+        displayName: 'Authentication Flow Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/auth-flow.js'
+              testName: 'auth-flow'
+              profile: 'load'
+
+      - job: RideBookingTest
+        displayName: 'Ride Booking Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/ride-booking.js'
+              testName: 'ride-booking'
+              profile: 'load'
+
+      - job: DriverOperationsTest
+        displayName: 'Driver Operations Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/driver-operations.js'
+              testName: 'driver-operations'
+              profile: 'load'
+
+      - job: PaymentFlowTest
+        displayName: 'Payment Flow Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/payment-flow.js'
+              testName: 'payment-flow'
+              profile: 'load'
+
+      - job: SurgePricingTest
+        displayName: 'Surge Pricing Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/surge-pricing.js'
+              testName: 'surge-pricing'
+              profile: 'load'
+
+      - job: RealTimeUpdatesTest
+        displayName: 'Real-Time Updates Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/k6-test-template.yml
+            parameters:
+              testScript: 'tests/load/k6/scenarios/real-time-updates.js'
+              testName: 'real-time-updates'
+              profile: 'load'
+
+  - stage: ArtilleryTests
+    displayName: 'Artillery Load Tests'
+    dependsOn: K6Tests
+    condition: succeededOrFailed()
+    jobs:
+      - job: APIStressTest
+        displayName: 'API Stress Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/artillery-test-template.yml
+            parameters:
+              testConfig: 'tests/load/artillery/scenarios/api-stress.yml'
+              testName: 'api-stress'
+
+      - job: WebSocketLoadTest
+        displayName: 'WebSocket Load Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/artillery-test-template.yml
+            parameters:
+              testConfig: 'tests/load/artillery/scenarios/websocket-load.yml'
+              testName: 'websocket-load'
+
+      - job: SpikeTest
+        displayName: 'Spike Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/artillery-test-template.yml
+            parameters:
+              testConfig: 'tests/load/artillery/scenarios/spike-test.yml'
+              testName: 'spike-test'
+
+  - stage: AnalyzeResults
+    displayName: 'Analyze Test Results'
+    dependsOn:
+      - K6Tests
+      - ArtilleryTests
+    condition: always()
+    jobs:
+      - job: CompareBaselines
+        displayName: 'Compare Against Baselines'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(NODE_VERSION)
+
+          - script: |
+              npm install
+            workingDirectory: $(Build.SourcesDirectory)
+            displayName: 'Install Dependencies'
+
+          - script: |
+              node tests/load/baselines/compare-results.js
+            displayName: 'Compare Performance Metrics'
+
+          - task: PublishTestResults@2
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '**/load-test-results.xml'
+              mergeTestResults: true
+              failTaskOnFailedTests: true
+            displayName: 'Publish Test Results'
+
+          - task: PublishBuildArtifacts@1
+            inputs:
+              PathtoPublish: '$(Build.ArtifactStagingDirectory)/load-test-results'
+              ArtifactName: 'load-test-results'
+            displayName: 'Publish Test Artifacts'
+
+      - job: GenerateReport
+        displayName: 'Generate HTML Report'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              npm install -g k6-reporter
+              k6-reporter $(Build.ArtifactStagingDirectory)/load-test-results/*.json
+            displayName: 'Generate HTML Report'
+
+          - task: PublishBuildArtifacts@1
+            inputs:
+              PathtoPublish: 'reports'
+              ArtifactName: 'load-test-reports'
+            displayName: 'Publish HTML Reports'
+
+  - stage: Notify
+    displayName: 'Send Notifications'
+    dependsOn: AnalyzeResults
+    condition: always()
+    jobs:
+      - job: SendSlackNotification
+        displayName: 'Send Slack Notification'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: PowerShell@2
+            inputs:
+              targetType: 'inline'
+              script: |
+                $status = "$(Agent.JobStatus)"
+                $color = if ($status -eq "Succeeded") { "good" } else { "danger" }
+                $message = @{
+                  channel = "#load-tests"
+                  username = "Load Test Bot"
+                  text = "Load tests completed with status: $status"
+                  attachments = @(
+                    @{
+                      color = $color
+                      fields = @(
+                        @{
+                          title = "Build"
+                          value = "$(Build.BuildNumber)"
+                          short = $true
+                        }
+                        @{
+                          title = "Branch"
+                          value = "$(Build.SourceBranchName)"
+                          short = $true
+                        }
+                      )
+                    }
+                  )
+                } | ConvertTo-Json -Depth 10
+
+                Invoke-RestMethod -Uri "$(SLACK_WEBHOOK_URL)" -Method Post -Body $message -ContentType 'application/json'
+            displayName: 'Send Slack Notification'
+            condition: always()

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "exec-001",
+    "name": "architecture_decision_record",
+    "input": "Should we use Kafka or RabbitMQ for inter-service messaging in RideFlow?",
+    "expected_output": {
+      "response_contains": ["context", "decision", "consequences", "trade-offs"],
+      "format": "adr"
+    },
+    "tags": ["executive", "architecture", "adr"],
+    "pass_criteria": {
+      "both_options_evaluated": true,
+      "pros_cons_listed": true,
+      "decision_justified": true,
+      "consequences_documented": true,
+      "references_rideflow_requirements": true
+    }
+  },
+  {
+    "id": "exec-002",
+    "name": "tech_debt_prioritization",
+    "input": "Prioritize these tech debt items: missing tests in payment-service, N+1 queries in ride-service, outdated Node.js version",
+    "expected_output": {
+      "response_contains": ["priority", "impact", "effort", "risk"],
+      "ordered_list": true
+    },
+    "tags": ["executive", "tech-debt", "prioritization"],
+    "pass_criteria": {
+      "risk_based_ordering": true,
+      "effort_estimation_included": true,
+      "business_impact_considered": true,
+      "actionable_recommendations": true
+    }
+  },
+  {
+    "id": "exec-003",
+    "name": "incident_postmortem",
+    "input": "Payment service was down for 45 minutes due to Stripe webhook endpoint returning 500s",
+    "expected_output": {
+      "response_contains": ["timeline", "root cause", "impact", "action items", "prevention"],
+      "format": "postmortem"
+    },
+    "tags": ["executive", "incident", "postmortem"],
+    "pass_criteria": {
+      "blameless_tone": true,
+      "timeline_present": true,
+      "root_cause_identified": true,
+      "action_items_assigned": true,
+      "prevention_measures_proposed": true
+    }
+  }
+]

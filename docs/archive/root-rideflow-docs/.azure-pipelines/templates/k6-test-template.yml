@@ -1,0 +1,62 @@
+# k6 Test Template
+# Reusable template for running k6 load tests
+
+parameters:
+  - name: testScript
+    type: string
+  - name: testName
+    type: string
+  - name: profile
+    type: string
+    default: 'load'
+  - name: environment
+    type: string
+    default: 'staging'
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '18.x'
+    displayName: 'Install Node.js'
+
+  - script: |
+      npm install
+    workingDirectory: $(Build.SourcesDirectory)
+    displayName: 'Install Dependencies'
+
+  - script: |
+      curl -s https://api.github.com/repos/grafana/k6/releases/latest | \
+      grep browser_download_url | \
+      grep linux-amd64 | \
+      cut -d '"' -f 4 | \
+      wget -qi - && \
+      tar xvf k6-*.tar.gz && \
+      sudo mv k6-*/k6 /usr/local/bin/
+    displayName: 'Install k6'
+
+  - script: |
+      export TEST_ENV=${{ parameters.environment }}
+      export LOAD_PROFILE=${{ parameters.profile }}
+      export TEST_RUN_ID=$(Build.BuildId)
+      export STAGING_API_GATEWAY=$(STAGING_API_GATEWAY)
+      export STAGING_WS_ENDPOINT=$(STAGING_WS_ENDPOINT)
+
+      k6 run \
+        --out json=$(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-results.json \
+        --summary-export=$(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-summary.json \
+        ${{ parameters.testScript }}
+    displayName: 'Run k6 Test: ${{ parameters.testName }}'
+    continueOnError: true
+
+  - script: |
+      mkdir -p $(Build.ArtifactStagingDirectory)/load-test-results
+      cp $(Build.ArtifactStagingDirectory)/load-test-results/${{ parameters.testName }}-*.json \
+         $(Build.ArtifactStagingDirectory)/load-test-results/ || true
+    displayName: 'Copy Test Results'
+
+  - task: PublishBuildArtifacts@1
+    inputs:
+      PathtoPublish: '$(Build.ArtifactStagingDirectory)/load-test-results'
+      ArtifactName: 'k6-${{ parameters.testName }}-results'
+    displayName: 'Publish k6 Results'
+    condition: always()

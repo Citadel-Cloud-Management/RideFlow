@@ -1,0 +1,86 @@
+[
+  {
+    "id": "eng-001",
+    "name": "create_ride_api_endpoint",
+    "input": "Create a POST /api/v1/rides endpoint with Zod validation for pickup/dropoff locations",
+    "expected_output": {
+      "response_contains": ["router.post", "z.object", "pickup", "dropoff", "lat", "lng"],
+      "follows_pattern": "controller_service_repository",
+      "uses_zod_validation": true
+    },
+    "tags": ["engineering", "api-design", "validation"],
+    "pass_criteria": {
+      "correct_http_method": true,
+      "zod_schema_present": true,
+      "error_handling_present": true,
+      "response_envelope_used": true,
+      "no_raw_prisma_in_controller": true
+    }
+  },
+  {
+    "id": "eng-002",
+    "name": "kafka_event_publishing",
+    "input": "Publish a RIDE_COMPLETED event to Kafka with ride details and fare amount",
+    "expected_output": {
+      "response_contains": ["producer.send", "eventType", "RIDE_COMPLETED", "rideId"],
+      "uses_compression": true
+    },
+    "tags": ["engineering", "events", "kafka"],
+    "pass_criteria": {
+      "correct_topic_naming": true,
+      "event_has_event_id": true,
+      "event_has_timestamp": true,
+      "gzip_compression": true,
+      "error_handling_for_producer": true
+    }
+  },
+  {
+    "id": "eng-003",
+    "name": "repository_pattern_usage",
+    "input": "Create a UserRepository that extends BaseRepository with soft-delete support",
+    "expected_output": {
+      "response_contains": ["extends BaseRepository", "mapToDomain", "findById"],
+      "pattern": "repository"
+    },
+    "tags": ["engineering", "patterns", "repository"],
+    "pass_criteria": {
+      "extends_base_repository": true,
+      "implements_map_to_domain": true,
+      "soft_delete_filter": true,
+      "no_direct_prisma_client_import": true
+    }
+  },
+  {
+    "id": "eng-004",
+    "name": "error_handling_chain",
+    "input": "Handle a payment failure in ride-service when Stripe returns insufficient_funds",
+    "expected_output": {
+      "response_contains": ["AppError", "PAYMENT_FAILED", "INSUFFICIENT_FUNDS"],
+      "error_propagation": "service_to_controller"
+    },
+    "tags": ["engineering", "error-handling"],
+    "pass_criteria": {
+      "uses_custom_error_class": true,
+      "correct_status_code_402_or_422": true,
+      "no_stack_trace_in_response": true,
+      "logs_error_with_context": true,
+      "domain_error_code_used": true
+    }
+  },
+  {
+    "id": "eng-005",
+    "name": "websocket_ride_tracking",
+    "input": "Implement real-time ride location updates via Socket.io for a specific ride",
+    "expected_output": {
+      "response_contains": ["socket.io", "join", "emit", "rideId", "location"],
+      "auth_required": true
+    },
+    "tags": ["engineering", "websocket", "realtime"],
+    "pass_criteria": {
+      "room_based_isolation": true,
+      "auth_middleware_on_connection": true,
+      "location_payload_has_lat_lng": true,
+      "handles_disconnect": true
+    }
+  }
+]

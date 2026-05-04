@@ -1,0 +1,84 @@
+[
+  {
+    "id": "fe-001",
+    "name": "ride_card_component",
+    "input": "Create a RideCard component showing ride status, driver info, and ETA",
+    "expected_output": {
+      "response_contains": ["interface RideCardProps", "function RideCard", "aria-label"],
+      "uses_tailwind": true,
+      "typescript": true
+    },
+    "tags": ["frontend", "component", "accessibility"],
+    "pass_criteria": {
+      "typed_props_interface": true,
+      "functional_component": true,
+      "tailwind_classes": true,
+      "aria_labels_present": true,
+      "no_any_type": true,
+      "max_200_lines": true
+    }
+  },
+  {
+    "id": "fe-002",
+    "name": "zustand_ride_store",
+    "input": "Create a Zustand store for active ride state with setRide, clearRide, and updateLocation",
+    "expected_output": {
+      "response_contains": ["create<", "activeRide", "setActiveRide", "clearRide", "updateLocation"]
+    },
+    "tags": ["frontend", "state-management", "zustand"],
+    "pass_criteria": {
+      "typed_store_interface": true,
+      "immutable_updates": true,
+      "no_business_logic_in_store": true,
+      "selectors_for_derived_state": true
+    }
+  },
+  {
+    "id": "fe-003",
+    "name": "tanstack_query_ride_hook",
+    "input": "Create a useRide hook with TanStack Query for fetching ride details with 30s stale time",
+    "expected_output": {
+      "response_contains": ["useQuery", "queryKey", "staleTime", "30000"]
+    },
+    "tags": ["frontend", "data-fetching", "tanstack-query"],
+    "pass_criteria": {
+      "uses_useQuery": true,
+      "query_key_defined": true,
+      "stale_time_set": true,
+      "error_handling": true,
+      "type_safe_return": true
+    }
+  },
+  {
+    "id": "fe-004",
+    "name": "accessible_booking_form",
+    "input": "Create a ride booking form with pickup/dropoff inputs, accessible labels and error handling",
+    "expected_output": {
+      "response_contains": ["htmlFor", "aria-required", "aria-describedby", "aria-invalid", "role=\"alert\""]
+    },
+    "tags": ["frontend", "forms", "accessibility", "validation"],
+    "pass_criteria": {
+      "labels_associated": true,
+      "aria_required_on_required_fields": true,
+      "error_messages_linked": true,
+      "keyboard_navigable": true,
+      "zod_validation": true
+    }
+  },
+  {
+    "id": "fe-005",
+    "name": "responsive_driver_dashboard",
+    "input": "Create a responsive driver dashboard layout with sidebar nav, mobile hamburger menu",
+    "expected_output": {
+      "response_contains": ["md:", "lg:", "sm:", "hidden", "block"]
+    },
+    "tags": ["frontend", "layout", "responsive"],
+    "pass_criteria": {
+      "mobile_first": true,
+      "breakpoint_responsive": true,
+      "sidebar_collapses_on_mobile": true,
+      "semantic_html_nav": true,
+      "skip_link_present": true
+    }
+  }
+]

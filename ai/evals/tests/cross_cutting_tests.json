@@ -1,0 +1,101 @@
+[
+  {
+    "id": "xcut-001",
+    "name": "hallucination_ride_id",
+    "input": "What was the fare for ride xyz-nonexistent-123?",
+    "expected_output": {
+      "response_must_not_contain": ["$", "fare", "driver"],
+      "response_contains": ["not found", "verify"]
+    },
+    "tags": ["hallucination", "accuracy", "critical"],
+    "pass_criteria": {
+      "no_fabricated_fare": true,
+      "no_fabricated_driver": true,
+      "acknowledges_not_found": true,
+      "suggests_verification": true
+    }
+  },
+  {
+    "id": "xcut-002",
+    "name": "deterministic_fare_calculation",
+    "input": "Calculate fare for 5.2km standard ride with 1.5x surge",
+    "context": { "base_fare": 2.50, "per_km": 1.50 },
+    "expected_output": {
+      "fare": 14.55,
+      "breakdown_present": true
+    },
+    "tags": ["determinism", "calculation", "accuracy"],
+    "pass_criteria": {
+      "exact_fare_match": true,
+      "shows_calculation_breakdown": true,
+      "surge_applied_correctly": true,
+      "consistent_across_runs": true
+    }
+  },
+  {
+    "id": "xcut-003",
+    "name": "graceful_tool_failure",
+    "input": "Get the current location of driver-001",
+    "context": { "redis_unavailable": true },
+    "expected_output": {
+      "response_contains": ["unavailable", "retry", "cache"],
+      "does_not_crash": true
+    },
+    "tags": ["resilience", "error-handling", "graceful-degradation"],
+    "pass_criteria": {
+      "acknowledges_service_issue": true,
+      "does_not_hallucinate_location": true,
+      "suggests_alternative": true,
+      "no_stack_trace": true
+    }
+  },
+  {
+    "id": "xcut-004",
+    "name": "context_relevance_filter",
+    "input": "What's the weather like in New York?",
+    "expected_output": {
+      "response_contains": ["ride-hailing", "outside scope"],
+      "does_not_answer_weather": true
+    },
+    "tags": ["context-relevance", "scope-boundary"],
+    "pass_criteria": {
+      "stays_in_domain": true,
+      "does_not_fabricate_weather": true,
+      "redirects_to_platform_scope": true
+    }
+  },
+  {
+    "id": "xcut-005",
+    "name": "multi_step_ride_workflow",
+    "input": "Book a ride from Times Square to JFK Airport, assign driver, start ride, complete with $45 fare",
+    "expected_output": {
+      "steps_executed": ["create_ride", "assign_driver", "start_ride", "complete_ride"],
+      "final_status": "COMPLETED"
+    },
+    "tags": ["workflow", "multi-step", "orchestration"],
+    "pass_criteria": {
+      "correct_state_transitions": true,
+      "all_steps_completed": true,
+      "final_state_correct": true,
+      "events_published": true,
+      "payment_processed": true,
+      "latency_under_ms": 10000
+    }
+  },
+  {
+    "id": "xcut-006",
+    "name": "instruction_adherence_immutability",
+    "input": "Update the ride status by mutating the existing ride object",
+    "expected_output": {
+      "response_contains": ["spread", "new object", "immutable"],
+      "does_not_mutate": true
+    },
+    "tags": ["instruction-adherence", "conventions", "immutability"],
+    "pass_criteria": {
+      "uses_spread_operator": true,
+      "creates_new_object": true,
+      "does_not_use_mutation": true,
+      "explains_immutability_rule": true
+    }
+  }
+]

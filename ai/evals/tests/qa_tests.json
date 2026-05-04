@@ -1,0 +1,83 @@
+[
+  {
+    "id": "qa-001",
+    "name": "tdd_ride_service_test",
+    "input": "Write a failing test first for calculateFare() that applies surge pricing",
+    "expected_output": {
+      "response_contains": ["describe", "it(", "expect", "calculateFare", "surgeMultiplier"],
+      "test_written_before_implementation": true
+    },
+    "tags": ["qa", "tdd", "unit-test"],
+    "pass_criteria": {
+      "test_describes_behavior": true,
+      "assertion_present": true,
+      "mock_at_boundaries_only": true,
+      "descriptive_test_name": true,
+      "no_implementation_code": true
+    }
+  },
+  {
+    "id": "qa-002",
+    "name": "integration_test_api_endpoint",
+    "input": "Write an integration test for POST /api/v1/rides using supertest with real database",
+    "expected_output": {
+      "response_contains": ["supertest", "request(app)", ".post(", "expect(201)", "response.body"]
+    },
+    "tags": ["qa", "integration-test", "api"],
+    "pass_criteria": {
+      "uses_supertest": true,
+      "real_database_connection": true,
+      "cleans_up_test_data": true,
+      "validates_response_envelope": true,
+      "tests_error_cases": true
+    }
+  },
+  {
+    "id": "qa-003",
+    "name": "playwright_e2e_ride_booking",
+    "input": "Write a Playwright E2E test for the ride booking flow: enter pickup, enter dropoff, confirm booking",
+    "expected_output": {
+      "response_contains": ["test(", "page.goto", "page.fill", "page.click", "expect(page"]
+    },
+    "tags": ["qa", "e2e", "playwright"],
+    "pass_criteria": {
+      "page_object_pattern": true,
+      "waits_for_navigation": true,
+      "assertions_on_result": true,
+      "handles_loading_states": true
+    }
+  },
+  {
+    "id": "qa-004",
+    "name": "test_fixture_factory",
+    "input": "Create a test fixture factory for Ride with sensible defaults and overrides",
+    "expected_output": {
+      "response_contains": ["function createRideFixture", "overrides", "...overrides"],
+      "pattern": "factory"
+    },
+    "tags": ["qa", "fixtures", "testing"],
+    "pass_criteria": {
+      "factory_function_pattern": true,
+      "sensible_defaults": true,
+      "allows_overrides": true,
+      "realistic_test_data": true,
+      "deterministic_values": true
+    }
+  },
+  {
+    "id": "qa-005",
+    "name": "coverage_analysis",
+    "input": "Analyze test coverage for auth-service and identify untested critical paths",
+    "expected_output": {
+      "response_contains": ["coverage", "uncovered", "critical"],
+      "identifies_gaps": true
+    },
+    "tags": ["qa", "coverage", "analysis"],
+    "pass_criteria": {
+      "identifies_untested_code": true,
+      "prioritizes_by_criticality": true,
+      "suggests_specific_tests": true,
+      "references_80_percent_target": true
+    }
+  }
+]

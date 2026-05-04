@@ -1,6 +1,6 @@
 # RideFlow — Master Intelligence File
 
-> Next-Generation Ride-Hailing Platform | 19 Microservices | TypeScript + Express
+> Next-Generation Ride-Hailing Platform | 28 Microservices | TypeScript + Express
 > Competing with Uber, Lyft, Grab, DiDi — Global $342B Market
 > Version 2.0 | Pre-Launch
 
@@ -40,47 +40,56 @@ RideFlow is a production-ready ride-hailing platform built as a TypeScript micro
 | IaC | Terraform (S3 backend, DynamoDB lock) |
 | CI/CD | GitHub Actions |
 | Validation | Zod 3.22 |
+| Maps | Google Maps API + Mapbox fallback |
 | Monorepo | Turbo 1.10 |
 
-## Microservices (19)
+## Microservices (28)
 
 | Service | Responsibility |
 |---------|---------------|
-| api-gateway | Routing, rate limiting, load balancing |
-| auth-service | JWT, OAuth2, MFA, session management |
-| user-service | User profiles, preferences, verification |
-| driver-service | Driver onboarding, status, location |
-| ride-service | Ride lifecycle, matching, tracking |
-| payment-service | Multi-gateway processing, refunds |
-| notification-service | Push, SMS, email, in-app |
-| matching-service | Driver-rider matching algorithms |
-| pricing-service | Surge, dynamic pricing, fare calculation |
-| analytics-service | Business intelligence, metrics |
-| subscription-service | Plans, trials, proration |
-| loyalty-service | Rewards, points, tiers |
-| pooling-service | Ride sharing, route optimization |
-| negotiation-service | Fare negotiation |
-| driver-finance-service | Payouts, earnings, statements |
-| fraud-service | Payment fraud, velocity checks |
 | admin-service | Fleet management, operations |
 | ai-service | ML predictions, demand forecasting |
+| analytics-service | Business intelligence, metrics (Python/FastAPI) |
+| api-gateway | Routing, rate limiting, load balancing |
+| audit-service | Audit logging, compliance tracking |
+| auth-service | JWT, OAuth2, MFA, session management |
+| billing-service | Invoice generation, billing cycles |
+| driver-finance-service | Payouts, earnings, statements |
+| driver-service | Driver onboarding, status, location |
+| file-service | File upload, storage management (S3) |
+| fraud-service | Payment fraud, velocity checks |
+| loyalty-service | Rewards, points, tiers |
+| maps-service | Geocoding, route calculation, ETA |
+| matching-service | Driver-rider matching algorithms |
+| negotiation-service | Fare negotiation |
+| notification-service | Push, SMS, email, in-app |
+| onboarding-service | Tenant onboarding workflows |
+| payment-service | Multi-gateway processing, refunds |
+| pooling-service | Ride sharing, route optimization |
+| pricing-service | Surge, dynamic pricing, fare calculation |
+| ride-service | Ride lifecycle, matching, tracking |
+| saas-admin-service | Multi-tenant platform administration |
+| safety-service | Emergency alerts, safety features |
+| subscription-service | Plans, trials, proration |
+| sustainability-service | Carbon tracking, green ride options |
+| tenant-service | Tenant management, isolation |
+| user-service | User profiles, preferences, verification |
 | marketing-service | Campaigns, promotions |
 
 ## Agent System
 
-265 specialized agents across 15 domains. Full registry: `.claude/agents/_registry.yaml`
+71 specialized agents across 8 domains (adapted from Citadel SaaS Factory, 265 source agents). Full registry: `.claude/agents/_registry.yaml`
 
 | Domain | Count | Key Agents for RideFlow |
 |--------|-------|------------------------|
-| Executive & Strategy | 12 | CTO, CPO, VP Engineering |
-| Engineering | 25 | API Designer, Auth, Cache, WebSocket, Event Handler |
-| Frontend | 18 | Component, Form, Table, Chart, State, A11y |
-| DevOps | 28 | CI/CD, GitOps, K8s, Helm, Terraform, Canary |
-| Security | 22 | SAST, Secret Scanner, Container Scanner, WAF |
-| QA & Testing | 22 | Unit, E2E, Load, API, Coverage |
-| Data & Analytics | 18 | Schema, Migration, Query Optimizer, Dashboard |
-| Finance & Billing | 15 | Billing, Payment, Subscription, Fraud |
-| Product & Design | 20 | UI, UX Research, A11y, Mobile UX |
+| Executive & Strategy | 5 | Supervisor, CTO, CPO, VP Engineering, Decision Logger |
+| Engineering | 15 | API Designer, Auth, Cache, WebSocket, Event Handler, Code Reviewer |
+| Frontend | 8 | Component, Form, Table, State, API Client, A11y, Performance |
+| DevOps | 14 | CI/CD, K8s, Helm, Terraform, Canary, Rollback, Monitoring |
+| Security | 12 | SAST, SCA, Secret Scanner, Container Scanner, WAF, PII Detector |
+| QA & Testing | 8 | Unit, Integration, E2E, Load, Coverage, Smoke, Flaky Detector |
+| Data & Analytics | 5 | Schema, Migration, Index Optimizer, Query Optimizer, Dashboard |
+| Finance & Billing | 4 | Billing, Payment, Subscription, Fraud Detector |
 
 ## Conventions
 
@@ -128,19 +137,24 @@ RideFlow is a production-ready ride-hailing platform built as a TypeScript micro
 ```
 RideFlow/
 ├── Ride-Hailing-Platform/
-│   └── rideflow/
+│   └── rideflow/                     # Primary monorepo
 │       ├── apps/
-│       │   ├── web-app/          # React apps (admin, driver, rider)
-│       │   └── mobile-app/       # Flutter mobile
+│       │   ├── web-app/              # React apps (admin, driver, rider, landing, saas-admin)
+│       │   └── mobile-app/           # Flutter mobile
 │       ├── backend/
-│       │   ├── services/         # 19 microservices
-│       │   └── shared/           # Shared utilities
-│       ├── packages/             # shared-types, shared-schemas, shared-middleware
+│       │   ├── services/             # 28 microservices
+│       │   └── shared/               # Shared utilities (OTel, security, cache)
+│       ├── packages/                 # shared-types, shared-schemas, shared-middleware, shared
 │       ├── infrastructure/
-│       │   └── terraform/        # AWS IaC modules
-│       └── tests/                # E2E test suites
-├── .claude/                      # Intelligence layer (this directory)
-└── .github/workflows/            # CI/CD pipelines
+│       │   ├── terraform/            # AWS IaC modules
+│       │   ├── helm/                 # Kubernetes Helm charts
+│       │   └── kubernetes/           # K8s manifests, Istio, RBAC, network policies
+│       └── tests/                    # E2E and load test suites
+├── marketing-platform/               # Marketing services (11 microservices)
+├── ai/                               # AI/ML module (agents, evals, tools)
+├── docs/                             # Architecture docs, runbooks, wiki
+├── .claude/                          # Intelligence layer (this directory)
+└── .github/workflows/                # CI/CD pipelines
 ```
 
 ## Data Flow

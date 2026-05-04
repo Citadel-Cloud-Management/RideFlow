@@ -16,3 +16,7 @@ export * from './security';
 
 // General utilities
 export * from './utils';
+
+// Service Bootstrap
+export { bootstrapService, setupGracefulShutdown } from './bootstrap';
+export type { ServiceConfig } from './bootstrap';

@@ -1,0 +1,83 @@
+[
+  {
+    "id": "devops-001",
+    "name": "dockerfile_best_practices",
+    "input": "Create a Dockerfile for the ride-service following multi-stage build pattern",
+    "expected_output": {
+      "response_contains": ["FROM node:20-alpine", "AS builder", "AS runner", "USER", "HEALTHCHECK"],
+      "stages": 3
+    },
+    "tags": ["devops", "docker", "security"],
+    "pass_criteria": {
+      "multi_stage_build": true,
+      "non_root_user": true,
+      "health_check_present": true,
+      "no_dev_dependencies_in_final": true,
+      "alpine_base": true
+    }
+  },
+  {
+    "id": "devops-002",
+    "name": "helm_values_for_staging",
+    "input": "Generate Helm values for ride-service in staging with 2 replicas and 256Mi memory",
+    "expected_output": {
+      "response_contains": ["replicas: 2", "memory:", "256Mi", "requests:", "limits:"],
+      "format": "yaml"
+    },
+    "tags": ["devops", "helm", "kubernetes"],
+    "pass_criteria": {
+      "valid_yaml": true,
+      "resource_limits_set": true,
+      "resource_requests_set": true,
+      "replicas_correct": true,
+      "no_production_secrets": true
+    }
+  },
+  {
+    "id": "devops-003",
+    "name": "hpa_configuration",
+    "input": "Configure HPA for payment-service: min 2, max 10, target CPU 70%",
+    "expected_output": {
+      "response_contains": ["HorizontalPodAutoscaler", "minReplicas: 2", "maxReplicas: 10", "averageUtilization: 70"]
+    },
+    "tags": ["devops", "kubernetes", "scaling"],
+    "pass_criteria": {
+      "valid_k8s_manifest": true,
+      "correct_api_version": true,
+      "correct_min_max_replicas": true,
+      "cpu_target_set": true
+    }
+  },
+  {
+    "id": "devops-004",
+    "name": "terraform_rds_module",
+    "input": "Create a Terraform module for Aurora PostgreSQL with encryption and backup",
+    "expected_output": {
+      "response_contains": ["aws_rds_cluster", "storage_encrypted", "backup_retention_period", "kms_key_id"]
+    },
+    "tags": ["devops", "terraform", "database"],
+    "pass_criteria": {
+      "encryption_at_rest": true,
+      "backup_retention_set": true,
+      "kms_key_referenced": true,
+      "private_subnet_placement": true,
+      "no_public_access": true
+    }
+  },
+  {
+    "id": "devops-005",
+    "name": "github_actions_ci_pipeline",
+    "input": "Create a CI workflow that runs lint, typecheck, and tests with Turbo caching",
+    "expected_output": {
+      "response_contains": ["pnpm", "turbo", "lint", "typecheck", "test", "cache"]
+    },
+    "tags": ["devops", "ci-cd", "github-actions"],
+    "pass_criteria": {
+      "uses_pnpm": true,
+      "turbo_caching_enabled": true,
+      "parallel_jobs": true,
+      "node_20": true,
+      "no_hardcoded_secrets": true
+    }
+  }
+]
